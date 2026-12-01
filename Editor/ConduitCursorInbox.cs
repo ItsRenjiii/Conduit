@@ -81,6 +81,35 @@ namespace ItsRenji.Conduit
 
         #region Availability and delivery
 
+        /// <summary>Whether at least one verified live Cursor Desktop Bridge instance is currently published.</summary>
+        /// <returns>True when a live discovery record points at a running Cursor process.</returns>
+        internal static bool HasLiveBridge()
+        {
+            string folder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cursor", "desktop-bridge");
+            if (!Directory.Exists(folder)) return false;
+
+            foreach (string path in Directory.GetFiles(folder, "*.json"))
+            {
+                JObject discovery;
+                try { discovery = JObject.Parse(File.ReadAllText(path, Encoding.UTF8)); }
+                catch (Exception) { continue; }
+
+                var protocol = (int?)discovery["protocolVersion"];
+                var pid = (int?)discovery["pid"] ?? 0;
+                var socketPath = (string)discovery["socketPath"] ?? string.Empty;
+                var token = (string)discovery["token"] ?? string.Empty;
+                if (protocol == PROTOCOL_VERSION && pid > 0
+                    && socketPath.StartsWith(PIPE_PREFIX, StringComparison.OrdinalIgnoreCase)
+                    && TokenPattern.IsMatch(token) && ProcessAlive(pid))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>Whether an exact Cursor thread is visible through a live Desktop Bridge.</summary>
         /// <param name="threadId">Cursor agent id.</param>
         /// <param name="detail">Receives why it is or is not reachable.</param>
@@ -255,11 +284,35 @@ namespace ItsRenji.Conduit
 
             if (route != null) return true;
 
-            error = liveInstances == 0
-                ? "no verified live Cursor Desktop Bridge instance is published"
-                : readableInstances == 0
-                    ? "Cursor Desktop Bridge is live but none of its instances answered a thread listing"
-                    : "Cursor Desktop Bridge lists no thread named " + threadId;
+            if (liveInstances == 0)
+            {
+                ConduitCursorDesktopBridge.BridgeState bridgeState = ConduitCursorDesktopBridge.ReadState(
+                    ConduitCursorDesktopBridge.StateDatabasePath(), false);
+                bool enabledInState = bridgeState.UserEnabled
+                    && (bridgeState.FeatureGateEnabled || bridgeState.OverrideEnabled);
+                if (bridgeState.DatabaseFound && !enabledInState)
+                {
+                    error = "no verified live Cursor Desktop Bridge instance is published (Desktop Bridge is not "
+                        + "enabled in Cursor's state yet - click Connect for Cursor in the Conduit window, then "
+                        + "restart Cursor twice)";
+                }
+                else if (bridgeState.DatabaseFound && enabledInState)
+                {
+                    error = "no verified live Cursor Desktop Bridge instance is published (Desktop Bridge is "
+                        + "enabled in Cursor's state but not running yet - restart Cursor twice on first setup "
+                        + "or after a Cursor update; click Connect again if an update reset it)";
+                }
+                else
+                {
+                    error = "no verified live Cursor Desktop Bridge instance is published";
+                }
+
+                return false;
+            }
+
+            error = readableInstances == 0
+                ? "Cursor Desktop Bridge is live but none of its instances answered a thread listing"
+                : "Cursor Desktop Bridge lists no thread named " + threadId;
             return false;
         }
 

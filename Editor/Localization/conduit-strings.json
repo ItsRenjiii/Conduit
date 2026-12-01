@@ -1094,6 +1094,51 @@
       "pl": "Wpis MCP usunięto, ale nie udało się usunąć wtyczki:\n\n{0}",
       "ru": "Запись MCP удалена, но не удалось удалить её плагин:\n\n{0}",
       "tok": "nimi MCP li weka, taso mi ken ala weka e ilo lili ona:\n\n{0}"
+    },
+    "dialog.cursorBridgeRestartTwice": {
+      "en": "Cursor / Grok Build Desktop Bridge has been enabled for Conduit notifications.\n\nImportant: on your first Cursor connection (or after a Cursor update), restart Cursor twice before build and task notices can arrive - the first launch latches the setting, and the second launch starts Desktop Bridge.",
+      "ja": "Conduit 通知のために Cursor / Grok Build の Desktop Bridge を有効にしました。\n\n重要：初回の Cursor 接続時（または Cursor のアップデート後）は、ビルドやタスク通知が届くようになるまで Cursor を 2 回再起動してください。1 回目の起動で設定が確定し、2 回目の起動で Desktop Bridge が開始されます。",
+      "ko": "Conduit 알림을 위해 Cursor / Grok Build의 Desktop Bridge를 활성화했습니다.\n\n중요: Cursor를 처음 연결할 때(또는 Cursor 업데이트 후) 빌드 및 작업 알림이 도착하려면 Cursor를 두 번 재시작해야 합니다. 첫 번째 실행에서 설정이 저장되고 두 번째 실행에서 Desktop Bridge가 시작됩니다.",
+      "zh-Hans": "已为 Conduit 通知启用 Cursor / Grok Build 的 Desktop Bridge。\n\n重要提示：首次连接 Cursor（或 Cursor 更新后）需要重启 Cursor 两次，构建和任务通知才会送达。第一次启动会锁定设置，第二次启动才会启动 Desktop Bridge。",
+      "zh-Hant": "已為 Conduit 通知啟用 Cursor / Grok Build 的 Desktop Bridge。\n\n重要提示：首次連線 Cursor（或 Cursor 更新後）需要重新啟動 Cursor 兩次，建置與工作通知才會送達。第一次啟動會鎖定設定，第二次啟動才會啟動 Desktop Bridge。",
+      "fr": "Le Desktop Bridge de Cursor / Grok Build a été activé pour les notifications Conduit.\n\nImportant : lors de votre première connexion à Cursor (ou après une mise à jour de Cursor), redémarrez Cursor deux fois pour que les notifications de build et de tâche arrivent - le premier lancement enregistre le réglage et le second démarre Desktop Bridge.",
+      "de": "Die Desktop Bridge von Cursor / Grok Build wurde für Conduit-Benachrichtigungen aktiviert.\n\nWichtig: Bei der ersten Verbindung mit Cursor (oder nach einem Cursor-Update) musst du Cursor zweimal neu starten, damit Build- und Aufgabenbenachrichtigungen ankommen - beim ersten Start wird die Einstellung übernommen, beim zweiten startet die Desktop Bridge.",
+      "es": "Se activó Desktop Bridge de Cursor / Grok Build para las notificaciones de Conduit.\n\nImportante: en tu primera conexión con Cursor (o después de una actualización de Cursor), reinicia Cursor dos veces para que lleguen las notificaciones de compilación y tareas: el primer inicio guarda el ajuste y el segundo inicia Desktop Bridge.",
+      "it": "Desktop Bridge di Cursor / Grok Build è stato attivato per le notifiche di Conduit.\n\nImportante: alla prima connessione con Cursor (o dopo un aggiornamento di Cursor), riavvia Cursor due volte prima che possano arrivare le notifiche di build e attività: il primo avvio salva l'impostazione e il secondo avvia Desktop Bridge.",
+      "pt-BR": "O Desktop Bridge do Cursor / Grok Build foi ativado para as notificações do Conduit.\n\nImportante: na primeira conexão com o Cursor (ou após uma atualização do Cursor), reinicie o Cursor duas vezes para que as notificações de build e tarefas cheguem - a primeira abertura grava a configuração e a segunda inicia o Desktop Bridge.",
+      "pl": "Włączono Desktop Bridge w Cursor / Grok Build dla powiadomień Conduit.\n\nWażne: przy pierwszym połączeniu z Cursor (lub po aktualizacji Cursor) uruchom Cursor ponownie dwa razy, zanim zaczną docierać powiadomienia o kompilacji i zadaniach - pierwsze uruchomienie zapisuje ustawienie, a drugie uruchamia Desktop Bridge.",
+      "ru": "Desktop Bridge в Cursor / Grok Build включён для уведомлений Conduit.\n\nВажно: при первом подключении Cursor (или после обновления Cursor) перезапустите Cursor дважды, чтобы начали приходить уведомления о сборках и задачах - первый запуск закрепляет настройку, а второй запускает Desktop Bridge.",
+      "tok": "ilo Desktop Bridge pi Cursor / Grok Build li open tawa toki pi Conduit.\n\nsuli: lon open nanpa wan (anu tenpo pi sin pi Cursor) la o open sin e Cursor lon tenpo tu - open nanpa wan li awen e nasin, open nanpa tu li open e Desktop Bridge."
+    },
+    "dialog.cursorBridgeFailed": {
+      "en": "MCP was configured for {0}, but its Desktop Bridge could not be enabled:\n\n{1}",
+      "ja": "{0} の MCP は設定されましたが、Desktop Bridge を有効にできませんでした：\n\n{1}",
+      "ko": "{0}의 MCP는 설정되었지만 Desktop Bridge를 활성화하지 못했습니다:\n\n{1}",
+      "zh-Hans": "已为 {0} 配置 MCP，但无法启用其 Desktop Bridge：\n\n{1}",
+      "zh-Hant": "已為 {0} 設定 MCP，但無法啟用其 Desktop Bridge：\n\n{1}",
+      "fr": "MCP a été configuré pour {0}, mais son Desktop Bridge n'a pas pu être activé :\n\n{1}",
+      "de": "MCP wurde für {0} eingerichtet, aber die Desktop Bridge konnte nicht aktiviert werden:\n\n{1}",
+      "es": "MCP se configuró para {0}, pero no se pudo activar su Desktop Bridge:\n\n{1}",
+      "it": "MCP è stato configurato per {0}, ma non è stato possibile attivare il suo Desktop Bridge:\n\n{1}",
+      "pt-BR": "O MCP foi configurado para {0}, mas não foi possível ativar o Desktop Bridge:\n\n{1}",
+      "pl": "MCP skonfigurowano dla {0}, ale nie udało się włączyć Desktop Bridge:\n\n{1}",
+      "ru": "MCP настроен для {0}, но не удалось включить Desktop Bridge:\n\n{1}",
+      "tok": "MCP li pona tawa {0}, taso mi ken ala open e Desktop Bridge ona:\n\n{1}"
+    },
+    "dialog.removeCursorBridgeFailed": {
+      "en": "The MCP entry was removed, but Cursor's previous Desktop Bridge settings could not be restored:\n\n{0}",
+      "ja": "MCP の項目は削除されましたが、Cursor の以前の Desktop Bridge 設定を復元できませんでした：\n\n{0}",
+      "ko": "MCP 항목은 제거되었지만 Cursor의 이전 Desktop Bridge 설정을 복원하지 못했습니다:\n\n{0}",
+      "zh-Hans": "已移除 MCP 条目，但无法恢复 Cursor 先前的 Desktop Bridge 设置：\n\n{0}",
+      "zh-Hant": "已移除 MCP 項目，但無法還原 Cursor 先前的 Desktop Bridge 設定：\n\n{0}",
+      "fr": "L'entrée MCP a été retirée, mais les réglages précédents du Desktop Bridge de Cursor n'ont pas pu être restaurés :\n\n{0}",
+      "de": "Der MCP-Eintrag wurde entfernt, aber die vorherigen Desktop-Bridge-Einstellungen von Cursor konnten nicht wiederhergestellt werden:\n\n{0}",
+      "es": "Se quitó la entrada de MCP, pero no se pudieron restaurar los ajustes anteriores de Desktop Bridge de Cursor:\n\n{0}",
+      "it": "La voce MCP è stata rimossa, ma non è stato possibile ripristinare le precedenti impostazioni di Desktop Bridge di Cursor:\n\n{0}",
+      "pt-BR": "A entrada do MCP foi removida, mas não foi possível restaurar as configurações anteriores do Desktop Bridge do Cursor:\n\n{0}",
+      "pl": "Wpis MCP usunięto, ale nie udało się przywrócić poprzednich ustawień Desktop Bridge w Cursor:\n\n{0}",
+      "ru": "Запись MCP удалена, но не удалось восстановить прежние настройки Desktop Bridge в Cursor:\n\n{0}",
+      "tok": "nimi MCP li weka, taso mi ken ala pana sin e nasin pini pi Desktop Bridge pi Cursor:\n\n{0}"
     }
   }
 }

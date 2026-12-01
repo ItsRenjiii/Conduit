@@ -165,9 +165,11 @@ namespace ItsRenji.Conduit
                         + "If no id has appeared, OpenCode has not loaded the plugin since Connect.";
 
                 case "Cursor":
-                    return "Cursor reports through its authenticated Desktop Bridge. Pass the current agent "
-                        + "id to the build verb. Conduit re-lists that exact thread before every notice, "
-                        + "force-steers it only while running, and otherwise uses Cursor's idle wake path.";
+                    return "Cursor reports through its authenticated Desktop Bridge, which Conduit enables with "
+                        + "Connect. Pass the current agent id to the build verb. On first setup (or after a "
+                        + "Cursor update), restart Cursor twice if Desktop Bridge is not running yet. Conduit "
+                        + "re-lists that exact thread before every notice, force-steers it only while running, "
+                        + "and otherwise uses Cursor's idle wake path.";
 
                 case "Antigravity":
                     return "Antigravity reports through the delivery sidecar Conduit installs with Connect. "

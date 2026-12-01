@@ -283,5 +283,174 @@ namespace ItsRenji.Conduit.Tests
 
             return values.Count == 0 ? "(none)" : string.Join(", ", values.ToArray());
         }
+
+        /// <summary>Verifies Cursor Desktop Bridge state detection, enable/restore round-trip and reference counting.</summary>
+        [MenuItem("Tools/Conduit Gates/Verify Cursor Desktop Bridge state")]
+        private static void VerifyCursorDesktopBridge()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "conduit-cursor-bridge-gate-" + Guid.NewGuid().ToString("N"));
+            string dbPath = Path.Combine(root, "state.vscdb");
+            string backupPath = Path.Combine(root, "backup.json");
+            try
+            {
+                Directory.CreateDirectory(root);
+                SeedTempCursorStateDb(dbPath);
+
+                ConduitCursorDesktopBridge.BridgeState before =
+                    ConduitCursorDesktopBridge.ReadState(dbPath, false);
+                bool beforeOk = before.DatabaseFound && before.ReadError == null
+                    && !before.UserEnabled && !before.FeatureGateEnabled
+                    && !before.OverrideEnabled && !before.DevEligible && !before.IsConfigured;
+
+                ConduitCursorDesktopBridge.EnableInDatabase(dbPath, backupPath);
+
+                ConduitCursorDesktopBridge.BridgeState after =
+                    ConduitCursorDesktopBridge.ReadState(dbPath, false);
+                bool afterOk = after.DatabaseFound && after.ReadError == null
+                    && after.UserEnabled && after.FeatureGateEnabled
+                    && after.OverrideEnabled && after.DevEligible && after.IsConfigured
+                    && File.Exists(backupPath);
+
+                ConduitCursorDesktopBridge.RestoreInDatabase(dbPath, backupPath);
+
+                ConduitCursorDesktopBridge.BridgeState restored =
+                    ConduitCursorDesktopBridge.ReadState(dbPath, false);
+                bool restoredOk = restored.DatabaseFound && restored.ReadError == null
+                    && !restored.UserEnabled && !restored.FeatureGateEnabled
+                    && !restored.OverrideEnabled && !restored.DevEligible && !restored.IsConfigured
+                    && !File.Exists(backupPath);
+
+                var mcpSample = new JObject
+                {
+                    ["mcpServers"] = new JObject
+                    {
+                        ["other"] = new JObject { ["command"] = "node" },
+                        ["proj-a"] = new JObject
+                        {
+                            ["url"] = "http://127.0.0.1:1/mcp",
+                            ["headers"] = new JObject { [ConduitConnectPlan.IDENTITY_HEADER] = "aaa" },
+                        },
+                        ["proj-b"] = new JObject
+                        {
+                            ["url"] = "http://127.0.0.1:2/mcp",
+                            ["headers"] = new JObject { [ConduitConnectPlan.IDENTITY_HEADER] = "bbb" },
+                        },
+                    },
+                };
+                int count = ConduitCursorDesktopBridge.ConduitBridgeEntryCount(mcpSample);
+                bool countOk = count == 2;
+
+                ConduitCursorDesktopBridge.BridgeState live = ConduitCursorDesktopBridge.ReadState();
+                bool liveOk = live.ReadError == null;
+
+                bool passed = beforeOk && afterOk && restoredOk && countOk && liveOk;
+                string report = "Cursor Desktop Bridge state gate\n"
+                    + "  " + (beforeOk ? "PASS" : "FAIL") + " initial unconfigured read\n"
+                    + "  " + (afterOk ? "PASS" : "FAIL") + " enable writes all 4 keys and backup\n"
+                    + "  " + (restoredOk ? "PASS" : "FAIL") + " restore reverts all 4 keys and deletes backup\n"
+                    + "  " + (countOk ? "PASS" : "FAIL") + " refcount -> " + count + "\n"
+                    + "  " + (liveOk ? "PASS" : "FAIL") + " live read -> found=" + live.DatabaseFound
+                    + " live=" + live.LiveBridgeRunning + " configured=" + live.IsConfigured
+                    + (live.ReadError == null ? string.Empty : " err=" + live.ReadError);
+
+                if (passed) Debug.Log("[CursorBridgeGate] " + report);
+                else Debug.LogError("[CursorBridgeGate] " + report);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[CursorBridgeGate] FAIL exception -> " + ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch (Exception) { }
+            }
+        }
+
+        /// <summary>Creates a minimal temporary SQLite database mimicking Cursor's ItemTable.</summary>
+        /// <param name="dbPath">Destination file path.</param>
+        private static void SeedTempCursorStateDb(string dbPath)
+        {
+            IntPtr db;
+            int rc = GateSqliteOpen(Utf8Z(dbPath), out db, 0x00000002 | 0x00000004, IntPtr.Zero);
+            if (rc != 0) throw new InvalidOperationException("Failed to create temp SQLite db: " + rc);
+            try
+            {
+                GateSqliteExec(db, "CREATE TABLE ItemTable (key TEXT UNIQUE, value BLOB)");
+                GateSqliteExec(db, "INSERT INTO ItemTable(key, value) VALUES ('cursorai/serverConfig', '{\"chatConfig\":{\"marker\":7}}')");
+                GateSqliteExec(db, "INSERT INTO ItemTable(key, value) VALUES ('workbench.experiments.featureFlagOverrides', '{\"unrelated_gate\":{\"value\":false,\"expiresAt\":123}}')");
+            }
+            finally
+            {
+                GateSqliteClose(db);
+            }
+        }
+
+        /// <summary>Encodes a managed string as null-terminated UTF-8 bytes for temp DB seeding.</summary>
+        /// <param name="value">Input string.</param>
+        /// <returns>Null-terminated UTF-8 bytes.</returns>
+        private static byte[] Utf8Z(string value)
+        {
+            byte[] encoded = Encoding.UTF8.GetBytes(value ?? string.Empty);
+            var terminated = new byte[encoded.Length + 1];
+            Buffer.BlockCopy(encoded, 0, terminated, 0, encoded.Length);
+            return terminated;
+        }
+
+        /// <summary>Executes a single SQL statement while seeding the temporary gate database.</summary>
+        /// <param name="db">Open SQLite handle.</param>
+        /// <param name="sql">SQL statement.</param>
+        private static void GateSqliteExec(IntPtr db, string sql)
+        {
+            IntPtr stmt;
+            IntPtr tail;
+            int rc = GateSqlitePrepare(db, Utf8Z(sql), -1, out stmt, out tail);
+            if (rc != 0) throw new InvalidOperationException("Temp SQLite prepare failed: " + rc);
+            try
+            {
+                rc = GateSqliteStep(stmt);
+                if (rc != 101) throw new InvalidOperationException("Temp SQLite step failed: " + rc);
+            }
+            finally
+            {
+                GateSqliteFinalize(stmt);
+            }
+        }
+
+        /// <summary>Native SQLite open for temporary gate database seeding.</summary>
+        /// <param name="filename">UTF-8 path.</param>
+        /// <param name="db">Receives handle.</param>
+        /// <param name="flags">Open flags.</param>
+        /// <param name="zVfs">Optional VFS.</param>
+        /// <returns>SQLite status code.</returns>
+        [System.Runtime.InteropServices.DllImport("winsqlite3.dll", EntryPoint = "sqlite3_open_v2", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private static extern int GateSqliteOpen(byte[] filename, out IntPtr db, int flags, IntPtr zVfs);
+
+        /// <summary>Native SQLite close for temporary gate database seeding.</summary>
+        /// <param name="db">Database handle.</param>
+        /// <returns>SQLite status code.</returns>
+        [System.Runtime.InteropServices.DllImport("winsqlite3.dll", EntryPoint = "sqlite3_close_v2", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private static extern int GateSqliteClose(IntPtr db);
+
+        /// <summary>Native SQLite prepare for temporary gate database seeding.</summary>
+        /// <param name="db">Database handle.</param>
+        /// <param name="sql">UTF-8 SQL.</param>
+        /// <param name="nByte">Byte length.</param>
+        /// <param name="stmt">Receives statement handle.</param>
+        /// <param name="tail">Receives unused tail pointer.</param>
+        /// <returns>SQLite status code.</returns>
+        [System.Runtime.InteropServices.DllImport("winsqlite3.dll", EntryPoint = "sqlite3_prepare_v2", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private static extern int GateSqlitePrepare(IntPtr db, byte[] sql, int nByte, out IntPtr stmt, out IntPtr tail);
+
+        /// <summary>Native SQLite step for temporary gate database seeding.</summary>
+        /// <param name="stmt">Statement handle.</param>
+        /// <returns>SQLite status code.</returns>
+        [System.Runtime.InteropServices.DllImport("winsqlite3.dll", EntryPoint = "sqlite3_step", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private static extern int GateSqliteStep(IntPtr stmt);
+
+        /// <summary>Native SQLite finalize for temporary gate database seeding.</summary>
+        /// <param name="stmt">Statement handle.</param>
+        /// <returns>SQLite status code.</returns>
+        [System.Runtime.InteropServices.DllImport("winsqlite3.dll", EntryPoint = "sqlite3_finalize", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private static extern int GateSqliteFinalize(IntPtr stmt);
     }
 }

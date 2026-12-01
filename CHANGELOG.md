@@ -2,6 +2,18 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.11 - 2026-12-01
+
+### Added
+
+- Connecting Cursor / Grok Build in the Conduit window now checks whether Desktop Bridge is already live or configured and enables it directly in Cursor's SQLite state database (`state.vscdb`) through the operating system's native SQLite library (`winsqlite3.dll` on Windows, `libsqlite3` on macOS and Linux), so Conduit-only users receive build, upload, and bake notices without needing another bridge manager.
+- First-time Cursor setup (when Desktop Bridge is not already active) shows a prominent dialog warning in all thirteen shipped languages that Cursor must be restarted twice so the setting latches and Desktop Bridge starts.
+- Removing a project restores Cursor's previous Desktop Bridge settings only when Conduit was the tool that changed them and no other Unity project remains connected in `~/.cursor/mcp.json`.
+
+### Fixed
+
+- Cursor reachability diagnostics now tell callers whether Desktop Bridge is not enabled in Cursor's state yet or is enabled but waiting for a restart, instead of reporting a generic missing-instance error.
+
 ## 1.0.10 - 2026-12-01
 
 ### Fixed

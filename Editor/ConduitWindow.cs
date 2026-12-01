@@ -1310,6 +1310,31 @@ namespace ItsRenji.Conduit
                 EditorUtility.DisplayDialog("Conduit", F("dialog.sidecarFailed", client, ex.Message), T("dialog.ok"));
             }
 
+            // Cursor / Grok Build keeps its Desktop Bridge behind both a feature flag and a user toggle in
+            // state.vscdb. Enabling them here lets Conduit-only users receive notices without needing another
+            // bridge manager, while detecting prior setup so users whose bridge is already live are not warned.
+            try
+            {
+                ConduitCursorDesktopBridge.InstallOutcome cursorBridge = ConduitCursorDesktopBridge.Install(client);
+                if (cursorBridge != null)
+                {
+                    if (cursorBridge.NeedsDoubleRestartWarning)
+                    {
+                        EditorUtility.DisplayDialog(
+                            "Conduit", T("dialog.cursorBridgeRestartTwice"), T("dialog.ok"));
+                    }
+                    else if (!string.IsNullOrEmpty(cursorBridge.Message))
+                    {
+                        ShowNotification(new GUIContent(cursorBridge.Message));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                EditorUtility.DisplayDialog(
+                    "Conduit", F("dialog.cursorBridgeFailed", client, ex.Message), T("dialog.ok"));
+            }
+
             // The same button installs the skills, deliberately: an agent holding the tools but not the
             // conventions is the exact case these documents exist to prevent. Kept in its own try so a
             // skills failure is never reported as an MCP failure.
@@ -1418,6 +1443,19 @@ namespace ItsRenji.Conduit
             catch (Exception ex)
             {
                 EditorUtility.DisplayDialog("Conduit", F("dialog.removeSidecarFailed", ex.Message), T("dialog.ok"));
+            }
+
+            // Mirror of Connect for Cursor Desktop Bridge: restores prior values only when Conduit was the
+            // tool that changed them and no other Unity project remains connected in Cursor's MCP config.
+            try
+            {
+                string cursorBridge = ConduitCursorDesktopBridge.Remove(client);
+                if (cursorBridge != null) ShowNotification(new GUIContent(cursorBridge));
+            }
+            catch (Exception ex)
+            {
+                EditorUtility.DisplayDialog(
+                    "Conduit", F("dialog.removeCursorBridgeFailed", ex.Message), T("dialog.ok"));
             }
         }
 
