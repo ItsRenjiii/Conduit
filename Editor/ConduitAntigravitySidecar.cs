@@ -25,9 +25,10 @@ namespace ItsRenji.Conduit
     /// itself, which is handed the language-server address, its CSRF token and the agentapi executable in its
     /// environment. Conduit installs that sidecar and writes one line per notice to its pipe.
     /// <para>
-    /// The sidecar directory is Conduit's own, beside any other tool's, and removal takes away only Conduit's
-    /// entry and files. The local secret in that directory proves a request came from Conduit on this machine;
-    /// the bridge refuses everything else.
+    /// The sidecar directory is Conduit's own, beside any other tool's, and removal unregisters and deletes it
+    /// only once no Conduit MCP entry remains in Antigravity's config, leaving every other tool's sidecar alone.
+    /// The local secret in that directory proves a request came from Conduit on this machine; the bridge refuses
+    /// everything else.
     /// </para>
     /// </remarks>
     internal static class ConduitAntigravitySidecar
@@ -54,6 +55,9 @@ namespace ItsRenji.Conduit
 
         /// <summary>File holding the local secret the bridge checks every request against.</summary>
         private const string SECRET_FILE = "bridge.secret";
+
+        /// <summary>Antigravity's MCP server configuration file, used to count projects still connected.</summary>
+        private const string MCP_CONFIG_FILE = "mcp_config.json";
 
         /// <summary>Schema version written into Conduit's entry in Antigravity's config.</summary>
         private const int SCHEMA_VERSION = 1;
@@ -82,6 +86,13 @@ namespace ItsRenji.Conduit
         private static string ConfigPath()
         {
             return Path.Combine(ConfigDir(), "config.json");
+        }
+
+        /// <summary>Antigravity's MCP server configuration file.</summary>
+        /// <returns>Absolute path.</returns>
+        private static string McpConfigPath()
+        {
+            return Path.Combine(ConfigDir(), MCP_CONFIG_FILE);
         }
 
         /// <summary>Conduit's sidecar directory.</summary>
@@ -157,12 +168,35 @@ namespace ItsRenji.Conduit
                 + " the Antigravity delivery sidecar - restart Antigravity once so it loads";
         }
 
-        /// <summary>Unregisters and deletes Conduit's sidecar without touching any other.</summary>
+        /// <summary>
+        /// Unregisters and deletes the shared sidecar, but only once no project is still connected.
+        /// </summary>
+        /// <remarks>
+        /// Called after this project's own MCP entry has already been removed, so the remaining count in
+        /// Antigravity's MCP config answers for the other projects rather than including this one.
+        /// </remarks>
         /// <param name="client">Client display name.</param>
         /// <returns>What happened, or null when this client takes no sidecar.</returns>
         internal static string Remove(string client)
         {
             if (!Handles(client)) return null;
+
+            JObject mcpConfig;
+            string mcpReadError;
+            if (!TryReadJsonFile(McpConfigPath(), out mcpConfig, out mcpReadError))
+            {
+                return "the Antigravity delivery sidecar was left in place: " + mcpReadError;
+            }
+
+            // The other projects' entries are the reference count. Leaving the shared sidecar registered while
+            // any remain prevents removing one project from silently breaking delivery for every other project.
+            int stillConnected = ConduitBridgeEntryCount(mcpConfig);
+            if (stillConnected > 0)
+            {
+                return "this project's Antigravity entry was removed; the shared delivery sidecar stays because "
+                    + stillConnected + " other project" + (stillConnected == 1 ? " is" : "s are")
+                    + " still connected to it";
+            }
 
             bool removedEntry;
             string configError;
@@ -328,28 +362,73 @@ namespace ItsRenji.Conduit
             return string.Empty;
         }
 
+        /// <summary>Counts the Antigravity MCP entries that are Conduit bridges, whichever project each belongs to.</summary>
+        /// <param name="mcpConfig">Parsed Antigravity MCP config.</param>
+        /// <returns>How many Conduit bridges are registered.</returns>
+        internal static int ConduitBridgeEntryCount(JObject mcpConfig)
+        {
+            if (mcpConfig == null) return 0;
+
+            var servers = mcpConfig[ConduitConnectPlan.ServerMapKeyFor(CLIENT)] as JObject;
+            if (servers == null) return 0;
+
+            int count = 0;
+            foreach (var pair in servers)
+            {
+                var entry = pair.Value as JObject;
+                if (entry == null) continue;
+
+                var headers = entry["headers"] as JObject;
+                if (headers == null) continue;
+
+                foreach (var header in headers)
+                {
+                    if (!string.Equals(
+                            header.Key, ConduitConnectPlan.IDENTITY_HEADER, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    count++;
+                    break;
+                }
+            }
+
+            return count;
+        }
+
         /// <summary>Reads Antigravity's config, refusing rather than guessing at one that does not parse.</summary>
         /// <param name="config">Receives the parsed config, or an empty object when the file is absent.</param>
         /// <param name="error">Receives why it could not be read.</param>
         /// <returns>True on success.</returns>
         private static bool TryReadConfig(out JObject config, out string error)
         {
-            config = null;
+            return TryReadJsonFile(ConfigPath(), out config, out error);
+        }
+
+        /// <summary>Reads one JSON config file, refusing rather than guessing at one that does not parse.</summary>
+        /// <param name="path">Absolute path to read.</param>
+        /// <param name="document">Receives the parsed object, or an empty object when the file is absent.</param>
+        /// <param name="error">Receives why it could not be read.</param>
+        /// <returns>True on success.</returns>
+        private static bool TryReadJsonFile(string path, out JObject document, out string error)
+        {
+            document = null;
             error = null;
 
-            if (!File.Exists(ConfigPath()))
+            if (!File.Exists(path))
             {
-                config = new JObject();
+                document = new JObject();
                 return true;
             }
 
             string raw;
-            try { raw = File.ReadAllText(ConfigPath(), Encoding.UTF8); }
+            try { raw = File.ReadAllText(path, Encoding.UTF8); }
             catch (Exception ex) { error = "it could not be read (" + ex.Message + ")"; return false; }
 
-            // Refused rather than replaced: this file configures every tool on the machine, and Antigravity
+            // Refused rather than replaced: these files configure every tool on the machine, and Antigravity
             // will not load a malformed one either.
-            try { config = JObject.Parse(raw); return true; }
+            try { document = JObject.Parse(raw); return true; }
             catch (Exception ex)
             {
                 error = "it is not valid JSON (" + ex.Message + "), so it was left untouched";

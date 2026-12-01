@@ -2,6 +2,15 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.10 - 2026-12-01
+
+### Fixed
+
+- Antigravity reachability now verifies that Antigravity actually owns the named cascade id through `agentapi get-conversation-metadata` before claiming it. Previously, any running Antigravity sidecar matched every session id, which marked unregistered Claude Code sessions as reportable and caused Cursor and Codex notices to be refused as ambiguous.
+- Antigravity notice delivery confirms the cascade exists before calling `agentapi send-message`, preventing nonexistent cascade ids from returning a false acceptance, and uses a single pipe exchange per send.
+- Removing a project in the Conduit window now reference-counts Antigravity's shared delivery sidecar against remaining Conduit entries in `mcp_config.json`, keeping the sidecar intact while other projects remain connected.
+- The Antigravity sidecar resolves its own directory with `fileURLToPath`, fixing secret lookup when the user profile path contains spaces.
+
 ## 1.0.9 - 2026-12-01
 
 ### Fixed

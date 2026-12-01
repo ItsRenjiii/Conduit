@@ -10,6 +10,7 @@ using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -23,10 +24,12 @@ namespace ItsRenji.Conduit
     /// interface Antigravity documents for itself: a sidecar it launches, which is handed the language-server
     /// address, its token and the agentapi executable in its environment.
     /// <para>
-    /// Conduit installs <c>~/.gemini/config/sidecars/conduit</c> and this class writes one line per notice to
-    /// that bridge's pipe. The bridge turns it into <c>agentapi send-message</c> inside the runtime that issued
-    /// the credential, so nothing here reads or holds a token. Nothing polls: the pipe is opened per notice and
-    /// closed when the reply arrives.
+    /// Conduit installs <c>~/.gemini/config/sidecars/conduit</c> and this class writes one line per request to
+    /// that bridge's pipe. Reachability checks ask the bridge to verify the exact cascade id through
+    /// <c>agentapi get-conversation-metadata</c> so another harness's session id is never claimed, and delivery
+    /// turns a notice into <c>agentapi send-message</c> inside the runtime that issued the credential. Nothing
+    /// here reads or holds a token, and nothing polls: the pipe is opened per request and closed when the reply
+    /// arrives.
     /// </para>
     /// </remarks>
     internal static class ConduitAntigravityInbox
@@ -39,8 +42,11 @@ namespace ItsRenji.Conduit
         /// <summary>Longest wait for the bridge to accept a connection.</summary>
         private const int CONNECT_TIMEOUT_MS = 3000;
 
+        /// <summary>Longest wait for the bridge to confirm whether one cascade exists.</summary>
+        private const int PROBE_TIMEOUT_MS = 10000;
+
         /// <summary>
-        /// Longest wait for the bridge's reply.
+        /// Longest wait for the bridge's delivery reply.
         /// </summary>
         /// <remarks>
         /// The bridge answers only after Antigravity's own send returns, so this covers a busy editor without
@@ -50,6 +56,19 @@ namespace ItsRenji.Conduit
 
         /// <summary>Largest reply line accepted.</summary>
         private const int MAX_REPLY_BYTES = 64 * 1024;
+
+        /// <summary>Bridge action that verifies whether Antigravity lists one exact cascade.</summary>
+        private const string ACTION_CHECK = "check";
+
+        /// <summary>Bridge action that sends one notice to a verified cascade.</summary>
+        private const string ACTION_SEND = "send";
+
+        /// <summary>Refusal returned by an older bridge that does not yet understand the check action.</summary>
+        private const string LEGACY_BODY_REFUSAL = "a delivery request needs a cascade id and a notice body";
+
+        /// <summary>Shape an Antigravity cascade id must match before any pipe exchange is attempted.</summary>
+        private static readonly Regex CascadeIdPattern =
+            new Regex("^[0-9a-f-]{16,64}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         #endregion
 
@@ -71,16 +90,16 @@ namespace ItsRenji.Conduit
             return Path.Combine(SidecarDir(), "bridge.secret");
         }
 
-        #endregion
-
-        #region Availability and delivery
-
-        /// <summary>Whether this machine has an installed bridge that is currently accepting notices.</summary>
+        /// <summary>Validates platform, cascade id shape and reads the local bridge secret.</summary>
         /// <param name="cascadeId">Antigravity cascade id.</param>
-        /// <param name="detail">Receives why it is or is not reachable.</param>
-        /// <returns>True when the bridge can take a notice for this cascade.</returns>
-        internal static bool CanDeliver(string cascadeId, out string detail)
+        /// <param name="secret">Receives the trimmed local secret.</param>
+        /// <param name="detail">Receives why the request cannot proceed.</param>
+        /// <returns>True when the request is safe to send to the bridge.</returns>
+        private static bool TryPrepare(string cascadeId, out string secret, out string detail)
         {
+            secret = null;
+            detail = null;
+
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
             {
                 detail = "Conduit's Antigravity delivery bridge is currently installed on Windows only";
@@ -93,21 +112,89 @@ namespace ItsRenji.Conduit
                 return false;
             }
 
-            if (!File.Exists(SecretPath()))
+            if (!CascadeIdPattern.IsMatch(cascadeId))
+            {
+                detail = "Antigravity lists no cascade named " + cascadeId;
+                return false;
+            }
+
+            string path = SecretPath();
+            if (!File.Exists(path))
             {
                 detail = "Conduit's Antigravity delivery sidecar is not installed, so nothing can reach that "
                     + "cascade";
                 return false;
             }
 
-            if (!TryConnect(out NamedPipeClientStream stream, out string error))
+            try
             {
-                detail = error;
+                secret = File.ReadAllText(path, Encoding.UTF8).Trim();
+            }
+            catch (Exception ex)
+            {
+                detail = "Conduit could not read the Antigravity sidecar secret: " + ex.GetType().Name + ": "
+                    + ex.Message;
                 return false;
             }
 
-            stream.Dispose();
-            detail = null;
+            if (secret.Length == 0)
+            {
+                detail = "Conduit's Antigravity delivery sidecar secret is empty, so nothing can authenticate to it";
+                return false;
+            }
+
+            return true;
+        }
+
+        #endregion
+
+        #region Availability and delivery
+
+        /// <summary>Whether Antigravity currently owns this exact cascade through the running delivery bridge.</summary>
+        /// <param name="cascadeId">Antigravity cascade id.</param>
+        /// <param name="detail">Receives the verification evidence or why it is not reachable.</param>
+        /// <returns>True when the bridge confirmed Antigravity lists this exact cascade.</returns>
+        internal static bool CanDeliver(string cascadeId, out string detail)
+        {
+            string secret;
+            if (!TryPrepare(cascadeId, out secret, out detail)) return false;
+
+            string request = new JObject
+            {
+                ["id"] = Guid.NewGuid().ToString("N"),
+                ["action"] = ACTION_CHECK,
+                ["secret"] = secret,
+                ["conversationId"] = cascadeId,
+            }.ToString(Formatting.None);
+
+            string response;
+            bool wrote;
+            if (!TryExchange(request, PROBE_TIMEOUT_MS, out response, out detail, out wrote)) return false;
+
+            JObject reply;
+            try { reply = JObject.Parse(response); }
+            catch (Exception)
+            {
+                detail = "Conduit's Antigravity bridge answered a cascade check with something that was not a result";
+                return false;
+            }
+
+            bool accepted = (bool?)reply["ok"] ?? false;
+            string reason = (string)reply["detail"] ?? string.Empty;
+            if (!accepted)
+            {
+                if (string.Equals(reason, LEGACY_BODY_REFUSAL, StringComparison.OrdinalIgnoreCase))
+                {
+                    detail = "Conduit's Antigravity delivery sidecar is out of date and cannot verify cascade "
+                        + "ids - restart Antigravity once so the updated bridge loads";
+                    return false;
+                }
+
+                detail = reason.Length == 0 ? "Antigravity lists no cascade named " + cascadeId : reason;
+                return false;
+            }
+
+            detail = reason.Length == 0 ? "Antigravity lists cascade " + cascadeId : reason;
             return true;
         }
 
@@ -122,28 +209,21 @@ namespace ItsRenji.Conduit
         {
             unconfirmed = false;
 
-            if (!CanDeliver(cascadeId, out detail)) return false;
+            string secret;
+            if (!TryPrepare(cascadeId, out secret, out detail)) return false;
 
-            string request;
-            try
+            string request = new JObject
             {
-                request = new JObject
-                {
-                    ["id"] = Guid.NewGuid().ToString("N"),
-                    ["secret"] = File.ReadAllText(SecretPath(), Encoding.UTF8).Trim(),
-                    ["conversationId"] = cascadeId,
-                    ["text"] = text ?? string.Empty,
-                }.ToString(Formatting.None);
-            }
-            catch (Exception ex)
-            {
-                detail = "Conduit could not build the delivery request: " + ex.GetType().Name + ": " + ex.Message;
-                return false;
-            }
+                ["id"] = Guid.NewGuid().ToString("N"),
+                ["action"] = ACTION_SEND,
+                ["secret"] = secret,
+                ["conversationId"] = cascadeId,
+                ["text"] = text ?? string.Empty,
+            }.ToString(Formatting.None);
 
             string response;
             bool wrote;
-            if (!TryExchange(request, out response, out detail, out wrote))
+            if (!TryExchange(request, REPLY_TIMEOUT_MS, out response, out detail, out wrote))
             {
                 unconfirmed = wrote;
                 if (unconfirmed)
@@ -216,11 +296,13 @@ namespace ItsRenji.Conduit
 
         /// <summary>Writes one request line and reads one reply line, both bounded.</summary>
         /// <param name="request">Single-line JSON request.</param>
+        /// <param name="replyTimeoutMs">Maximum time to wait for the reply line.</param>
         /// <param name="response">Receives the reply line.</param>
         /// <param name="error">Receives the transport failure.</param>
         /// <param name="wrote">Receives whether the request was written.</param>
         /// <returns>True when a reply line arrived.</returns>
-        private static bool TryExchange(string request, out string response, out string error, out bool wrote)
+        private static bool TryExchange(
+            string request, int replyTimeoutMs, out string response, out string error, out bool wrote)
         {
             response = null;
             error = null;
@@ -236,9 +318,9 @@ namespace ItsRenji.Conduit
                 wrote = true;
 
                 var read = Task.Run(() => ReadLine(stream));
-                if (!read.Wait(REPLY_TIMEOUT_MS))
+                if (!read.Wait(replyTimeoutMs))
                 {
-                    error = "the bridge did not answer within " + REPLY_TIMEOUT_MS + " ms";
+                    error = "the bridge did not answer within " + replyTimeoutMs + " ms";
                     return false;
                 }
 

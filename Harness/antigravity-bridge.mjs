@@ -19,17 +19,21 @@ import { fileURLToPath } from "node:url";
 // through the environment, which is why delivery belongs here: the credential never leaves the runtime that
 // issued it, and nothing reads it out of another process's command line.
 //
-// The bridge is event-driven. It listens on a local pipe and blocks there; the editor writes one line when a
-// notice is ready, and the bridge turns that into `agentapi send-message`. There is no timer, no interval
-// and no re-check anywhere in this file.
+// The bridge is event-driven. It listens on a local pipe and blocks there; the editor writes one line per
+// request, and the bridge either checks whether Antigravity lists that exact cascade through `agentapi
+// get-conversation-metadata` or sends a notice through `agentapi send-message` after confirming the cascade
+// exists. There is no timer, no interval and no re-check anywhere in this file.
 
 const PIPE = process.platform === "win32"
   ? `\\\\.\\pipe\\conduit-antigravity-sidecar-v1${process.env.CONDUIT_PIPE_SUFFIX ?? ""}`
   : path.join(os.tmpdir(), `conduit-antigravity-sidecar-${process.getuid?.() ?? "user"}${process.env.CONDUIT_PIPE_SUFFIX ?? ""}.sock`);
 
-const DIR = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SECRET_PATH = path.join(DIR, "bridge.secret");
 const MAX_LINE = 1_000_000;
+const CHECK_TIMEOUT_MS = 10_000;
+const SEND_TIMEOUT_MS = 120_000;
+const CASCADE_ID_PATTERN = /^[0-9a-f-]{16,64}$/i;
 
 /**
  * `agentapi` is the documented entry point, and Antigravity puts it on this process's PATH.
@@ -67,16 +71,16 @@ function resolveAgentapi() {
 }
 
 /**
- * Builds the argument list for the binary that was resolved.
+ * Builds the argument list for one agentapi subcommand on the resolved binary.
  *
  * @param {{path: string, needsSubcommand: boolean}} api Resolved binary.
- * @param {string} conversationId Antigravity cascade id.
- * @param {string} text Notice body.
+ * @param {string} subcommand Agentapi subcommand, such as "get-conversation-metadata" or "send-message".
+ * @param {...string} args Positional arguments for that subcommand.
  * @returns {string[]} Arguments to pass to that binary.
  */
-export function agentapiArgs(api, conversationId, text) {
-  const head = api.needsSubcommand ? ["agentapi", "send-message"] : ["send-message"];
-  return [...head, conversationId, text];
+export function agentapiArgs(api, subcommand, ...args) {
+  const head = api.needsSubcommand ? ["agentapi", subcommand] : [subcommand];
+  return [...head, ...args];
 }
 
 /**
@@ -93,38 +97,101 @@ function secret() {
 }
 
 /**
- * Delivers one notice into one conversation through Antigravity's own programmatic interface.
+ * Checks whether Antigravity currently owns one exact cascade id.
+ *
+ * `agentapi send-message` returns exit 0 even for an unknown id, and Conduit routes across several native
+ * harnesses by asking each one whether it lists the exact conversation. Calling `get-conversation-metadata`
+ * directly settles both questions through Antigravity's own CLI without leaking credentials out of this
+ * sidecar.
  *
  * @param {string} conversationId Antigravity cascade id.
- * @param {string} text Notice body.
- * @returns {Promise<{ok: boolean, detail: string}>} Outcome to report to the editor.
+ * @returns {Promise<{ok: boolean, found?: boolean, detail: string}>} Outcome to report to the editor.
  */
-function sendMessage(conversationId, text) {
+function checkConversation(conversationId) {
   return new Promise((resolve) => {
     if (AGENTAPI.path === "") {
       resolve({ ok: false, detail: "no agentapi executable is available to this sidecar" });
       return;
     }
-    execFile(AGENTAPI.path, agentapiArgs(AGENTAPI, conversationId, text), { timeout: 120_000, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) {
-        resolve({ ok: false, detail: String(stderr || error.message).slice(0, 500) });
-        return;
+    execFile(
+      AGENTAPI.path,
+      agentapiArgs(AGENTAPI, "get-conversation-metadata", conversationId),
+      { timeout: CHECK_TIMEOUT_MS, windowsHide: true },
+      (error, stdout, stderr) => {
+        const output = `${stderr || ""}\n${stdout || ""}`.trim();
+        if (error) {
+          if (/not\s*_?\s*found|trajectory not found/i.test(output)) {
+            resolve({ ok: false, found: false, detail: `Antigravity lists no cascade named ${conversationId}` });
+            return;
+          }
+          resolve({ ok: false, detail: String(output || error.message).slice(0, 500) });
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout || "{}");
+          if (parsed.error) {
+            resolve({ ok: false, found: false, detail: `Antigravity lists no cascade named ${conversationId}` });
+            return;
+          }
+          if (!parsed.response || !parsed.response.conversationMetadata) {
+            resolve({ ok: false, found: false, detail: `Antigravity returned no metadata for cascade ${conversationId}` });
+            return;
+          }
+        } catch {
+          resolve({ ok: false, detail: "agentapi get-conversation-metadata returned unreadable output" });
+          return;
+        }
+        resolve({ ok: true, found: true, detail: `Antigravity lists cascade ${conversationId}` });
       }
-      resolve({ ok: true, detail: "accepted by agentapi send-message" });
-    });
+    );
   });
 }
 
 /**
- * Handles one delivery request.
+ * Delivers one notice into one verified conversation through Antigravity's own programmatic interface.
  *
- * Fails closed: a missing or unreadable secret means no local process can prove it is allowed to inject a
- * message, so nothing is delivered. An open check here would let any local process type into the cascade.
+ * Confirms the cascade exists before calling `send-message`, because `send-message` exits 0 even when the
+ * target id does not belong to Antigravity.
+ *
+ * @param {string} conversationId Antigravity cascade id.
+ * @param {string} text Notice body.
+ * @returns {Promise<{ok: boolean, detail: string}>} Outcome to report to the editor.
+ */
+async function sendMessage(conversationId, text) {
+  const verified = await checkConversation(conversationId);
+  if (!verified.ok) return verified;
+
+  return new Promise((resolve) => {
+    if (AGENTAPI.path === "") {
+      resolve({ ok: false, detail: "no agentapi executable is available to this sidecar" });
+      return;
+    }
+    execFile(
+      AGENTAPI.path,
+      agentapiArgs(AGENTAPI, "send-message", conversationId, text),
+      { timeout: SEND_TIMEOUT_MS, windowsHide: true },
+      (error, stdout, stderr) => {
+        if (error) {
+          resolve({ ok: false, detail: String(stderr || stdout || error.message).slice(0, 500) });
+          return;
+        }
+        resolve({ ok: true, detail: "accepted by agentapi send-message" });
+      }
+    );
+  });
+}
+
+/**
+ * Handles one bridge request.
+ *
+ * Fails closed: a missing or unreadable secret means no local process can prove it is allowed to query or
+ * inject into a cascade, so nothing runs. An open check here would let any local process type into the
+ * cascade.
  *
  * @param {string} line One JSON line from the editor.
- * @returns {Promise<{id?: string, ok: boolean, detail: string}>} Reply for that request.
+ * @returns {Promise<{id?: string, ok: boolean, found?: boolean, detail: string}>} Reply for that request.
  */
-async function handleLine(line) {
+export async function handleLine(line) {
   let request;
   try {
     request = JSON.parse(line);
@@ -137,10 +204,23 @@ async function handleLine(line) {
     return { ok: false, detail: "refused a delivery request without the local secret" };
   }
 
+  const action = typeof request.action === "string" ? request.action : "send";
   const conversationId = typeof request.conversationId === "string" ? request.conversationId.trim() : "";
+
+  if (action === "check") {
+    if (!CASCADE_ID_PATTERN.test(conversationId)) {
+      return { id: request.id, ok: false, found: false, detail: `Antigravity lists no cascade named ${conversationId}` };
+    }
+    return { id: request.id, ...(await checkConversation(conversationId)) };
+  }
+
+  if (action !== "send") {
+    return { id: request.id, ok: false, detail: `unsupported delivery action: ${action}` };
+  }
+
   const text = typeof request.text === "string" ? request.text : "";
-  if (!/^[0-9a-f-]{16,64}$/i.test(conversationId) || text.length === 0) {
-    return { ok: false, detail: "a delivery request needs a cascade id and a notice body" };
+  if (!CASCADE_ID_PATTERN.test(conversationId) || text.length === 0) {
+    return { id: request.id, ok: false, detail: "a delivery request needs a cascade id and a notice body" };
   }
 
   return { id: request.id, ...(await sendMessage(conversationId, text)) };
