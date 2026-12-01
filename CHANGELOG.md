@@ -2,6 +2,13 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.7 - 2026-12-01
+
+### Fixed
+
+- Antigravity notices reach the conversation again. Antigravity 2.35 keeps its language-server token out of reach, so the Connect call Conduit used answers 401; Conduit now installs a delivery sidecar that Antigravity launches itself and turns each notice into `agentapi send-message`. No token is read from another process, and nothing polls.
+- Removing a project removes Conduit's own sidecar entry and files, and leaves every other tool's sidecar alone.
+
 ## 1.0.6 - 2026-12-01
 
 ### Fixed

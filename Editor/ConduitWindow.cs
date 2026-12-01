@@ -1297,6 +1297,19 @@ namespace ItsRenji.Conduit
                 EditorUtility.DisplayDialog("Conduit", F("dialog.pluginFailed", client, ex.Message), T("dialog.ok"));
             }
 
+            // Antigravity takes the other route: its credential is no longer readable from another process, so
+            // notices leave through a sidecar Antigravity launches and hands the credential to. Its own try
+            // keeps a sidecar failure separate from an MCP configuration that already succeeded.
+            try
+            {
+                string sidecar = ConduitAntigravitySidecar.Install(client);
+                if (sidecar != null) ShowNotification(new GUIContent(sidecar));
+            }
+            catch (Exception ex)
+            {
+                EditorUtility.DisplayDialog("Conduit", F("dialog.sidecarFailed", client, ex.Message), T("dialog.ok"));
+            }
+
             // The same button installs the skills, deliberately: an agent holding the tools but not the
             // conventions is the exact case these documents exist to prevent. Kept in its own try so a
             // skills failure is never reported as an MCP failure.
@@ -1393,6 +1406,18 @@ namespace ItsRenji.Conduit
             catch (Exception ex)
             {
                 EditorUtility.DisplayDialog("Conduit", F("dialog.removePluginFailed", ex.Message), T("dialog.ok"));
+            }
+
+            // Mirror of Connect for the sidecar client. Leaving it registered keeps a bridge alive for a
+            // project that no longer has an MCP entry, which is the same fault as a stale plugin.
+            try
+            {
+                string sidecar = ConduitAntigravitySidecar.Remove(client);
+                if (sidecar != null) ShowNotification(new GUIContent(sidecar));
+            }
+            catch (Exception ex)
+            {
+                EditorUtility.DisplayDialog("Conduit", F("dialog.removeSidecarFailed", ex.Message), T("dialog.ok"));
             }
         }
 

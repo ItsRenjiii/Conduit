@@ -1,0 +1,6 @@
+{
+  "description": "Conduit delivery bridge: turns editor notices into Antigravity agentapi send-message calls.",
+  "command": "node",
+  "args": ["antigravity-bridge.mjs"],
+  "restart_policy": "always"
+}

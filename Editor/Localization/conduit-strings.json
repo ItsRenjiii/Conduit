@@ -975,6 +975,12 @@
       "ru": "MCP настроен для {0}, но не удалось установить его хук сеанса:\n\n{1}",
       "tok": "MCP li pona tawa {0}, taso mi ken ala pana e ilo open:\n\n{1}"
     },
+    "dialog.sidecarFailed": {
+      "en": "MCP was configured for {0}, but its Antigravity delivery sidecar could not be installed:\n\n{1}"
+    },
+    "dialog.removeSidecarFailed": {
+      "en": "The MCP entry was removed, but its Antigravity delivery sidecar could not be removed:\n\n{0}"
+    },
     "dialog.pluginFailed": {
       "en": "MCP was configured for {0}, but its plugin could not be installed:\n\n{1}",
       "ja": "{0} の MCP は設定されましたが、プラグインをインストールできませんでした：\n\n{1}",
