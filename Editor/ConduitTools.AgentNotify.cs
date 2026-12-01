@@ -160,11 +160,9 @@ namespace ItsRenji.Conduit
 
                 case "OpenCode":
                     return "OpenCode reports through an in-process plugin, which Conduit installs with "
-                        + "Connect. It attaches this session on its first call to any Conduit tool, so there "
-                        + "is nothing to call first, and it puts the session's id in the environment of "
-                        + "every shell you run as CONDUIT_SESSION_ID - read it there and pass it to the verb. "
-                        + "If that variable is absent, OpenCode has not restarted since the plugin was "
-                        + "installed.";
+                        + "Connect. It attaches this session on its first prompt, so there is nothing to call "
+                        + "first, and it states this conversation's session id in the chat once it attaches. "
+                        + "If no id has appeared, OpenCode has not loaded the plugin since Connect.";
 
                 case "Cursor":
                     return "Cursor reports through its authenticated Desktop Bridge. Pass the current agent "
@@ -172,9 +170,10 @@ namespace ItsRenji.Conduit
                         + "force-steers it only while running, and otherwise uses Cursor's idle wake path.";
 
                 case "Antigravity":
-                    return "Antigravity reports through its language server's authenticated Connect endpoint. "
-                        + "Pass the current cascade id to the build verb; Conduit re-reads that exact cascade "
-                        + "and its model configuration before every native send.";
+                    return "Antigravity reports through the delivery sidecar Conduit installs with Connect. "
+                        + "Antigravity launches that sidecar itself and hands it its own language-server "
+                        + "credential, so nothing here reads a token. Pass the current cascade id to the build "
+                        + "verb; restart Antigravity once after Connect so the sidecar loads.";
 
                 default:
                     return null;

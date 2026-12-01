@@ -11,6 +11,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Conduit's delivery bridge for Antigravity, run as a sidecar that Antigravity launches itself.
 //
@@ -33,16 +34,21 @@ const MAX_LINE = 1_000_000;
 /**
  * `agentapi` is the documented entry point, and Antigravity puts it on this process's PATH.
  *
- * On Windows that PATH entry is a batch file, which cannot be executed without a shell, and routing notice
- * text through a shell is not acceptable. The PATH entry is used when it resolves to a real executable, and
- * Antigravity's own executable path is the fallback.
+ * Two different binaries answer to it, and they take different arguments. A standalone `agentapi`
+ * executable takes the subcommand directly. The language-server binary Antigravity names in
+ * ANTIGRAVITY_AGENTAPI_EXE needs "agentapi" as its first argument, because it is one subcommand among many
+ * on that executable. Sending the wrong shape to either one fails, so the resolved source decides the
+ * argument list.
+ *
+ * On Windows the PATH entry may be a batch file, which cannot be executed without a shell; routing notice
+ * text through a shell is not acceptable, so only a real executable is taken from PATH.
  */
 const AGENTAPI = resolveAgentapi();
 
 /**
- * Resolves the agentapi executable once, preferring the documented PATH entry.
+ * Resolves the agentapi executable once, remembering which argument shape it takes.
  *
- * @returns {string} Absolute executable path, or an empty string when neither source is available.
+ * @returns {{path: string, needsSubcommand: boolean}} The binary and whether it takes "agentapi" first.
  */
 function resolveAgentapi() {
   try {
@@ -52,11 +58,25 @@ function resolveAgentapi() {
       .map((line) => line.trim())
       .filter((line) => line !== "");
     const direct = found.find((candidate) => process.platform !== "win32" || /\.exe$/i.test(candidate));
-    if (direct !== undefined) return direct;
+    if (direct !== undefined) return { path: direct, needsSubcommand: false };
   } catch {
     // Fall through to the executable Antigravity put in the environment.
   }
-  return typeof process.env.ANTIGRAVITY_AGENTAPI_EXE === "string" ? process.env.ANTIGRAVITY_AGENTAPI_EXE : "";
+  const declared = typeof process.env.ANTIGRAVITY_AGENTAPI_EXE === "string" ? process.env.ANTIGRAVITY_AGENTAPI_EXE : "";
+  return { path: declared, needsSubcommand: declared !== "" };
+}
+
+/**
+ * Builds the argument list for the binary that was resolved.
+ *
+ * @param {{path: string, needsSubcommand: boolean}} api Resolved binary.
+ * @param {string} conversationId Antigravity cascade id.
+ * @param {string} text Notice body.
+ * @returns {string[]} Arguments to pass to that binary.
+ */
+export function agentapiArgs(api, conversationId, text) {
+  const head = api.needsSubcommand ? ["agentapi", "send-message"] : ["send-message"];
+  return [...head, conversationId, text];
 }
 
 /**
@@ -81,11 +101,11 @@ function secret() {
  */
 function sendMessage(conversationId, text) {
   return new Promise((resolve) => {
-    if (AGENTAPI === "") {
+    if (AGENTAPI.path === "") {
       resolve({ ok: false, detail: "no agentapi executable is available to this sidecar" });
       return;
     }
-    execFile(AGENTAPI, ["agentapi", "send-message", conversationId, text], { timeout: 120_000, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(AGENTAPI.path, agentapiArgs(AGENTAPI, conversationId, text), { timeout: 120_000, windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         resolve({ ok: false, detail: String(stderr || error.message).slice(0, 500) });
         return;
@@ -126,30 +146,34 @@ async function handleLine(line) {
   return { id: request.id, ...(await sendMessage(conversationId, text)) };
 }
 
-if (process.platform !== "win32") fs.rmSync(PIPE, { force: true });
+const startedDirectly = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-const server = net.createServer((socket) => {
-  socket.setEncoding("utf8");
-  let buffer = "";
-  socket.on("data", (chunk) => {
-    buffer += chunk;
-    if (buffer.length > MAX_LINE) {
-      socket.destroy();
-      return;
-    }
-    let newline;
-    while ((newline = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, newline);
-      buffer = buffer.slice(newline + 1);
-      if (!line.trim()) continue;
-      void handleLine(line).then((result) => {
-        if (!socket.destroyed) socket.write(`${JSON.stringify(result)}\n`);
-      });
-    }
+if (startedDirectly) {
+  if (process.platform !== "win32") fs.rmSync(PIPE, { force: true });
+
+  const server = net.createServer((socket) => {
+    socket.setEncoding("utf8");
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      if (buffer.length > MAX_LINE) {
+        socket.destroy();
+        return;
+      }
+      let newline;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (!line.trim()) continue;
+        void handleLine(line).then((result) => {
+          if (!socket.destroyed) socket.write(`${JSON.stringify(result)}\n`);
+        });
+      }
+    });
   });
-});
 
-server.listen(PIPE);
+  server.listen(PIPE);
 
-// Antigravity owns this process: it restarts the sidecar if it exits or errors.
-process.on("SIGTERM", () => server.close(() => process.exit(0)));
+  // Antigravity owns this process: it restarts the sidecar if it exits or errors.
+  process.on("SIGTERM", () => server.close(() => process.exit(0)));
+}

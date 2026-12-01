@@ -2,6 +2,14 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.9 - 2026-12-01
+
+### Fixed
+
+- The Antigravity delivery sidecar starts. Its descriptor launched a file name the installer never writes, so the bridge exited immediately and Antigravity restarted it; it now launches the installed bridge.
+- The bridge passes the arguments each `agentapi` binary expects. A standalone executable on PATH takes the subcommand directly, while the language-server binary needs `agentapi` first, and the resolved binary now decides.
+- `agent-session-list` describes the sidecar route for Antigravity, and no longer claims OpenCode sets `CONDUIT_SESSION_ID`, which its V2 plugin cannot.
+
 ## 1.0.8 - 2026-12-01
 
 ### Fixed
