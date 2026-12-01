@@ -59,3 +59,31 @@ jobs:
           files: |
             ${{ steps.version.outputs.zip }}
             package.json
+
+      # ItsRenjiLabs/vpm rebuilds its listing from this repository's releases when it receives a
+      # repository_dispatch of this type. This asks for that rebuild after the release is published.
+      - name: Ask the listing to rebuild
+        env:
+          LISTING_DISPATCH_TOKEN: ${{ secrets.LISTING_DISPATCH_TOKEN }}
+          PACKAGE_NAME: ${{ steps.version.outputs.name }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$LISTING_DISPATCH_TOKEN" ]; then
+            echo "::error::LISTING_DISPATCH_TOKEN is not set, so the listing rebuild was not requested."
+            exit 1
+          fi
+          payload=$(jq -nc --arg name "$PACKAGE_NAME" --arg version "$PACKAGE_VERSION" \
+            '{event_type: "package-released", client_payload: {package: $name, version: $version}}')
+          status=$(curl -sS -o dispatch-response.txt -w '%{http_code}' \
+            -X POST \
+            -H "Authorization: Bearer $LISTING_DISPATCH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/ItsRenjiLabs/vpm/dispatches" \
+            -d "$payload")
+          if [ "$status" != "204" ]; then
+            echo "::error::The listing rebuild was refused with HTTP $status."
+            cat dispatch-response.txt
+            exit 1
+          fi
+          echo "Requested a listing rebuild for $PACKAGE_NAME $PACKAGE_VERSION."
