@@ -54,7 +54,7 @@ namespace ItsRenji.Conduit
         /// <summary>Folder Conduit owns inside the client's config directory.</summary>
         private const string INSTALL_FOLDER = "conduit";
 
-        /// <summary>File name the plugin is installed under.</summary>
+        /// <summary>File name the implementation is installed under, beside the entry module.</summary>
         private const string PLUGIN_FILE = "plugin.mjs";
 
         /// <summary>
@@ -62,14 +62,39 @@ namespace ItsRenji.Conduit
         /// plugin entry against the directory of the config that declared it.
         /// </summary>
         /// <remarks>
-        /// Installing one directory below the config is also what lets the plugin import the harness's own
-        /// plugin package at all: that package resolves from the module folder beside the config, which a
-        /// file one level down reaches. A deeper location relies on how far that resolution walks.
+        /// A DIRECTORY, not a file. V2 skips a configured plugin path that is a file with "configured
+        /// plugin path must be a directory", so registering the implementation file meant the plugin never
+        /// loaded at all. Installing one directory below the config is also what lets the plugin import the
+        /// harness's own plugin package: that package resolves from the module folder beside the config,
+        /// which a directory one level down reaches.
         /// </remarks>
-        private const string PLUGIN_SPEC = "./" + INSTALL_FOLDER + "/" + PLUGIN_FILE;
+        private const string PLUGIN_SPEC = "./" + INSTALL_FOLDER;
 
-        /// <summary>Name of the source file shipped inside the package.</summary>
-        private const string SOURCE_FILE = "opencode-plugin.mjs";
+        /// <summary>
+        /// Spec earlier Conduit versions registered, pointing at the implementation file. Kept only so an
+        /// update can take it away: V2 skips it, so leaving it behind leaves a warning on every load.
+        /// </summary>
+        private const string LEGACY_SPEC = "./" + INSTALL_FOLDER + "/" + PLUGIN_FILE;
+
+        /// <summary>
+        /// Key V2 registers plugins under. V1 used <see cref="LEGACY_KEY"/>, and a config that already
+        /// carries the legacy key keeps it: moving another tool's entries between the two forms is not
+        /// Conduit's decision.
+        /// </summary>
+        private const string NATIVE_KEY = "plugins";
+
+        /// <summary>Key V1 registered plugins under, still read by V2.</summary>
+        private const string LEGACY_KEY = "plugin";
+
+        /// <summary>
+        /// Every file the plugin needs at runtime, because it is IMPORTED from the install directory
+        /// rather than run from the Conduit package. A module it imports that was not copied is a plugin
+        /// that fails at load, which the harness reports as a plugin fault rather than a missing file.
+        /// </summary>
+        private static readonly string[] PLUGIN_SOURCES = { "opencode-plugin-index.js", "opencode-plugin.mjs", "opencode-plugin-package.json" };
+
+        /// <summary>Installed name for each source, in the same order as <see cref="PLUGIN_SOURCES"/>.</summary>
+        private static readonly string[] PLUGIN_TARGETS = { "index.js", PLUGIN_FILE, "package.json" };
 
         /// <summary>
         /// Header that marks an MCP entry as a Conduit bridge, lowercased for comparison.
@@ -121,12 +146,12 @@ namespace ItsRenji.Conduit
             return Path.Combine(ConfigDir(), INSTALL_FOLDER);
         }
 
-        /// <summary>The plugin source that ships inside the package.</summary>
-        /// <returns>Project-relative path, or an empty string when Conduit's own folder cannot be found.</returns>
-        private static string SourcePath()
+        /// <summary>The folder whose Harness directory ships this client's plugin sources.</summary>
+        /// <returns>Absolute folder, or an empty string when Conduit's own folder cannot be found.</returns>
+        private static string SourceDir()
         {
             string root = ConduitSkills.ConduitRoot();
-            return root.Length == 0 ? string.Empty : root + "/Harness/" + SOURCE_FILE;
+            return root.Length == 0 ? string.Empty : root + "/Harness";
         }
 
         #endregion
@@ -142,26 +167,39 @@ namespace ItsRenji.Conduit
         {
             if (!Handles(client)) return null;
 
-            string source = SourcePath();
-            if (source.Length == 0 || !File.Exists(source))
+            string sourceDir = SourceDir();
+            if (sourceDir.Length == 0)
             {
-                return "the OpenCode plugin was NOT installed: its source is missing from this Conduit "
-                    + "install, so there was nothing to copy";
+                return "the OpenCode plugin was NOT installed: Conduit's own folder could not be resolved, "
+                    + "so there was nothing to copy";
             }
 
-            bool fileChanged;
+            foreach (string file in PLUGIN_SOURCES)
+            {
+                if (!File.Exists(Path.Combine(sourceDir, file)))
+                {
+                    return "the OpenCode plugin was NOT installed: " + file + " is missing from this "
+                        + "Conduit install, so the plugin would fail at load";
+                }
+            }
+
+            bool fileChanged = false;
             try
             {
                 Directory.CreateDirectory(InstallDir());
 
                 // Compared before writing so an unchanged reinstall reports honestly rather than claiming a
-                // copy, and so a running harness is not told to restart for a file identical to the one it
+                // copy, and so a running harness is not told to reload for files identical to the ones it
                 // already loaded. Copied verbatim: the plugin finds its bridges in the harness's config, so
                 // there is nothing per project to write into it.
-                byte[] wanted = File.ReadAllBytes(source);
-                fileChanged = !File.Exists(Path.Combine(InstallDir(), PLUGIN_FILE))
-                    || !SameBytes(File.ReadAllBytes(Path.Combine(InstallDir(), PLUGIN_FILE)), wanted);
-                if (fileChanged) File.WriteAllBytes(Path.Combine(InstallDir(), PLUGIN_FILE), wanted);
+                for (int index = 0; index < PLUGIN_SOURCES.Length; index++)
+                {
+                    byte[] wanted = File.ReadAllBytes(Path.Combine(sourceDir, PLUGIN_SOURCES[index]));
+                    string target = Path.Combine(InstallDir(), PLUGIN_TARGETS[index]);
+                    bool changed = !File.Exists(target) || !SameBytes(File.ReadAllBytes(target), wanted);
+                    if (changed) File.WriteAllBytes(target, wanted);
+                    fileChanged |= changed;
+                }
             }
             catch (Exception ex)
             {
@@ -180,11 +218,10 @@ namespace ItsRenji.Conduit
                 return "the OpenCode plugin was already installed and registered";
             }
 
-            // The restart is stated because it is the one thing left for the owner to do and nothing else
-            // reveals it: the harness imports its plugins at startup, so a newly registered one does
-            // nothing at all until then, and a session started before it would silently never report back.
+            // V2 watches plugin paths and config files and reloads on change, so there is no restart to ask
+            // for. A session that was already running keeps the plugin it was loaded with until it reloads.
             return (registrationChanged ? "registered" : "updated")
-                + " the OpenCode plugin - restart OpenCode once so it loads";
+                + " the OpenCode plugin - a running OpenCode session picks it up when it reloads";
         }
 
         /// <summary>
@@ -305,16 +342,37 @@ namespace ItsRenji.Conduit
             JObject config;
             if (!TryReadConfig(out config, out error)) return false;
 
-            var plugins = config["plugin"] as JArray;
+            // V2 registers plugins under `plugins`; V1 used `plugin`, and V2 still reads it. A config that
+            // already carries the legacy key keeps it, because converting another tool's entries between
+            // the two forms is not this installer's decision.
+            string key = config[NATIVE_KEY] != null || config[LEGACY_KEY] == null ? NATIVE_KEY : LEGACY_KEY;
+            var plugins = config[key] as JArray;
             if (plugins == null)
             {
                 plugins = new JArray();
-                config["plugin"] = plugins;
+                config[key] = plugins;
+            }
+
+            // An entry left by an older Conduit points at the implementation file, which V2 skips with a
+            // warning. It is replaced rather than appended to, so the config ends with one Conduit entry.
+            bool replaced = false;
+            for (int index = plugins.Count - 1; index >= 0; index--)
+            {
+                if (!string.Equals(SpecOf(plugins[index]), LEGACY_SPEC, StringComparison.Ordinal)) continue;
+                plugins.RemoveAt(index);
+                replaced = true;
             }
 
             foreach (JToken entry in plugins)
             {
-                if (string.Equals(SpecOf(entry), PLUGIN_SPEC, StringComparison.Ordinal)) return true;
+                if (!string.Equals(SpecOf(entry), PLUGIN_SPEC, StringComparison.Ordinal)) continue;
+
+                // The directory entry is already there, so the only thing the replacement may still owe is
+                // the write that takes the stale file entry away.
+                if (!replaced) return true;
+                if (!TryWriteConfig(config, out error)) return false;
+                changed = true;
+                return true;
             }
 
             // Appended, never assigned. Plugins with nothing to do with Conduit live in this same array and
@@ -336,21 +394,32 @@ namespace ItsRenji.Conduit
             changed = false;
             error = null;
 
-            var plugins = config["plugin"] as JArray;
-            if (plugins == null) return true;
-
-            for (int index = plugins.Count - 1; index >= 0; index--)
+            // Both keys are swept, because an install from an older Conduit registered the file spec under
+            // the legacy key and that entry must not survive an update that moves to the directory spec.
+            foreach (string key in new[] { NATIVE_KEY, LEGACY_KEY })
             {
-                if (!string.Equals(SpecOf(plugins[index]), PLUGIN_SPEC, StringComparison.Ordinal)) continue;
-                plugins.RemoveAt(index);
+                var plugins = config[key] as JArray;
+                if (plugins == null) continue;
+
+                bool removed = false;
+                for (int index = plugins.Count - 1; index >= 0; index--)
+                {
+                    string spec = SpecOf(plugins[index]);
+                    if (!string.Equals(spec, PLUGIN_SPEC, StringComparison.Ordinal)
+                        && !string.Equals(spec, LEGACY_SPEC, StringComparison.Ordinal)) continue;
+                    plugins.RemoveAt(index);
+                    removed = true;
+                }
+
+                if (!removed) continue;
                 changed = true;
+
+                // The key goes only once nothing is left in it, so the file returns to the shape it had
+                // before Conduit touched it rather than keeping an empty array behind.
+                if (plugins.Count == 0) config.Remove(key);
             }
 
             if (!changed) return true;
-
-            // The key goes only once nothing is left in it, so the file returns to the shape it had before
-            // Conduit touched it rather than keeping an empty array behind.
-            if (plugins.Count == 0) config.Remove("plugin");
 
             return TryWriteConfig(config, out error);
         }

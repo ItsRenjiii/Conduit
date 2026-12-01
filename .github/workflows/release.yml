@@ -2,8 +2,9 @@ name: Release
 
 # Pushing a version tag such as v1.2.0 publishes that version: the package zip VCC installs and the
 # package.json the ItsRenjiLabs listing reads, attached to a GitHub Release whose notes are that
-# version's CHANGELOG.md section. Every third-party action is pinned to a full commit SHA, so an
-# upstream release can never change what this workflow runs.
+# version's CHANGELOG.md section, and then asks that listing to rebuild so VCC and ALCOM offer it.
+# Every third-party action is pinned to a full commit SHA, so an upstream release can never change
+# what this workflow runs.
 
 on:
   push:
@@ -59,3 +60,33 @@ jobs:
           files: |
             ${{ steps.version.outputs.zip }}
             package.json
+
+      # The listing is built from this repository's releases by vrchat-community/package-list-action in
+      # ItsRenjiLabs/vpm, and that rebuild is triggered by a repository_dispatch. Without this step a tag
+      # publishes a release nobody can install: VCC and ALCOM read the generated index.json, which keeps
+      # serving the previous version until the listing rebuilds.
+      - name: Rebuild the package listing
+        env:
+          LISTING_DISPATCH_TOKEN: ${{ secrets.LISTING_DISPATCH_TOKEN }}
+          PACKAGE_NAME: ${{ steps.version.outputs.name }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$LISTING_DISPATCH_TOKEN" ]; then
+            echo "::error::LISTING_DISPATCH_TOKEN is not set. The release exists, but the VPM listing cannot be rebuilt, so VCC and ALCOM will not offer $PACKAGE_VERSION."
+            exit 1
+          fi
+          payload=$(jq -nc --arg name "$PACKAGE_NAME" --arg version "$PACKAGE_VERSION" \
+            '{event_type: "package-released", client_payload: {package: $name, version: $version}}')
+          status=$(curl -sS -o dispatch-response.txt -w '%{http_code}' \
+            -X POST \
+            -H "Authorization: Bearer $LISTING_DISPATCH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/ItsRenjiLabs/vpm/dispatches" \
+            -d "$payload")
+          if [ "$status" != "204" ]; then
+            echo "::error::The listing rebuild was refused with HTTP $status."
+            cat dispatch-response.txt
+            exit 1
+          fi
+          echo "Asked ItsRenjiLabs/vpm to rebuild its listing for $PACKAGE_NAME $PACKAGE_VERSION."

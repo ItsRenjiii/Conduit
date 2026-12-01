@@ -2,6 +2,14 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.6 - 2026-12-01
+
+### Fixed
+
+- The OpenCode plugin loads again on OpenCode 2. Its config entry now points at a plugin directory, which is the shape OpenCode 2 accepts; the previous file entry was skipped on every load with "configured plugin path must be a directory", so build, upload and bake notices reached no session at all.
+- The plugin is written against the OpenCode 2 plugin API. Prompts arrive through the session prompt hook, notices are injected as synthetic messages, and events come from the session event stream. The conversation is told its own Conduit session id once, because the API no longer carries a shell environment hook to pass it through.
+- An existing install is migrated on connect: the old file entry is removed from the client's plugin list and replaced with the directory entry, so no stale entry is left warning on every load.
+
 ## 1.0.5 - 2026-11-09
 
 ### Changed
