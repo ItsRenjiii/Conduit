@@ -2,6 +2,15 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.12 - 2026-12-01
+
+### Fixed
+
+- The OpenCode plugin no longer injects a synthetic session-id message into every OpenCode conversation on its first prompt. Unrelated sessions (and sessions opened while Unity is closed) now receive zero injected messages and open zero connections to Unity.
+- The OpenCode plugin now registers an on-demand `conduit_session` tool that returns the calling session's exact id and opens return streams to running Conduit bridges only when an agent asks for it; subsequent prompts silently re-attach dropped streams for opted-in sessions only.
+- Fixed OpenCode 2 `session.deleted` cleanup to read `event.data.sessionID` instead of the removed V1 `event.properties.info.id` field, and scanned nested `mcp.servers` entries alongside top-level `mcp` entries.
+- Updated `agent-session-list` and refusal guidance for OpenCode to point callers at `conduit_session`.
+
 ## 1.0.11 - 2026-12-01
 
 ### Added

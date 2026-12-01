@@ -109,7 +109,7 @@ namespace ItsRenji.Conduit
                 error = "session " + sessionId + " cannot be reached by any route: it holds no plugin "
                     + "delivery stream, no messaging credential is registered for it, and no native harness "
                     + "currently lists that exact conversation (" + (routeDetail ?? "no detail") + "). Its "
-                    + "own side has to attach first - OpenCode calls its Conduit registration tool, Claude "
+                    + "own side has to attach first - OpenCode calls conduit_session, Claude "
                     + "hands over its exported session credential at session start, and Codex, Cursor and "
                     + "Antigravity must have the exact named conversation open through their native ingress.";
                 return false;
@@ -160,9 +160,9 @@ namespace ItsRenji.Conduit
 
                 case "OpenCode":
                     return "OpenCode reports through an in-process plugin, which Conduit installs with "
-                        + "Connect. It attaches this session on its first prompt, so there is nothing to call "
-                        + "first, and it states this conversation's session id in the chat once it attaches. "
-                        + "If no id has appeared, OpenCode has not loaded the plugin since Connect.";
+                        + "Connect. Call the conduit_session tool to attach this session's return stream "
+                        + "and get its exact session id, then pass that id to the verb. If conduit_session "
+                        + "is not in your tool list, OpenCode has not loaded the plugin since Connect.";
 
                 case "Cursor":
                     return "Cursor reports through its authenticated Desktop Bridge, which Conduit enables with "
