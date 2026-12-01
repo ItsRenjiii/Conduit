@@ -2,6 +2,12 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.8 - 2026-12-01
+
+### Fixed
+
+- The two Antigravity sidecar failure messages ship in all thirteen languages the window speaks, like every other string, instead of English only.
+
 ## 1.0.7 - 2026-12-01
 
 ### Fixed

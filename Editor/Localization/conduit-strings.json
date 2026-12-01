@@ -976,10 +976,34 @@
       "tok": "MCP li pona tawa {0}, taso mi ken ala pana e ilo open:\n\n{1}"
     },
     "dialog.sidecarFailed": {
-      "en": "MCP was configured for {0}, but its Antigravity delivery sidecar could not be installed:\n\n{1}"
+      "en": "MCP was configured for {0}, but its Antigravity delivery sidecar could not be installed:\\n\\n{1}",
+      "ja": "{0} の MCP は設定されましたが、Antigravity の配信サイドカーをインストールできませんでした：\\n\\n{1}",
+      "ko": "{0}의 MCP는 설정되었지만 Antigravity 전달 사이드카를 설치하지 못했습니다:\\n\\n{1}",
+      "zh-Hans": "已为 {0} 配置 MCP，但无法安装其 Antigravity 传递边车：\\n\\n{1}",
+      "zh-Hant": "已為 {0} 設定 MCP，但無法安裝其 Antigravity 傳遞邊車：\\n\\n{1}",
+      "fr": "MCP a été configuré pour {0}, mais son sidecar de livraison Antigravity n'a pas pu être installé :\\n\\n{1}",
+      "de": "MCP wurde für {0} eingerichtet, aber das Antigravity-Zustell-Sidecar konnte nicht installiert werden:\\n\\n{1}",
+      "es": "MCP se configuró para {0}, pero no se pudo instalar su sidecar de entrega de Antigravity:\\n\\n{1}",
+      "it": "MCP è stato configurato per {0}, ma non è stato possibile installare il suo sidecar di consegna Antigravity:\\n\\n{1}",
+      "pt-BR": "O MCP foi configurado para {0}, mas não foi possível instalar o sidecar de entrega do Antigravity:\\n\\n{1}",
+      "pl": "MCP skonfigurowano dla {0}, ale nie udało się zainstalować sidecara dostarczania Antigravity:\\n\\n{1}",
+      "ru": "MCP настроен для {0}, но не удалось установить сайдкар доставки Antigravity:\\n\\n{1}",
+      "tok": "MCP li pona tawa {0}, taso mi ken ala pana e ilo tawa pi Antigravity:\\n\\n{1}"
     },
     "dialog.removeSidecarFailed": {
-      "en": "The MCP entry was removed, but its Antigravity delivery sidecar could not be removed:\n\n{0}"
+      "en": "The MCP entry was removed, but its Antigravity delivery sidecar could not be removed:\\n\\n{0}",
+      "ja": "MCP の項目は削除されましたが、Antigravity の配信サイドカーを削除できませんでした：\\n\\n{0}",
+      "ko": "MCP 항목은 제거되었지만 Antigravity 전달 사이드카를 삭제하지 못했습니다:\\n\\n{0}",
+      "zh-Hans": "已移除 MCP 条目，但无法删除其 Antigravity 传递边车：\\n\\n{0}",
+      "zh-Hant": "已移除 MCP 項目，但無法刪除其 Antigravity 傳遞邊車：\\n\\n{0}",
+      "fr": "L'entrée MCP a été retirée, mais son sidecar de livraison Antigravity n'a pas pu être supprimé :\\n\\n{0}",
+      "de": "Der MCP-Eintrag wurde entfernt, aber das Antigravity-Zustell-Sidecar konnte nicht gelöscht werden:\\n\\n{0}",
+      "es": "Se quitó la entrada de MCP, pero no se pudo borrar su sidecar de entrega de Antigravity:\\n\\n{0}",
+      "it": "La voce MCP è stata rimossa, ma non è stato possibile eliminare il suo sidecar di consegna Antigravity:\\n\\n{0}",
+      "pt-BR": "A entrada do MCP foi removida, mas não foi possível excluir o sidecar de entrega do Antigravity:\\n\\n{0}",
+      "pl": "Wpis MCP usunięto, ale nie udało się usunąć sidecara dostarczania Antigravity:\\n\\n{0}",
+      "ru": "Запись MCP удалена, но не удалось удалить её сайдкар доставки Antigravity:\\n\\n{0}",
+      "tok": "nomi MCP li weka, taso mi ken ala weka e ilo tawa pi Antigravity:\\n\\n{0}"
     },
     "dialog.pluginFailed": {
       "en": "MCP was configured for {0}, but its plugin could not be installed:\n\n{1}",
