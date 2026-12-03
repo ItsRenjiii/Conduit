@@ -2,6 +2,12 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.14 - 2026-12-03
+
+### Fixed
+
+- Connecting OpenCode in the Conduit window no longer fails with `Can not convert Array to String` when `mcp.servers` already contains local OpenCode MCP servers whose `command` field is a JSON array.
+
 ## 1.0.13 - 2026-12-03
 
 ### Changed

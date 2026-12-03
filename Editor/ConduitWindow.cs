@@ -1203,22 +1203,57 @@ namespace ItsRenji.Conduit
         /// the bridge was registered under its own key rather than this project's, so assigning this project's
         /// entry would otherwise leave the old one running alongside it.
         /// </summary>
-        /// <param name="servers">The mcpServers object to clean.</param>
-        private static void RemoveLegacyBridgeEntries(JObject servers)
+        /// <param name="servers">The server map to clean.</param>
+        internal static void RemoveLegacyBridgeEntries(JObject servers)
         {
+            if (servers == null) return;
+
             var stale = new List<string>();
             foreach (JProperty property in servers.Properties())
             {
                 JObject entry = property.Value as JObject;
-                string command = entry == null ? null : (string)entry["command"];
-                if (!string.IsNullOrEmpty(command) &&
-                    command.IndexOf(BRIDGE_EXECUTABLE_NAME, StringComparison.OrdinalIgnoreCase) >= 0)
+                if (entry != null && LaunchesLegacyBridge(entry["command"]))
                 {
                     stale.Add(property.Name);
                 }
             }
 
             foreach (string name in stale) servers.Remove(name);
+        }
+
+        /// <summary>
+        /// Whether a server entry's <c>command</c> field launches the retired console bridge, tolerating both
+        /// the string form other clients use and the string-array form OpenCode 2 uses for local servers.
+        /// </summary>
+        /// <param name="commandToken">Raw <c>command</c> JSON token, or null.</param>
+        /// <returns>True when the command references <see cref="BRIDGE_EXECUTABLE_NAME"/>.</returns>
+        private static bool LaunchesLegacyBridge(JToken commandToken)
+        {
+            if (commandToken == null) return false;
+
+            if (commandToken.Type == JTokenType.String)
+            {
+                string command = (string)commandToken;
+                return !string.IsNullOrEmpty(command)
+                    && command.IndexOf(BRIDGE_EXECUTABLE_NAME, StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+
+            if (commandToken is JArray parts)
+            {
+                foreach (JToken part in parts)
+                {
+                    if (part.Type != JTokenType.String) continue;
+
+                    string segment = (string)part;
+                    if (!string.IsNullOrEmpty(segment)
+                        && segment.IndexOf(BRIDGE_EXECUTABLE_NAME, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Returns the text with this project's TOML server block removed, if it has one.</summary>

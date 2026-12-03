@@ -618,6 +618,32 @@ namespace ItsRenji.Conduit.Tests
                 "OpenCode plugin reference count scans mcp.servers and legacy mcp without double counting",
                 "counted " + countedBridges + " of 3");
 
+            // Local OpenCode 2 servers declare command as a JSON array rather than a string; cleaning retired
+            // stdio bridge entries must leave unrelated local servers untouched without throwing on arrays.
+            var arrayCommandServers = new JObject
+            {
+                ["browse"] = new JObject
+                {
+                    ["type"] = "local",
+                    ["command"] = new JArray("browse.exe", "mcp"),
+                },
+                ["old-string-bridge"] = new JObject
+                {
+                    ["command"] = "ItsRenji.Conduit.StdioBridge.exe",
+                },
+                ["old-array-bridge"] = new JObject
+                {
+                    ["type"] = "local",
+                    ["command"] = new JArray("ItsRenji.Conduit.StdioBridge.exe", "--project"),
+                },
+            };
+            ConduitWindow.RemoveLegacyBridgeEntries(arrayCommandServers);
+            check(arrayCommandServers["browse"] != null
+                    && arrayCommandServers["old-string-bridge"] == null
+                    && arrayCommandServers["old-array-bridge"] == null,
+                "legacy bridge cleanup tolerates OpenCode array commands and removes retired bridge entries",
+                arrayCommandServers.Count + " server(s) left");
+
             // Pinned to this client's global config FOLDER and not merely to the filename, because the
             // filename alone is equally satisfied by a file sitting in the project root - which is where this
             // entry was first written, and which made the server exist only while that project was the open
