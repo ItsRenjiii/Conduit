@@ -146,6 +146,9 @@ function createLink(ctx) {
   // subsequent prompts; every other OpenCode session is left completely untouched.
   const optedIn = new Set();
 
+  // In-flight MCP reconnects keyed by bridge name so concurrent prompts do not stack duplicate connect calls.
+  const reconnecting = new Map();
+
   let closed = false;
 
   /**
@@ -168,9 +171,10 @@ function createLink(ctx) {
     if (serverMap === null || typeof serverMap !== "object") return;
 
     for (const [name, entry] of Object.entries(serverMap)) {
+      if (name === "servers" || name === "timeout") continue;
       if (seen.has(name)) continue;
       if (entry === null || typeof entry !== "object") continue;
-      if (entry.enabled === false) continue;
+      if (entry.disabled === true || entry.enabled === false) continue;
       if (typeof entry.url !== "string" || entry.url.length === 0) continue;
 
       const headers = entry.headers;
@@ -190,10 +194,8 @@ function createLink(ctx) {
   /**
    * Reads every Conduit bridge out of OpenCode's own global config.
    *
-   * One installed copy of this plugin serves all of them, which is why it discovers them instead of
-   * being pinned to one at install. The config is also the source of truth for the endpoint rather than
-   * anything stored here, because the editor picks a fresh port each run and rewrites its own entry
-   * accordingly.
+   * Native V2 `mcp.servers` entries are read before legacy top-level `mcp` entries so a migrated server
+   * always wins if both shapes exist during an upgrade.
    *
    * @returns {Array<{name: string, url: string, headers: Record<string, string>}>} Bridges found.
    */
@@ -207,12 +209,130 @@ function createLink(ctx) {
 
     const seen = new Set();
     const found = [];
-    collectBridges(servers, seen, found);
     if (servers.servers !== null && typeof servers.servers === "object") {
       collectBridges(servers.servers, seen, found);
     }
+    collectBridges(servers, seen, found);
 
     return found;
+  }
+
+  /**
+   * Reads the current location's MCP server statuses from OpenCode, returning an empty map when the
+   * host does not expose `ctx.mcp.list` or the call fails.
+   *
+   * @returns {Promise<Map<string, {status: string, error?: string}>>} Map of server name to status.
+   */
+  async function readMcpStatuses() {
+    const map = new Map();
+    if (typeof ctx?.mcp?.list !== "function") return map;
+
+    try {
+      const response = await ctx.mcp.list();
+      const entries = Array.isArray(response)
+        ? response
+        : Array.isArray(response?.data)
+          ? response.data
+          : [];
+
+      for (const item of entries) {
+        if (item === null || typeof item !== "object" || typeof item.name !== "string") continue;
+        const raw = item.status;
+        if (typeof raw === "string") {
+          map.set(item.name, { status: raw });
+        } else if (raw !== null && typeof raw === "object" && typeof raw.status === "string") {
+          const summary = { status: raw.status };
+          if (typeof raw.error === "string" && raw.error.length > 0) summary.error = raw.error;
+          map.set(item.name, summary);
+        }
+      }
+    } catch (error) {
+      console.error(
+        "[Conduit] could not read OpenCode MCP server status:",
+        error instanceof Error ? error.message : String(error));
+    }
+
+    return map;
+  }
+
+  /**
+   * Attempts to reconnect any Conduit bridge that is reachable over `/agent-stream` while OpenCode's
+   * MCP client for this location is latched in `failed`.
+   *
+   * OpenCode stops retrying a remote MCP server after its initial connection window if Unity was closed
+   * or reloading when this directory first opened. Once `/agent-stream` proves the editor is listening,
+   * triggering a reconnect restores the MCP tool surface instead of masking a dead client.
+   *
+   * @param {string[]} attachedNames Conduit bridges currently reachable over `/agent-stream`.
+   * @returns {Promise<{mcpStatus: Record<string, {status: string, error?: string}>, reconnected: string[]}>}
+   *   Live MCP statuses for attached bridges and the names recovered during this pass.
+   */
+  async function recoverFailedMcp(attachedNames) {
+    if (closed || attachedNames.length === 0) {
+      return { mcpStatus: {}, reconnected: [] };
+    }
+
+    const before = await readMcpStatuses();
+    const failed = attachedNames.filter((name) => before.get(name)?.status === "failed");
+
+    if (failed.length > 0) {
+      if (typeof ctx?.experimental?.mcp?.connect === "function") {
+        await Promise.all(failed.map((name) => reconnectSingleMcp(name)));
+      } else if (typeof ctx?.mcp?.reload === "function") {
+        try {
+          await ctx.mcp.reload();
+        } catch (error) {
+          console.error(
+            "[Conduit] could not reload OpenCode MCP servers after detecting a failed Conduit bridge:",
+            error instanceof Error ? error.message : String(error));
+        }
+      }
+    }
+
+    const after = failed.length > 0 ? await readMcpStatuses() : before;
+    const mcpStatus = {};
+    const reconnected = [];
+
+    for (const name of attachedNames) {
+      const current = after.get(name);
+      if (current !== undefined) {
+        mcpStatus[name] = current;
+      }
+      if (before.get(name)?.status === "failed" && current?.status === "connected") {
+        reconnected.push(name);
+      }
+    }
+
+    return { mcpStatus, reconnected };
+  }
+
+  /**
+   * Deduplicates targeted MCP reconnect calls for one server name.
+   *
+   * @param {string} name MCP server name to reconnect.
+   * @returns {Promise<void>} Resolves once the reconnect attempt finishes.
+   */
+  async function reconnectSingleMcp(name) {
+    const inFlight = reconnecting.get(name);
+    if (inFlight !== undefined) {
+      await inFlight;
+      return;
+    }
+
+    const attempt = (async () => {
+      try {
+        await ctx.experimental.mcp.connect({ server: name });
+      } catch (error) {
+        console.error(
+          `[Conduit] could not reconnect failed MCP server ${name}:`,
+          error instanceof Error ? error.message : String(error));
+      } finally {
+        reconnecting.delete(name);
+      }
+    })();
+
+    reconnecting.set(name, attempt);
+    await attempt;
   }
 
   /**
@@ -361,15 +481,21 @@ function createLink(ctx) {
   }
 
   /**
-   * Makes sure an opted-in session holds a stream to every reachable Conduit bridge.
+   * Makes sure an opted-in session holds a stream to every reachable Conduit bridge and checks live
+   * OpenCode MCP status for those bridges.
    *
    * @param {string} sessionId Session to attach.
-   * @returns {Promise<{configured: number, attached: string[], unreachable: Array<{name: string, error: string}>}>}
-   *   Current attachment snapshot for this session.
+   * @returns {Promise<{
+   *   configured: number,
+   *   attached: string[],
+   *   unreachable: Array<{name: string, error: string}>,
+   *   mcpStatus: Record<string, {status: string, error?: string}>,
+   *   reconnected: string[],
+   * }>} Current attachment and MCP status snapshot for this session.
    */
   async function ensureAttached(sessionId) {
     if (closed) {
-      return { configured: 0, attached: [], unreachable: [] };
+      return { configured: 0, attached: [], unreachable: [], mcpStatus: {}, reconnected: [] };
     }
 
     const configuredBridges = bridges();
@@ -445,15 +571,17 @@ function createLink(ctx) {
 
     const active = sessions.get(sessionId);
     const attached = active === undefined ? [] : Array.from(active.keys()).sort();
-    return { configured: configuredBridges.length, attached, unreachable };
+    const { mcpStatus, reconnected } = await recoverFailedMcp(attached);
+    return { configured: configuredBridges.length, attached, unreachable, mcpStatus, reconnected };
   }
 
   /**
-   * Opts a session into Conduit reporting, attaches it to every running bridge, and returns a truthful
-   * summary for the `conduit_session` tool.
+   * Opts a session into Conduit reporting, attaches it to every running bridge, recovers any latched
+   * failed MCP clients for reachable bridges, and returns a truthful summary for the `conduit_session`
+   * tool.
    *
    * @param {string} sessionId Exact OpenCode session id from tool execution context.
-   * @returns {Promise<object>} Session id and attachment state.
+   * @returns {Promise<object>} Session id, return-stream state, and live MCP status.
    */
   async function attachSession(sessionId) {
     if (closed) {
@@ -462,12 +590,17 @@ function createLink(ctx) {
 
     optedIn.add(sessionId);
     const outcome = await ensureAttached(sessionId);
+    const stillFailed = outcome.attached.filter((name) => outcome.mcpStatus[name]?.status === "failed");
 
     let note;
     if (outcome.configured === 0) {
       note = "No enabled Conduit bridge entries were found in OpenCode's config. Connect a Unity project from Conduit first.";
     } else if (outcome.attached.length === 0) {
       note = "No running Unity Conduit bridge accepted the return stream. Open Unity with Conduit listening and call conduit_session again before starting a build.";
+    } else if (stillFailed.length > 0) {
+      note = `Return streams attached, but OpenCode's MCP client is still failed for: ${stillFailed.join(", ")}. Run /reload or reconnect them in /mcps before calling Conduit MCP tools.`;
+    } else if (outcome.reconnected.length > 0) {
+      note = `Attached to running Conduit bridges and reconnected previously failed MCP clients (${outcome.reconnected.join(", ")}). Pass sessionId to Conduit verbs targeting those projects.`;
     } else if (outcome.unreachable.length > 0) {
       note = "Attached to the running Conduit bridges listed in attached; pass sessionId to Conduit verbs targeting those projects. Bridges in unreachable are currently offline.";
     } else {
@@ -479,6 +612,8 @@ function createLink(ctx) {
       configuredBridges: outcome.configured,
       attached: outcome.attached,
       unreachable: outcome.unreachable,
+      mcpStatus: outcome.mcpStatus,
+      reconnected: outcome.reconnected,
       note,
     };
   }
@@ -555,6 +690,7 @@ function createLink(ctx) {
     }
     sessions.clear();
     optedIn.clear();
+    reconnecting.clear();
   }
 
   return { attachSession, ensureAttached, isOptedIn, pumpEvents, release, close };

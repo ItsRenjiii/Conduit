@@ -565,6 +565,7 @@ namespace ItsRenji.Conduit
 
             var profile = new JObject
             {
+                ["bearerClient"] = string.IsNullOrEmpty(caller) ? null : caller,
                 ["name"] = info == null ? null : info["name"],
                 ["version"] = info == null ? null : info["version"],
                 ["title"] = info == null ? null : info["title"],

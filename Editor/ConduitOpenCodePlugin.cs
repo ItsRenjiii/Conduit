@@ -7,6 +7,7 @@ https://polyformproject.org/licenses/shield/1.0.0
 */
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Newtonsoft.Json;
@@ -297,17 +298,40 @@ namespace ItsRenji.Conduit
 
         #region Registration
 
-        /// <summary>Counts the MCP entries that are Conduit bridges, whichever project each belongs to.</summary>
+        /// <summary>
+        /// Counts the MCP entries that are Conduit bridges across both OpenCode 2's <c>mcp.servers</c> map and
+        /// legacy top-level <c>mcp</c> entries, deduplicated by server name.
+        /// </summary>
         /// <param name="config">Parsed client config.</param>
         /// <returns>How many Conduit bridges are registered.</returns>
-        private static int ConduitBridgeEntryCount(JObject config)
+        internal static int ConduitBridgeEntryCount(JObject config)
         {
-            var servers = config["mcp"] as JObject;
-            if (servers == null) return 0;
+            if (config == null) return 0;
 
-            int count = 0;
+            var mcp = config["mcp"] as JObject;
+            if (mcp == null) return 0;
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            CountConduitEntries(mcp["servers"] as JObject, seen);
+            CountConduitEntries(mcp, seen);
+            return seen.Count;
+        }
+
+        /// <summary>Adds every Conduit bridge key found in one server map to <paramref name="seen"/>.</summary>
+        /// <param name="servers">Server map to inspect, or null.</param>
+        /// <param name="seen">Distinct Conduit server names collected so far.</param>
+        private static void CountConduitEntries(JObject servers, HashSet<string> seen)
+        {
+            if (servers == null) return;
+
             foreach (var pair in servers)
             {
+                if (string.Equals(pair.Key, "servers", StringComparison.Ordinal)
+                    || string.Equals(pair.Key, "timeout", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 var entry = pair.Value as JObject;
                 if (entry == null) continue;
 
@@ -321,12 +345,10 @@ namespace ItsRenji.Conduit
                         continue;
                     }
 
-                    count++;
+                    seen.Add(pair.Key);
                     break;
                 }
             }
-
-            return count;
         }
 
         /// <summary>

@@ -271,8 +271,19 @@ namespace ItsRenji.Conduit
             // Built through the same navigation the window merges with, so the fragment on the Copy button is
             // the shape the file actually wants rather than a second guess at it.
             var fragment = new JObject();
-            ServerMap(fragment, ProjectKeyFor(client, snapshot), ServerMapKeyFor(client), true)[snapshot.ServerName] =
-                JsonServerEntry(snapshot, UrlKeyFor(client), TransportTypeFor(client), DeclaresEnabledFor(client),
+            ServerMap(
+                fragment,
+                ProjectKeyFor(client, snapshot),
+                ServerMapKeyFor(client),
+                ServerSubMapKeyFor(client),
+                true)[snapshot.ServerName] =
+                JsonServerEntry(
+                    snapshot,
+                    UrlKeyFor(client),
+                    TransportTypeFor(client),
+                    DisableOAuthFor(client),
+                    PoolsConnectionFor(client),
+                    UsesSplitTimeoutFor(client),
                     TimeoutMsFor(client));
 
             return new ConduitConnectEntry
@@ -319,6 +330,13 @@ namespace ItsRenji.Conduit
                     + "session in this project's folder, or move it there, to get this project's tools.";
             }
 
+            if (string.Equals(client, "OpenCode", StringComparison.Ordinal))
+            {
+                return "Requires OpenCode 2.4.4 or later. OpenCode watches its config file and reloads "
+                    + "changes automatically; the entry pools one stateless connection across directories "
+                    + "and starts no local process.";
+            }
+
             return "Restart the client after connecting. The entry is keyed per project, which costs "
                 + "nothing: a direct connection starts no process, and a project whose editor is closed "
                 + "refuses the connection rather than leaving one running.";
@@ -354,6 +372,18 @@ namespace ItsRenji.Conduit
             return client == "OpenCode" ? "mcp" : "mcpServers";
         }
 
+        /// <summary>
+        /// The nested key inside the client's server block, or null when server entries sit directly under
+        /// <see cref="ServerMapKeyFor"/>. OpenCode 2 places server entries under <c>mcp.servers</c> instead of
+        /// directly under <c>mcp</c>.
+        /// </summary>
+        /// <param name="client">Client display name.</param>
+        /// <returns>The nested map key, or null when entries sit directly under the primary map key.</returns>
+        internal static string ServerSubMapKeyFor(string client)
+        {
+            return client == "OpenCode" ? "servers" : null;
+        }
+
         /// <summary>The field a client reads the endpoint from.</summary>
         /// <param name="client">Client display name.</param>
         /// <returns>The url field name.</returns>
@@ -381,16 +411,37 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Whether a client reads an enabled flag on a server entry.
-        ///
-        /// Written for the one client whose schema declares it. That client switches a server off only on an
-        /// explicit false, so an omitted key leaves it on and the flag is not load bearing. It is written
-        /// anyway: a config someone opens should say which servers are on rather than leave that to be known,
-        /// and a default that later moves costs nothing to have pinned.
+        /// Whether a client enables OAuth discovery on remote servers by default and accepts <c>oauth: false</c>
+        /// to disable it. Conduit authenticates exclusively with bearer and project headers, so disabling OAuth
+        /// stops unnecessary protected-resource metadata probes on every connect.
         /// </summary>
         /// <param name="client">Client display name.</param>
-        /// <returns>True when the flag is written.</returns>
-        internal static bool DeclaresEnabledFor(string client)
+        /// <returns>True when <c>oauth: false</c> should be written.</returns>
+        internal static bool DisableOAuthFor(string client)
+        {
+            return client == "OpenCode";
+        }
+
+        /// <summary>
+        /// Whether a client supports sharing one stateless MCP connection across directories via <c>pool: true</c>.
+        /// Conduit implements the 2026-07-28 revision, so OpenCode 2.4.4+ can pool one connection per Unity
+        /// project instead of opening a separate client and event stream for every directory.
+        /// </summary>
+        /// <param name="client">Client display name.</param>
+        /// <returns>True when <c>pool: true</c> should be written.</returns>
+        internal static bool PoolsConnectionFor(string client)
+        {
+            return client == "OpenCode";
+        }
+
+        /// <summary>
+        /// Whether a client expects its timeout as an object split into <c>startup</c>, <c>catalog</c>, and
+        /// <c>execution</c> millisecond limits rather than a single integer. OpenCode 2's native server schema
+        /// requires the object form and rejects additional V1 fields.
+        /// </summary>
+        /// <param name="client">Client display name.</param>
+        /// <returns>True when the timeout object form should be written.</returns>
+        internal static bool UsesSplitTimeoutFor(string client)
         {
             return client == "OpenCode";
         }
@@ -401,11 +452,9 @@ namespace ItsRenji.Conduit
         ///
         /// Derived from the endpoint's wait budget rather than chosen, because the failure is relational: a
         /// client that gives up first aborts a call the endpoint is still holding, the job it started runs on
-        /// unseen, and the caller is told work failed that in fact completed. The one client this is written
-        /// for defaults to well under that budget, which is the compile time this project actually has, so
-        /// leaving the key out would lose exactly the calls that recompile. The same figure governs connecting,
-        /// which is wanted: an editor mid-compile is worth waiting for, and one that is not running refuses the
-        /// connection at once rather than holding it.
+        /// unseen, and the caller is told work failed that in fact completed. The same figure governs connecting
+        /// and catalog fetches, which is wanted: an editor mid-compile is worth waiting for, and one that is not
+        /// running refuses the connection at once rather than holding it.
         /// </summary>
         /// <param name="client">Client display name.</param>
         /// <returns>The limit in milliseconds, or null to omit the key.</returns>
@@ -422,9 +471,26 @@ namespace ItsRenji.Conduit
         /// </summary>
         /// <param name="root">Config document to navigate.</param>
         /// <param name="projectKey">Key to nest under, or null when the document is not project scoped.</param>
+        /// <param name="mapKey">Primary server map key.</param>
         /// <param name="create">Whether to create the missing objects on the way down.</param>
         /// <returns>The server map, or null when it is absent and creation was not asked for.</returns>
         internal static JObject ServerMap(JObject root, string projectKey, string mapKey, bool create)
+        {
+            return ServerMap(root, projectKey, mapKey, null, create);
+        }
+
+        /// <summary>
+        /// Navigates a config document to the server map a client keeps its entries in, descending through an
+        /// optional nested map key such as OpenCode 2's <c>mcp.servers</c>.
+        /// </summary>
+        /// <param name="root">Config document to navigate.</param>
+        /// <param name="projectKey">Key to nest under, or null when the document is not project scoped.</param>
+        /// <param name="mapKey">Primary server map key.</param>
+        /// <param name="subMapKey">Optional nested map key under <paramref name="mapKey"/>, or null.</param>
+        /// <param name="create">Whether to create the missing objects on the way down.</param>
+        /// <returns>The server map, or null when it is absent and creation was not asked for.</returns>
+        internal static JObject ServerMap(
+            JObject root, string projectKey, string mapKey, string subMapKey, bool create)
         {
             if (root == null) throw new ArgumentNullException("root");
 
@@ -468,12 +534,37 @@ namespace ItsRenji.Conduit
             if (string.IsNullOrEmpty(mapKey)) throw new ArgumentNullException("mapKey");
 
             var servers = owner[mapKey] as JObject;
-            if (servers != null) return servers;
+            if (servers == null)
+            {
+                if (!create) return null;
+                servers = new JObject();
+                owner[mapKey] = servers;
+            }
+
+            if (string.IsNullOrEmpty(subMapKey)) return servers;
+
+            var nested = servers[subMapKey] as JObject;
+            if (nested != null) return nested;
             if (!create) return null;
 
-            servers = new JObject();
-            owner[mapKey] = servers;
-            return servers;
+            nested = new JObject();
+            servers[subMapKey] = nested;
+            return nested;
+        }
+
+        /// <summary>
+        /// Returns the legacy top-level server map for a client that migrated to a nested map key, or null for
+        /// clients whose server map location has not moved. Used to detect, migrate, and remove V1 OpenCode
+        /// entries sitting directly under <c>mcp</c> alongside V2 <c>mcp.servers</c>.
+        /// </summary>
+        /// <param name="root">Config document to inspect.</param>
+        /// <param name="client">Client display name.</param>
+        /// <returns>The legacy map object, or null when absent or inapplicable.</returns>
+        internal static JObject LegacyServerMap(JObject root, string client)
+        {
+            if (root == null || string.IsNullOrEmpty(ServerSubMapKeyFor(client))) return null;
+
+            return root[ServerMapKeyFor(client)] as JObject;
         }
 
         /// <summary>
@@ -540,25 +631,48 @@ namespace ItsRenji.Conduit
         /// it and omitted where none exists, rather than sent everywhere on the assumption that a spare key
         /// is harmless.
         /// </param>
-        /// <param name="declareEnabled">Whether this client reads an enabled flag on the entry.</param>
+        /// <param name="disableOAuth">Whether this client enables OAuth by default and takes <c>oauth: false</c>.</param>
+        /// <param name="pool">Whether this client supports sharing one connection across directories via <c>pool: true</c>.</param>
+        /// <param name="splitTimeout">
+        /// Whether this client expects <c>timeout</c> as an object with <c>startup</c>, <c>catalog</c>, and
+        /// <c>execution</c> limits rather than a single integer.
+        /// </param>
         /// <param name="timeoutMs">
         /// How long this client is told to allow for one call, or null to omit the key and leave the client's
         /// own default in charge.
         /// </param>
         /// <returns>The server entry object.</returns>
         internal static JObject JsonServerEntry(
-            ConduitConnectSnapshot snapshot, string urlKey, string transportType, bool declareEnabled,
-            int? timeoutMs)
+            ConduitConnectSnapshot snapshot, string urlKey, string transportType, bool disableOAuth,
+            bool pool, bool splitTimeout, int? timeoutMs)
         {
             if (snapshot == null) throw new ArgumentNullException("snapshot");
             if (string.IsNullOrEmpty(urlKey)) throw new ArgumentNullException("urlKey");
 
             var entry = new JObject();
             if (!string.IsNullOrEmpty(transportType)) entry["type"] = transportType;
-            if (declareEnabled) entry["enabled"] = true;
-            if (timeoutMs.HasValue) entry["timeout"] = timeoutMs.Value;
 
             entry[urlKey] = EndpointUrl(snapshot.Port);
+            if (disableOAuth) entry["oauth"] = false;
+            if (pool) entry["pool"] = true;
+
+            if (timeoutMs.HasValue)
+            {
+                if (splitTimeout)
+                {
+                    entry["timeout"] = new JObject
+                    {
+                        ["startup"]   = timeoutMs.Value,
+                        ["catalog"]   = timeoutMs.Value,
+                        ["execution"] = timeoutMs.Value,
+                    };
+                }
+                else
+                {
+                    entry["timeout"] = timeoutMs.Value;
+                }
+            }
+
             entry["headers"] = new JObject
             {
                 [AUTHORIZATION_HEADER] = "Bearer " + snapshot.Token,

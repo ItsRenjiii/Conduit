@@ -508,53 +508,115 @@ namespace ItsRenji.Conduit.Tests
                 "each client gets the endpoint under the key it reads",
                 antigravity == null ? "Antigravity absent" : "serverUrl for Antigravity, url shared by the rest");
 
-            // This client differs from every other JSON one in three ways at once - the map it nests servers
-            // under, the word it calls this transport, and an enabled flag whose omitted default its schema
-            // does not document. Walked by hand with every key and value written out, for the reason
-            // HeadersFromJson gives: navigating with the plan's own lookups would agree with whatever the plan
-            // rendered, so a map key wrong on both sides would still pass.
+            // OpenCode 2 nests servers under mcp.servers, omits V1 enabled, disables OAuth auto-discovery, enables
+            // connection pooling for 2026-07-28, and splits timeouts into startup, catalog, and execution limits.
+            // Walked by hand with every key and value written out, for the reason HeadersFromJson gives: navigating
+            // with the plan's own lookups would agree with whatever the plan rendered.
             var openCode = Entry(plan, "OpenCode");
             var openCodeArtifact = openCode == null ? string.Empty : (openCode.Artifact ?? string.Empty);
             JObject openCodeEntry = null;
             var openCodeProjectScoped = true;
+            var openCodeLegacyNested = true;
             try
             {
                 var openCodeDocument = JObject.Parse(openCodeArtifact);
                 openCodeProjectScoped = openCodeDocument["projects"] != null;
-                openCodeEntry = openCodeDocument["mcp"][FIXTURE_SERVER] as JObject;
+                var openCodeMcp = openCodeDocument["mcp"] as JObject;
+                openCodeLegacyNested = openCodeMcp != null && openCodeMcp[FIXTURE_SERVER] != null;
+                openCodeEntry = openCodeMcp == null || openCodeMcp["servers"] == null
+                    ? null
+                    : openCodeMcp["servers"][FIXTURE_SERVER] as JObject;
             }
             catch
             {
                 // An unreadable fragment yields no entry and stays marked as scoped, so both checks fail on it.
             }
 
-            // The flag's type is asserted as well as its value: a quoted "true" casts to true here while the
-            // client's schema wants a boolean, which would read as enabled in the gate and as invalid there.
+            // Native V2 fields and types are asserted directly: V2 rejects V1 enabled and requires boolean oauth/pool.
             check(openCodeEntry != null
+                    && !openCodeLegacyNested
                     && (string)openCodeEntry["type"] == "remote"
                     && (string)openCodeEntry["url"] == FIXTURE_URL
-                    && openCodeEntry["enabled"] != null
-                    && openCodeEntry["enabled"].Type == JTokenType.Boolean
-                    && (bool)openCodeEntry["enabled"],
-                "OpenCode nests under mcp with a remote transport and an explicit boolean enabled",
+                    && openCodeEntry["enabled"] == null
+                    && openCodeEntry["oauth"] != null
+                    && openCodeEntry["oauth"].Type == JTokenType.Boolean
+                    && !(bool)openCodeEntry["oauth"]
+                    && openCodeEntry["pool"] != null
+                    && openCodeEntry["pool"].Type == JTokenType.Boolean
+                    && (bool)openCodeEntry["pool"],
+                "OpenCode nests under mcp.servers with remote transport, oauth false, pool true, and no enabled field",
                 openCodeEntry == null
-                    ? "no mcp entry in " + openCodeArtifact.Length + " chars"
+                    ? "no mcp.servers entry in " + openCodeArtifact.Length + " chars"
                     : (string)openCodeEntry["type"] + " " + (string)openCodeEntry["url"]
-                        + ", enabled " + openCodeEntry["enabled"].Type + " " + openCodeEntry["enabled"]);
+                        + ", oauth " + openCodeEntry["oauth"]
+                        + ", pool " + openCodeEntry["pool"]
+                        + (openCodeEntry["enabled"] == null ? ", no enabled" : ", unexpected enabled"));
 
             // Asserted as a relation against the endpoint's own budget rather than against a figure written
-            // here. The property is that the client outlasts the wait, so pinning a number would turn red the
-            // day the budget legitimately moves while still saying nothing about the case that matters. The
-            // constant belongs to the endpoint rather than to the plan, so this is not the plan agreeing with
-            // itself: the two are only ever equal because one is derived from the other on purpose.
-            check(openCodeEntry != null
-                    && openCodeEntry["timeout"] != null
-                    && openCodeEntry["timeout"].Type == JTokenType.Integer
-                    && (int)openCodeEntry["timeout"] > ConduitMcpEndpoint.TOOL_WAIT_MS,
-                "OpenCode is told to allow longer than the endpoint holds a call",
-                openCodeEntry == null || openCodeEntry["timeout"] == null
-                    ? "no timeout"
-                    : openCodeEntry["timeout"] + " against a " + ConduitMcpEndpoint.TOOL_WAIT_MS + " wait");
+            // here. OpenCode 2 splits timeout into startup, catalog, and execution limits, and every one of
+            // them must outlast the endpoint's wait budget.
+            var openCodeTimeout = openCodeEntry == null ? null : openCodeEntry["timeout"] as JObject;
+            check(openCodeTimeout != null
+                    && openCodeTimeout["startup"] != null
+                    && openCodeTimeout["startup"].Type == JTokenType.Integer
+                    && (int)openCodeTimeout["startup"] > ConduitMcpEndpoint.TOOL_WAIT_MS
+                    && openCodeTimeout["catalog"] != null
+                    && openCodeTimeout["catalog"].Type == JTokenType.Integer
+                    && (int)openCodeTimeout["catalog"] > ConduitMcpEndpoint.TOOL_WAIT_MS
+                    && openCodeTimeout["execution"] != null
+                    && openCodeTimeout["execution"].Type == JTokenType.Integer
+                    && (int)openCodeTimeout["execution"] > ConduitMcpEndpoint.TOOL_WAIT_MS,
+                "OpenCode split timeout limits each allow longer than the endpoint holds a call",
+                openCodeTimeout == null
+                    ? "no timeout object"
+                    : openCodeTimeout.ToString(Newtonsoft.Json.Formatting.None)
+                        + " against a " + ConduitMcpEndpoint.TOOL_WAIT_MS + " wait");
+
+            // Reference counting for the shared OpenCode plugin must count Conduit entries across both V2
+            // mcp.servers and legacy top-level mcp, deduplicated by name and ignoring unrelated servers.
+            var mixedOpenCodeConfig = new JObject
+            {
+                ["mcp"] = new JObject
+                {
+                    ["timeout"] = new JObject { ["startup"] = 30000 },
+                    ["legacy-project"] = new JObject
+                    {
+                        ["type"] = "remote",
+                        ["url"] = FIXTURE_URL,
+                        ["headers"] = new JObject { [ConduitConnectPlan.IDENTITY_HEADER] = FIXTURE_IDENTITY },
+                    },
+                    ["duplicate-project"] = new JObject
+                    {
+                        ["type"] = "remote",
+                        ["url"] = FIXTURE_URL,
+                        ["headers"] = new JObject { [ConduitConnectPlan.IDENTITY_HEADER] = FIXTURE_IDENTITY },
+                    },
+                    ["servers"] = new JObject
+                    {
+                        ["v2-project"] = new JObject
+                        {
+                            ["type"] = "remote",
+                            ["url"] = FIXTURE_URL,
+                            ["headers"] = new JObject { [ConduitConnectPlan.IDENTITY_HEADER] = FIXTURE_IDENTITY },
+                        },
+                        ["duplicate-project"] = new JObject
+                        {
+                            ["type"] = "remote",
+                            ["url"] = FIXTURE_URL,
+                            ["headers"] = new JObject { [ConduitConnectPlan.IDENTITY_HEADER] = FIXTURE_IDENTITY },
+                        },
+                        ["unrelated"] = new JObject
+                        {
+                            ["type"] = "local",
+                            ["command"] = new JArray("example"),
+                        },
+                    },
+                },
+            };
+            var countedBridges = ConduitOpenCodePlugin.ConduitBridgeEntryCount(mixedOpenCodeConfig);
+            check(countedBridges == 3,
+                "OpenCode plugin reference count scans mcp.servers and legacy mcp without double counting",
+                "counted " + countedBridges + " of 3");
 
             // Pinned to this client's global config FOLDER and not merely to the filename, because the
             // filename alone is equally satisfied by a file sitting in the project root - which is where this
@@ -642,6 +704,7 @@ namespace ItsRenji.Conduit.Tests
                         JObject.Parse(text),
                         ConduitConnectPlan.ProjectKeyFor(client, snapshot),
                         ConduitConnectPlan.ServerMapKeyFor(client),
+                        ConduitConnectPlan.ServerSubMapKeyFor(client),
                         false);
                     var entry = servers == null ? null : servers[snapshot.ServerName];
                     fingerprints[client] = entry == null ? "missing" : entry.ToString(Newtonsoft.Json.Formatting.None);

@@ -1390,6 +1390,7 @@ namespace ItsRenji.Conduit
                             ? JValue.CreateNull()
                             : pair.Value.RequestId.DeepClone(),
                         ["handle"] = pair.Value.Socket.ToInt64(),
+                        ["agentSession"] = pair.Value.AgentSession ?? string.Empty,
                     });
                 }
 
@@ -1435,6 +1436,7 @@ namespace ItsRenji.Conduit
                                 ? null
                                 : entry["requestId"].DeepClone(),
                             Socket = handle,
+                            AgentSession = (string)entry["agentSession"] ?? string.Empty,
                         };
                     }
 

@@ -2,6 +2,19 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.13 - 2026-12-03
+
+### Changed
+
+- OpenCode connections now emit the native OpenCode 2 `mcp.servers.<project>` shape with `"oauth": false`, `"pool": true`, and split `"timeout": { "startup", "catalog", "execution" }` limits, dropping the deprecated V1 `"enabled": true` field. Connecting migrates and removes any legacy top-level `mcp.<project>` entry automatically, and the OpenCode card in the Conduit window now states the minimum OpenCode 2.4.4 requirement in all thirteen languages.
+
+### Fixed
+
+- Reference counting for the shared OpenCode plugin (`ConduitOpenCodePlugin`) now counts Conduit entries under both `mcp.servers` and legacy top-level `mcp`, preventing removal of one project from deleting the shared plugin while other projects remain connected under V2 `mcp.servers`.
+- The OpenCode V2 plugin now respects V2 `"disabled": true` alongside V1 `"enabled": false`, inspects live OpenCode MCP server status through `ctx.mcp.list()`, attempts targeted recovery when a reachable Unity bridge is latched `failed` in OpenCode, and reports real per-bridge `mcpStatus` in `conduit_session` instead of masking a dead MCP client.
+- `ConduitMcpEndpoint` now records `bearerClient` on stateless `2026-07-28` client profiles so `/health` stream details match modern clients such as OpenCode 2.4.4.
+- `ConduitHttpTransport` now preserves `AgentSession` when handing held streams across a Unity domain reload, keeping restored `/agent-stream` sockets registered as agent delivery streams and excluded from MCP protocol broadcasts.
+
 ## 1.0.12 - 2026-12-01
 
 ### Fixed

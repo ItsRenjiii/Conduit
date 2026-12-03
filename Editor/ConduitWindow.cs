@@ -550,6 +550,11 @@ namespace ItsRenji.Conduit
 
             card.Add(actions);
 
+            if (string.Equals(client, "OpenCode", StringComparison.Ordinal))
+            {
+                card.Add(Note(T("client.opencode.minVersion"), true));
+            }
+
             _cards.Add(new ClientCard
             {
                 Client        = client,
@@ -1078,8 +1083,12 @@ namespace ItsRenji.Conduit
                     root,
                     ConduitConnectPlan.ProjectKeyFor(client, LiveSnapshot()),
                     ConduitConnectPlan.ServerMapKeyFor(client),
+                    ConduitConnectPlan.ServerSubMapKeyFor(client),
                     false);
-                return servers != null && servers[ServerName] != null;
+                if (servers != null && servers[ServerName] != null) return true;
+
+                JObject legacy = ConduitConnectPlan.LegacyServerMap(root, client);
+                return HasLegacyServerEntry(legacy, client, ServerName);
             }
             catch { return false; }
         }
@@ -1101,14 +1110,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Whether the entry on disk carries what this client would be written TODAY: the live endpoint and
-        /// the bearer now issued to it. An entry that merely exists proves nothing - a port rebound or a
-        /// bearer reissued leaves a config that parses perfectly and authenticates against nothing.
-        /// Matched against the entry's own text so the check does not have to know each client's key names.
+        /// Whether the entry on disk carries what this client would be written today: the live endpoint,
+        /// the bearer now issued to it, and the current config layout. An entry that merely exists proves
+        /// nothing - a port rebound, a bearer reissued, or a legacy config shape leaves a file that parses
+        /// cleanly while missing current settings or authenticating against nothing.
         /// </summary>
         /// <param name="client">Client display name (selects TOML vs JSON parsing).</param>
         /// <param name="configPath">Path to the client's config file.</param>
-        /// <returns>True when the written entry matches the live transport and this client's bearer.</returns>
+        /// <returns>True when the written entry matches the live transport and this client's current shape.</returns>
         private static bool IsCurrent(string client, string configPath)
         {
             try
@@ -1127,10 +1136,22 @@ namespace ItsRenji.Conduit
                     root,
                     ConduitConnectPlan.ProjectKeyFor(client, LiveSnapshot()),
                     ConduitConnectPlan.ServerMapKeyFor(client),
+                    ConduitConnectPlan.ServerSubMapKeyFor(client),
                     false);
 
-                var entry = servers == null ? null : servers[ServerName];
+                var entry = servers == null ? null : servers[ServerName] as JObject;
                 if (entry == null) return false;
+
+                // A duplicate left behind in the legacy map means a prior V1 entry has not been migrated cleanly.
+                JObject legacy = ConduitConnectPlan.LegacyServerMap(root, client);
+                if (HasLegacyServerEntry(legacy, client, ServerName)) return false;
+
+                // Native OpenCode 2 server entries reject V1 fields such as enabled and integer timeout.
+                if (ConduitConnectPlan.UsesSplitTimeoutFor(client)
+                    && (entry["enabled"] != null || entry["timeout"] is JValue))
+                {
+                    return false;
+                }
 
                 string written = entry.ToString();
                 return written.Contains(bearer) && written.Contains(url);
@@ -1139,6 +1160,28 @@ namespace ItsRenji.Conduit
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Whether a legacy top-level server map holds an entry for this project without confusing reserved
+        /// V2 keys such as <c>servers</c> or <c>timeout</c> for a project entry.
+        /// </summary>
+        /// <param name="legacy">Legacy server map object, or null.</param>
+        /// <param name="client">Client display name.</param>
+        /// <param name="serverName">Project server key to test.</param>
+        /// <returns>True when a legacy entry for <paramref name="serverName"/> exists.</returns>
+        private static bool HasLegacyServerEntry(JObject legacy, string client, string serverName)
+        {
+            if (legacy == null || string.IsNullOrEmpty(serverName)) return false;
+
+            string subMapKey = ConduitConnectPlan.ServerSubMapKeyFor(client);
+            if (string.Equals(serverName, subMapKey, StringComparison.Ordinal)
+                || string.Equals(serverName, "timeout", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            return legacy[serverName] is JObject;
         }
 
         /// <summary>The copy-paste config snippet for a client (JSON or TOML).</summary>
@@ -1248,7 +1291,8 @@ namespace ItsRenji.Conduit
                     string text = File.Exists(configPath) ? File.ReadAllText(configPath) : string.Empty;
                     var root = string.IsNullOrWhiteSpace(text) ? new JObject() : JObject.Parse(text);
                     string mapKey = ConduitConnectPlan.ServerMapKeyFor(client);
-                    JObject servers = ConduitConnectPlan.ServerMap(root, projectKey, mapKey, true);
+                    string subMapKey = ConduitConnectPlan.ServerSubMapKeyFor(client);
+                    JObject servers = ConduitConnectPlan.ServerMap(root, projectKey, mapKey, subMapKey, true);
 
                     RemoveLegacyBridgeEntries(servers);
 
@@ -1257,8 +1301,13 @@ namespace ItsRenji.Conduit
                     // it would be a second construction of the same thing, free to drift from the first. It is
                     // read back out through the same navigation that built it, so a client whose file nests its
                     // servers cannot be written correctly and then read as absent.
-                    JObject fragment = ConduitConnectPlan.ServerMap(JObject.Parse(planned.Artifact), projectKey, mapKey, false);
+                    JObject fragment = ConduitConnectPlan.ServerMap(
+                        JObject.Parse(planned.Artifact), projectKey, mapKey, subMapKey, false);
                     servers[ServerName] = fragment[ServerName];
+
+                    // Retire any V1 entry for this same project so migrating to a nested map leaves one entry.
+                    JObject legacy = ConduitConnectPlan.LegacyServerMap(root, client);
+                    if (HasLegacyServerEntry(legacy, client, ServerName)) legacy.Remove(ServerName);
 
                     File.WriteAllText(configPath, root.ToString(Formatting.Indented));
                 }
@@ -1380,10 +1429,24 @@ namespace ItsRenji.Conduit
                         root,
                         ConduitConnectPlan.ProjectKeyFor(client, LiveSnapshot()),
                         ConduitConnectPlan.ServerMapKeyFor(client),
+                        ConduitConnectPlan.ServerSubMapKeyFor(client),
                         false);
+                    bool removed = false;
                     if (servers != null && servers[ServerName] != null)
                     {
                         servers.Remove(ServerName);
+                        removed = true;
+                    }
+
+                    JObject legacy = ConduitConnectPlan.LegacyServerMap(root, client);
+                    if (HasLegacyServerEntry(legacy, client, ServerName))
+                    {
+                        legacy.Remove(ServerName);
+                        removed = true;
+                    }
+
+                    if (removed)
+                    {
                         File.WriteAllText(configPath, root.ToString(Formatting.Indented));
                     }
                 }

@@ -1139,6 +1139,21 @@
       "pl": "Wpis MCP usunięto, ale nie udało się przywrócić poprzednich ustawień Desktop Bridge w Cursor:\n\n{0}",
       "ru": "Запись MCP удалена, но не удалось восстановить прежние настройки Desktop Bridge в Cursor:\n\n{0}",
       "tok": "nimi MCP li weka, taso mi ken ala pana sin e nasin pini pi Desktop Bridge pi Cursor:\n\n{0}"
+    },
+    "client.opencode.minVersion": {
+      "en": "Requires OpenCode 2.4.4 or later.",
+      "ja": "OpenCode 2.4.4 以降が必要です。",
+      "ko": "OpenCode 2.4.4 이상이 필요합니다.",
+      "zh-Hans": "需要 OpenCode 2.4.4 或更高版本。",
+      "zh-Hant": "需要 OpenCode 2.4.4 或更新版本。",
+      "fr": "Nécessite OpenCode 2.4.4 ou version ultérieure.",
+      "de": "Erfordert OpenCode 2.4.4 oder neuer.",
+      "es": "Requiere OpenCode 2.4.4 o posterior.",
+      "it": "Richiede OpenCode 2.4.4 o versione successiva.",
+      "pt-BR": "Requer o OpenCode 2.4.4 ou posterior.",
+      "pl": "Wymaga OpenCode 2.4.4 lub nowszego.",
+      "ru": "Требуется OpenCode 2.4.4 или новее.",
+      "tok": "ni li wile e ilo OpenCode 2.4.4 anu sin."
     }
   }
 }
