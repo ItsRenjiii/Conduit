@@ -687,7 +687,8 @@ namespace ItsRenji.Inspector.Editors
             TableAttribute table = GetAttribute<TableAttribute>(field);
             if (table != null && property.isArray && property.propertyType != SerializedPropertyType.String)
             {
-                return BuildTable(property, label, table);
+                bool hideCaption = GetAttribute<HideLabelAttribute>(field) != null;
+                return BuildTable(property, label, table, hideCaption);
             }
 
             if (GetAttribute<DisplayAsStringAttribute>(field) != null)
@@ -1017,26 +1018,70 @@ namespace ItsRenji.Inspector.Editors
         /// <param name="property">The spine array, which supplies the first column.</param>
         /// <param name="label">Name shown over the table.</param>
         /// <param name="table">Attribute naming the arrays supplying the further columns.</param>
+        /// <param name="hideCaption">Whether the caption above the table is omitted.</param>
         /// <returns>The table element.</returns>
-        private VisualElement BuildTable(SerializedProperty property, string label, TableAttribute table)
+        private VisualElement BuildTable(SerializedProperty property, string label, TableAttribute table, bool hideCaption)
         {
             string spinePath = property.propertyPath;
 
             VisualElement root = new VisualElement();
             root.AddToClassList("ir-table");
 
-            Label caption = new Label(label);
-            caption.AddToClassList("ir-table__caption");
-            root.Add(caption);
+            if (!hideCaption && !string.IsNullOrEmpty(label))
+            {
+                Label caption = new Label(label);
+                caption.AddToClassList("ir-table__caption");
+                root.Add(caption);
+            }
 
-            VisualElement head = new VisualElement();
-            head.AddToClassList("ir-table__head");
-            root.Add(head);
+            VisualElement head = null;
+            Label countLabel = null;
+            HashSet<int> expandedRows = table.RowCards ? new HashSet<int>() : null;
+
+            if (table.RowCards)
+            {
+                VisualElement bar = new VisualElement();
+                bar.AddToClassList("ir-table-cards__bar");
+
+                countLabel = new Label();
+                countLabel.AddToClassList("ir-table-cards__count");
+                bar.Add(countLabel);
+
+                VisualElement actions = new VisualElement();
+                actions.AddToClassList("ir-table-cards__actions");
+
+                Button expandAll = new Button(() => SetAllTableCards(root, expandedRows, true)) { text = "Expand all" };
+                expandAll.AddToClassList("ir-button");
+                expandAll.AddToClassList("ir-button--inline");
+                actions.Add(expandAll);
+
+                Button collapseAll = new Button(() => SetAllTableCards(root, expandedRows, false)) { text = "Collapse all" };
+                collapseAll.AddToClassList("ir-button");
+                collapseAll.AddToClassList("ir-button--inline");
+                actions.Add(collapseAll);
+
+                bar.Add(actions);
+                root.Add(bar);
+            }
+            else
+            {
+                head = new VisualElement();
+                head.AddToClassList("ir-table__head");
+                root.Add(head);
+            }
 
             VisualElement body = new VisualElement();
             root.Add(body);
 
-            Button add = new Button(() => AddTableRow(spinePath, table)) { text = "Add" };
+            Button add = new Button(() =>
+            {
+                AddTableRow(spinePath, table);
+                if (expandedRows != null)
+                {
+                    SerializedProperty updated = serializedObject.FindProperty(spinePath);
+                    if (updated != null && updated.arraySize > 0) expandedRows.Add(updated.arraySize - 1);
+                }
+            }) { text = "Add" };
             add.AddToClassList("ir-button");
             add.AddToClassList("ir-table__add");
             root.Add(add);
@@ -1045,19 +1090,23 @@ namespace ItsRenji.Inspector.Editors
             // between runs and rebuild only when the table actually changed shape.
             int[] builtFor = { -1 };
 
-            _refreshers.Add(() => RefreshTable(head, body, spinePath, table, builtFor));
+            _refreshers.Add(() => RefreshTable(head, body, countLabel, expandedRows, spinePath, table, builtFor));
             return root;
         }
 
         /// <summary>Squares the columns off against the spine and rebuilds the rows when the count moved.</summary>
-        /// <param name="head">Heading row.</param>
+        /// <param name="head">Heading row, or null when the table uses collapsible cards.</param>
         /// <param name="body">Element holding the rows.</param>
+        /// <param name="countLabel">Entry-count label for card tables, or null.</param>
+        /// <param name="expandedRows">Indices of currently open row cards, or null.</param>
         /// <param name="spinePath">Path of the spine array.</param>
         /// <param name="table">Attribute naming the further columns.</param>
         /// <param name="builtFor">Row count the body was last built for.</param>
         private void RefreshTable(
             VisualElement head,
             VisualElement body,
+            Label countLabel,
+            HashSet<int> expandedRows,
             string spinePath,
             TableAttribute table,
             int[] builtFor)
@@ -1071,7 +1120,18 @@ namespace ItsRenji.Inspector.Editors
             if (builtFor[0] == spine.arraySize) return;
             builtFor[0] = spine.arraySize;
 
-            BuildTableHead(head, spine, columns, table.Headings);
+            if (table.RowCards)
+            {
+                if (countLabel != null)
+                {
+                    countLabel.text = spine.arraySize == 1 ? "1 entry" : spine.arraySize + " entries";
+                }
+
+                BuildTableCards(body, spine, columns, spinePath, table, expandedRows);
+                return;
+            }
+
+            BuildTableHead(head, spine, columns, table);
             BuildTableBody(body, spine, columns, spinePath, table);
         }
 
@@ -1116,19 +1176,21 @@ namespace ItsRenji.Inspector.Editors
         /// <param name="head">Heading row being filled.</param>
         /// <param name="spine">The spine array.</param>
         /// <param name="columns">The further columns.</param>
-        /// <param name="headings">Headings to use instead of the arrays' own names, or null.</param>
+        /// <param name="table">Table layout metadata.</param>
         private static void BuildTableHead(
             VisualElement head,
             SerializedProperty spine,
             SerializedProperty[] columns,
-            string[] headings)
+            TableAttribute table)
         {
             head.Clear();
 
-            Label first = new Label(spine.displayName);
+            string spineTitle = string.IsNullOrEmpty(table.SpineHeading) ? spine.displayName : table.SpineHeading;
+            Label first = new Label(spineTitle);
             first.AddToClassList("ir-table__spine");
             head.Add(first);
 
+            string[] headings = table.Headings;
             for (int i = 0; i < columns.Length; i++)
             {
                 string heading = headings != null && i < headings.Length && !string.IsNullOrEmpty(headings[i])
@@ -1137,6 +1199,8 @@ namespace ItsRenji.Inspector.Editors
 
                 Label label = new Label(heading);
                 label.AddToClassList("ir-table__cell");
+                string sizing = TableColumnClass(columns[i]);
+                if (!string.IsNullOrEmpty(sizing)) label.AddToClassList(sizing);
                 head.Add(label);
             }
 
@@ -1186,7 +1250,7 @@ namespace ItsRenji.Inspector.Editors
 
                 for (int i = 0; i < cells.Length; i++)
                 {
-                    line.Add(BuildTableCell(cells[i]));
+                    line.Add(BuildTableCell(cells[i], columns[i]));
                 }
 
                 Button remove = new Button(() => RemoveTableRow(spinePath, table, index)) { text = "X" };
@@ -1204,13 +1268,17 @@ namespace ItsRenji.Inspector.Editors
             }
         }
 
-        /// <summary>Builds one cell, drawn as a centred tick where the column holds switches.</summary>
+        /// <summary>Builds one cell, sized by its column type and styled without IMGUI islands.</summary>
         /// <param name="cell">Property the cell edits, or null when the column is missing.</param>
+        /// <param name="column">Owning column array, used to pick the matching width class.</param>
         /// <returns>The cell element.</returns>
-        private VisualElement BuildTableCell(SerializedProperty cell)
+        private VisualElement BuildTableCell(SerializedProperty cell, SerializedProperty column)
         {
             VisualElement holder = new VisualElement();
             holder.AddToClassList("ir-table__cell");
+
+            string sizing = TableColumnClass(column);
+            if (!string.IsNullOrEmpty(sizing)) holder.AddToClassList(sizing);
 
             if (cell == null) return holder;
 
@@ -1223,11 +1291,302 @@ namespace ItsRenji.Inspector.Editors
                 return holder;
             }
 
+            if (cell.propertyType == SerializedPropertyType.Color)
+            {
+                VisualElement swatch = BuildSwatch(cell, string.Empty);
+                swatch.AddToClassList("ir-field--nolabel");
+                holder.Add(swatch);
+                return holder;
+            }
+
             PropertyField field = new PropertyField(cell.Copy(), string.Empty);
             field.Bind(serializedObject);
             holder.Add(field);
 
             return holder;
+        }
+
+        /// <summary>Picks the column width modifier class that matches a column array's element type.</summary>
+        /// <param name="column">Array property supplying the column, or null.</param>
+        /// <returns>A USS modifier class name, or empty for the default fixed cell width.</returns>
+        private static string TableColumnClass(SerializedProperty column)
+        {
+            if (column == null || !column.isArray) return string.Empty;
+
+            if (column.arraySize > 0)
+            {
+                SerializedProperty sample = column.GetArrayElementAtIndex(0);
+                switch (sample.propertyType)
+                {
+                    case SerializedPropertyType.Boolean:
+                        return "ir-table__cell--bool";
+                    case SerializedPropertyType.Float:
+                    case SerializedPropertyType.Integer:
+                        return "ir-table__cell--num";
+                    case SerializedPropertyType.Color:
+                        return "ir-table__cell--color";
+                    case SerializedPropertyType.ObjectReference:
+                        return "ir-table__cell--object";
+                    case SerializedPropertyType.String:
+                        return "ir-table__cell--text";
+                }
+            }
+
+            string elementType = column.arrayElementType;
+            if (string.IsNullOrEmpty(elementType)) return string.Empty;
+            if (elementType == "bool") return "ir-table__cell--bool";
+            if (elementType == "float" || elementType == "int") return "ir-table__cell--num";
+            if (elementType == "Color") return "ir-table__cell--color";
+            if (elementType == "string") return "ir-table__cell--text";
+            if (elementType.StartsWith("PPtr<", StringComparison.Ordinal)) return "ir-table__cell--object";
+            return string.Empty;
+        }
+
+        /// <summary>Builds collapsible cards for a wide parallel-array table.</summary>
+        /// <param name="body">Element receiving the row cards.</param>
+        /// <param name="spine">The spine array.</param>
+        /// <param name="columns">The further columns.</param>
+        /// <param name="spinePath">Path of the spine array.</param>
+        /// <param name="table">Table layout metadata.</param>
+        /// <param name="expandedRows">Indices of cards currently left open.</param>
+        private void BuildTableCards(
+            VisualElement body,
+            SerializedProperty spine,
+            SerializedProperty[] columns,
+            string spinePath,
+            TableAttribute table,
+            HashSet<int> expandedRows)
+        {
+            body.Clear();
+            if (spine.arraySize == 0) return;
+
+            SerializedProperty cursor = spine.GetArrayElementAtIndex(0);
+            SerializedProperty[] cells = new SerializedProperty[columns.Length];
+            for (int i = 0; i < columns.Length; i++)
+            {
+                cells[i] = columns[i] == null || columns[i].arraySize == 0
+                    ? null
+                    : columns[i].GetArrayElementAtIndex(0);
+            }
+
+            string spineHeading = string.IsNullOrEmpty(table.SpineHeading) ? spine.displayName : table.SpineHeading;
+
+            for (int row = 0; row < spine.arraySize; row++)
+            {
+                int index = row;
+                bool isOpen = expandedRows != null && expandedRows.Contains(index);
+
+                VisualElement card = new VisualElement();
+                card.AddToClassList("ir-table-card");
+                card.userData = index;
+                if (!isOpen) card.AddToClassList("ir-table-card--closed");
+                body.Add(card);
+
+                VisualElement cardHead = new VisualElement();
+                cardHead.AddToClassList("ir-table-card__head");
+                card.Add(cardHead);
+
+                VisualElement chevron = new VisualElement();
+                chevron.AddToClassList("ir-fold__chevron");
+                cardHead.Add(chevron);
+
+                if (table.ColourColumn >= 0 && table.ColourColumn < cells.Length && cells[table.ColourColumn] != null
+                    && cells[table.ColourColumn].propertyType == SerializedPropertyType.Color)
+                {
+                    SerializedProperty colourProp = cells[table.ColourColumn].Copy();
+                    VisualElement dot = new VisualElement();
+                    dot.AddToClassList("ir-table-card__dot");
+                    dot.style.backgroundColor = colourProp.colorValue;
+                    dot.TrackPropertyValue(colourProp, changed => dot.style.backgroundColor = changed.colorValue);
+                    cardHead.Add(dot);
+                }
+
+                bool hasSeparateTitle = table.TitleColumn >= 0 && table.TitleColumn < cells.Length && cells[table.TitleColumn] != null;
+                SerializedProperty titleProp = hasSeparateTitle ? cells[table.TitleColumn].Copy() : cursor.Copy();
+                Label titleLabel = new Label(FormatCardHeaderText(titleProp, "Untitled"));
+                titleLabel.AddToClassList("ir-table-card__title");
+                titleLabel.TrackPropertyValue(titleProp, changed => titleLabel.text = FormatCardHeaderText(changed, "Untitled"));
+                cardHead.Add(titleLabel);
+
+                if (hasSeparateTitle)
+                {
+                    SerializedProperty badgeProp = cursor.Copy();
+                    Label badge = new Label(FormatCardHeaderText(badgeProp, "-"));
+                    badge.AddToClassList("ir-table-card__badge");
+                    badge.TrackPropertyValue(badgeProp, changed => badge.text = FormatCardHeaderText(changed, "-"));
+                    cardHead.Add(badge);
+                }
+
+                Button remove = new Button(() =>
+                {
+                    if (expandedRows != null) expandedRows.Remove(index);
+                    RemoveTableRow(spinePath, table, index);
+                }) { text = "X" };
+                remove.AddToClassList("ir-button");
+                remove.AddToClassList("ir-table__remove");
+                remove.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation());
+                cardHead.Add(remove);
+
+                VisualElement cardBody = new VisualElement();
+                cardBody.AddToClassList("ir-table-card__body");
+                cardBody.style.display = isOpen ? DisplayStyle.Flex : DisplayStyle.None;
+                card.Add(cardBody);
+
+                VisualElement grid = new VisualElement();
+                grid.AddToClassList("ir-table-card__grid");
+                cardBody.Add(grid);
+
+                VisualElement flags = new VisualElement();
+                flags.AddToClassList("ir-table-card__flags");
+
+                grid.Add(BuildCardField(cursor.Copy(), spineHeading, true));
+
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    if (cells[i] == null) continue;
+
+                    string heading = table.Headings != null && i < table.Headings.Length && !string.IsNullOrEmpty(table.Headings[i])
+                        ? table.Headings[i]
+                        : (columns[i] == null ? "Missing" : columns[i].displayName);
+
+                    if (cells[i].propertyType == SerializedPropertyType.Boolean)
+                    {
+                        flags.Add(BuildCardFlag(cells[i].Copy(), heading));
+                    }
+                    else
+                    {
+                        grid.Add(BuildCardField(cells[i].Copy(), heading, false));
+                    }
+                }
+
+                if (flags.childCount > 0) cardBody.Add(flags);
+
+                cardHead.RegisterCallback<ClickEvent>(_ =>
+                {
+                    bool nowOpen = card.ClassListContains("ir-table-card--closed");
+                    card.EnableInClassList("ir-table-card--closed", !nowOpen);
+                    cardBody.style.display = nowOpen ? DisplayStyle.Flex : DisplayStyle.None;
+                    if (expandedRows != null)
+                    {
+                        if (nowOpen) expandedRows.Add(index);
+                        else expandedRows.Remove(index);
+                    }
+
+                    card.MarkDirtyRepaint();
+                });
+
+                cursor.Next(false);
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    if (cells[i] != null) cells[i].Next(false);
+                }
+            }
+        }
+
+        /// <summary>Expands or collapses every card inside a card-mode table at once.</summary>
+        /// <param name="tableRoot">Root element of the table.</param>
+        /// <param name="expandedRows">Set tracking which row indices are open.</param>
+        /// <param name="expand">True to open every card, false to close every card.</param>
+        private static void SetAllTableCards(VisualElement tableRoot, HashSet<int> expandedRows, bool expand)
+        {
+            if (expandedRows != null) expandedRows.Clear();
+
+            tableRoot.Query<VisualElement>(className: "ir-table-card").ForEach(card =>
+            {
+                card.EnableInClassList("ir-table-card--closed", !expand);
+                VisualElement cardBody = card.Q<VisualElement>(className: "ir-table-card__body");
+                if (cardBody != null) cardBody.style.display = expand ? DisplayStyle.Flex : DisplayStyle.None;
+                if (expand && expandedRows != null && card.userData is int rowIndex) expandedRows.Add(rowIndex);
+                card.MarkDirtyRepaint();
+            });
+        }
+
+        /// <summary>Builds one labeled non-boolean field inside a table row card.</summary>
+        /// <param name="cell">Property the field edits.</param>
+        /// <param name="heading">Column heading drawn above the control.</param>
+        /// <param name="isSpine">True when this field is the short spine identifier.</param>
+        /// <returns>The field container.</returns>
+        private VisualElement BuildCardField(SerializedProperty cell, string heading, bool isSpine)
+        {
+            VisualElement wrapper = new VisualElement();
+            wrapper.AddToClassList("ir-table-card__field");
+
+            if (isSpine)
+            {
+                wrapper.AddToClassList("ir-table-card__field--short");
+            }
+            else if (cell.propertyType == SerializedPropertyType.String
+                && (string.Equals(heading, "Tagline", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(heading, "Description", StringComparison.OrdinalIgnoreCase)))
+            {
+                wrapper.AddToClassList("ir-table-card__field--full");
+            }
+            else if (cell.propertyType == SerializedPropertyType.Float
+                || cell.propertyType == SerializedPropertyType.Integer
+                || cell.propertyType == SerializedPropertyType.Color)
+            {
+                wrapper.AddToClassList("ir-table-card__field--num");
+            }
+
+            Label fieldLabel = new Label(heading);
+            fieldLabel.AddToClassList("ir-table-card__label");
+            wrapper.Add(fieldLabel);
+
+            if (cell.propertyType == SerializedPropertyType.Color)
+            {
+                VisualElement swatch = BuildSwatch(cell, string.Empty);
+                swatch.AddToClassList("ir-field--nolabel");
+                wrapper.Add(swatch);
+                return wrapper;
+            }
+
+            PropertyField input = new PropertyField(cell, string.Empty);
+            input.Bind(serializedObject);
+            wrapper.Add(input);
+            return wrapper;
+        }
+
+        /// <summary>Builds one compact boolean toggle inside a table row card's flag strip.</summary>
+        /// <param name="cell">Boolean property the toggle edits.</param>
+        /// <param name="heading">Label shown beside the checkbox.</param>
+        /// <returns>The toggle container.</returns>
+        private VisualElement BuildCardFlag(SerializedProperty cell, string heading)
+        {
+            VisualElement flag = new VisualElement();
+            flag.AddToClassList("ir-table-card__flag");
+
+            Toggle toggle = WithTick(new Toggle());
+            toggle.AddToClassList("ir-table__toggle");
+            toggle.BindProperty(cell);
+            flag.Add(toggle);
+
+            Label flagLabel = new Label(heading);
+            flagLabel.AddToClassList("ir-table-card__flag-label");
+            flagLabel.RegisterCallback<ClickEvent>(_ => toggle.value = !toggle.value);
+            flag.Add(flagLabel);
+
+            return flag;
+        }
+
+        /// <summary>Reads a serialized property as short header text for a row card.</summary>
+        /// <param name="property">Property to read.</param>
+        /// <param name="fallback">Text shown when the property is empty.</param>
+        /// <returns>The display text.</returns>
+        private static string FormatCardHeaderText(SerializedProperty property, string fallback)
+        {
+            if (property == null) return fallback;
+
+            if (property.propertyType == SerializedPropertyType.String)
+            {
+                return string.IsNullOrWhiteSpace(property.stringValue) ? fallback : property.stringValue;
+            }
+
+            if (property.propertyType == SerializedPropertyType.ObjectReference)
+            {
+                return property.objectReferenceValue == null ? fallback : property.objectReferenceValue.name;
+            }
+
+            return fallback;
         }
 
         /// <summary>Adds one row to the spine and to every column with it.</summary>

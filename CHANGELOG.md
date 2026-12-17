@@ -2,6 +2,17 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.15 - 2026-12-17
+
+### Added
+
+- `[Table]` in the sample `ItsRenjiInspector` framework now supports collapsible row cards (`RowCards = true`, `TitleColumn`, `ColourColumn`) with `Expand all` / `Collapse all` controls for wide parallel-array tables, plus `SpineHeading` and `[HideLabel]` caption suppression.
+
+### Fixed
+
+- Fixed grey hover flashes in `ItsRenjiInspector.uss` caused by `background-color` transitions interpolating through transparent black (`rgba(0, 0, 0, 0)`) on `.ir-tab` and `.ir-table__row`, and added explicit light-panel `:hover` / `:focus` / `:active` background overrides on `.ir-tab`, `.ir-tab--active`, `.ir-button`, `.ir-table__remove`, inputs, and checkboxes so Unity's dark-skin hover grey never bleeds through.
+- `[Table]` columns now size by element type (giving `ObjectReference` and `string` columns flexible width instead of clipping at 68px) and route `Color` cells through the framework's native `BuildSwatch` control instead of falling back to an IMGUI `ColorField`.
+
 ## 1.0.14 - 2026-12-03
 
 ### Fixed

@@ -885,6 +885,21 @@ namespace ItsRenji.Inspector
         /// <summary>Headings shown over the columns, or null to use the arrays' own names.</summary>
         public string[] Headings { get; set; }
 
+        /// <summary>Heading shown over the spine column, or null to use the spine array's own name.</summary>
+        public string SpineHeading { get; set; }
+
+        /// <summary>
+        /// Draws each row as a collapsible card rather than one horizontal table line, for wide tables
+        /// whose columns do not fit side by side inside an inspector.
+        /// </summary>
+        public bool RowCards { get; set; }
+
+        /// <summary>Column index used as the bold title in each card header, or negative to use the spine.</summary>
+        public int TitleColumn { get; set; } = -1;
+
+        /// <summary>Column index of a colour array shown as a live swatch in each card header, or negative for none.</summary>
+        public int ColourColumn { get; set; } = -1;
+
         /// <summary>Draws an array as a table.</summary>
         /// <param name="columns">Names of the arrays supplying the further columns.</param>
         public TableAttribute(params string[] columns)

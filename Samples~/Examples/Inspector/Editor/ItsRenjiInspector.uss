@@ -155,7 +155,7 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 }
 
 .ir-tab {
-    background-color: rgba(0, 0, 0, 0);
+    background-color: var(--ir-bone-raised);
     background-image: none;
     border-left-width: 0;
     border-right-width: 0;
@@ -183,6 +183,15 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 
 .ir-tab:hover {
     color: var(--ir-ink);
+    background-color: var(--ir-role-hover);
+}
+
+.ir-tab:focus {
+    background-color: var(--ir-bone-raised);
+}
+
+.ir-tab:active {
+    color: var(--ir-ink);
     background-color: var(--ir-bone-sunk);
 }
 
@@ -194,6 +203,7 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 .ir-tab--active:hover,
 .ir-tab--active:focus,
 .ir-tab--active:active {
+    background-color: var(--ir-bone-raised);
     color: var(--ir-bronze-deep);
     border-bottom-color: var(--ir-bronze);
 }
@@ -679,25 +689,25 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 .ir-table__row {
     flex-direction: row;
     align-items: center;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    padding-left: 2px;
+    padding-right: 2px;
     margin-bottom: 2px;
     border-top-left-radius: 4px;
     border-top-right-radius: 4px;
     border-bottom-left-radius: 4px;
     border-bottom-right-radius: 4px;
-    transition-property: background-color;
-    transition-duration: 110ms;
-}
-
-.ir-table__row:hover {
-    background-color: var(--ir-bone-sunk);
 }
 
 .ir-table__spine {
     flex-grow: 1;
     flex-shrink: 1;
-    min-width: 90px;
+    flex-basis: 95px;
+    min-width: 80px;
     margin-top: 0;
     margin-bottom: 0;
+    margin-right: 4px;
 }
 
 .ir-table__cell {
@@ -705,6 +715,47 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
+    margin-right: 4px;
+}
+
+.ir-table__cell--bool {
+    width: 48px;
+}
+
+.ir-table__cell--num {
+    width: 62px;
+    align-items: stretch;
+}
+
+.ir-table__cell--color {
+    width: 62px;
+    align-items: stretch;
+}
+
+.ir-table__cell--object {
+    width: auto;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 130px;
+    min-width: 105px;
+    align-items: stretch;
+}
+
+.ir-table__cell--text {
+    width: auto;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 110px;
+    min-width: 85px;
+    align-items: stretch;
+}
+
+.ir-table__cell > .unity-base-field,
+.ir-table__cell > .ir-swatch-field {
+    flex-grow: 1;
+    width: 100%;
+    margin-left: 0;
+    margin-right: 0;
 }
 
 .ir-table__toggle {
@@ -712,6 +763,210 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
     margin-bottom: 0;
     margin-left: 0;
     margin-right: 0;
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Table cards: collapsible rows for wide parallel-array tables whose columns do not fit side by
+   side in one narrow inspector line.
+   ------------------------------------------------------------------------------------------------ */
+.ir-table-cards__bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+
+.ir-table-cards__count {
+    color: var(--ir-ink-faint);
+    font-size: 10px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+}
+
+.ir-table-cards__actions {
+    flex-direction: row;
+    align-items: center;
+}
+
+.ir-table-card {
+    background-color: var(--ir-bone);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--ir-bone-line);
+    border-right-color: var(--ir-bone-line);
+    border-top-color: var(--ir-bone-line);
+    border-bottom-color: var(--ir-bone-line);
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    border-bottom-left-radius: 6px;
+    border-bottom-right-radius: 6px;
+    margin-bottom: 5px;
+    overflow: hidden;
+    transition-property: border-color;
+    transition-duration: 110ms;
+}
+
+.ir-table-card:hover {
+    border-left-color: var(--ir-bronze-soft);
+    border-right-color: var(--ir-bronze-soft);
+    border-top-color: var(--ir-bronze-soft);
+    border-bottom-color: var(--ir-bronze-soft);
+}
+
+.ir-table-card__head {
+    flex-direction: row;
+    align-items: center;
+    background-color: var(--ir-bone);
+    padding-top: 5px;
+    padding-bottom: 5px;
+    padding-left: 8px;
+    padding-right: 6px;
+    transition-property: background-color;
+    transition-duration: 110ms;
+}
+
+.ir-table-card__head:hover {
+    background-color: var(--ir-role-hover);
+}
+
+.ir-table-card--closed .ir-fold__chevron {
+    rotate: -45deg;
+}
+
+.ir-table-card__dot {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    margin-right: 7px;
+    border-top-left-radius: 3px;
+    border-top-right-radius: 3px;
+    border-bottom-left-radius: 3px;
+    border-bottom-right-radius: 3px;
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--ir-bone-line);
+    border-right-color: var(--ir-bone-line);
+    border-top-color: var(--ir-bone-line);
+    border-bottom-color: var(--ir-bone-line);
+}
+
+.ir-table-card__title {
+    color: var(--ir-ink);
+    font-size: 11px;
+    -unity-font-style: bold;
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ir-table-card__badge {
+    background-color: var(--ir-bronze-wash);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--ir-bone-line);
+    border-right-color: var(--ir-bone-line);
+    border-top-color: var(--ir-bone-line);
+    border-bottom-color: var(--ir-bone-line);
+    border-top-left-radius: 3px;
+    border-top-right-radius: 3px;
+    border-bottom-left-radius: 3px;
+    border-bottom-right-radius: 3px;
+    color: var(--ir-bronze-deep);
+    font-size: 10px;
+    -unity-font-style: bold;
+    padding-top: 1px;
+    padding-bottom: 1px;
+    padding-left: 6px;
+    padding-right: 6px;
+    margin-left: 6px;
+    margin-right: 4px;
+    flex-shrink: 0;
+}
+
+.ir-table-card__body {
+    background-color: var(--ir-bone-raised);
+    border-top-width: 1px;
+    border-top-color: var(--ir-bone-line);
+    padding-top: 7px;
+    padding-bottom: 6px;
+    padding-left: 9px;
+    padding-right: 9px;
+}
+
+.ir-table-card__grid {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-right: -6px;
+}
+
+.ir-table-card__field {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 120px;
+    min-width: 90px;
+    margin-right: 6px;
+    margin-bottom: 6px;
+}
+
+.ir-table-card__field--short {
+    flex-grow: 0;
+    flex-basis: 64px;
+    min-width: 64px;
+}
+
+.ir-table-card__field--full {
+    flex-basis: 100%;
+    min-width: 100%;
+}
+
+.ir-table-card__field--num {
+    flex-basis: 72px;
+    min-width: 68px;
+}
+
+.ir-table-card__label {
+    color: var(--ir-bronze-deep);
+    font-size: 9px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+    margin-bottom: 2px;
+}
+
+.ir-table-card__field > .unity-base-field,
+.ir-table-card__field > .ir-swatch-field {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.ir-table-card__flags {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-top: 3px;
+    border-top-width: 1px;
+    border-top-color: var(--ir-bone-line);
+    margin-top: 2px;
+}
+
+.ir-table-card__flag {
+    flex-direction: row;
+    align-items: center;
+    margin-right: 14px;
+    margin-top: 2px;
+    margin-bottom: 2px;
+}
+
+.ir-table-card__flag-label {
+    color: var(--ir-ink-dim);
+    font-size: 11px;
+    margin-left: 5px;
 }
 
 .ir-table__remove {
@@ -727,6 +982,7 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 }
 
 .ir-table__remove:hover {
+    background-color: var(--ir-alert-wash);
     border-left-color: var(--ir-alert);
     border-right-color: var(--ir-alert);
     border-top-color: var(--ir-alert);
@@ -914,10 +1170,20 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 }
 
 .ir-button:hover {
+    background-color: var(--ir-role-hover);
     border-left-color: var(--ir-bronze);
     border-right-color: var(--ir-bronze);
     border-top-color: var(--ir-bronze);
     border-bottom-color: var(--ir-bronze);
+    color: var(--ir-bronze-deep);
+}
+
+.ir-button:active {
+    background-color: var(--ir-bone-sunk);
+    border-left-color: var(--ir-bronze-deep);
+    border-right-color: var(--ir-bronze-deep);
+    border-top-color: var(--ir-bronze-deep);
+    border-bottom-color: var(--ir-bronze-deep);
     color: var(--ir-bronze-deep);
 }
 
@@ -997,6 +1263,7 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 .ir-root .unity-base-text-field__input:hover,
 .ir-root .unity-object-field__input:hover,
 .ir-root .unity-base-popup-field__input:hover {
+    background-color: var(--ir-bone-raised);
     border-left-color: var(--ir-bronze-soft);
     border-right-color: var(--ir-bronze-soft);
     border-top-color: var(--ir-bronze-soft);
@@ -1144,6 +1411,14 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
     border-bottom-right-radius: 3px;
     transition-property: background-color, border-color;
     transition-duration: 110ms;
+}
+
+.ir-root .unity-toggle:hover > .unity-toggle__input > .unity-toggle__checkmark {
+    background-color: var(--ir-role-hover);
+    border-left-color: var(--ir-bronze-soft);
+    border-right-color: var(--ir-bronze-soft);
+    border-top-color: var(--ir-bronze-soft);
+    border-bottom-color: var(--ir-bronze-soft);
 }
 
 /* Checked keeps the well AND shows a tick inside it. Filling the well with the accent colour instead
