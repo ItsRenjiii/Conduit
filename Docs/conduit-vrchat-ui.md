@@ -36,6 +36,10 @@ is dead to the pointer in VRChat.
   A collider with no Rigidbody of its own belongs to the nearest Rigidbody UP the hierarchy, so a panel
   mounted on a hinged door hands that impulse straight to the door and swings it. `excludeLayers` is
   per-collider, so it stops this without touching the layer, the global collision matrix, or the pointer.
+- **Recess a handheld `VRCPickup`'s non-trigger grab colliders behind its child canvas plane.** Bezel
+  grab colliders sitting flush with or 1.3 mm in front of a recessed screen (`z = -0.008` vs `-0.0067`)
+  intercept angled VR laser rays before `VRCUiShape`, turning pointer drags on the screen into pickup
+  grabs. (`VRCUiShape`, SDK 3.10.5)
 - **The canvas Z axis must face AWAY from the viewer, or every label renders mirrored.** A canvas at
   identity is read from its -Z side, so a panel approached from +Z needs a 180 degree Y rotation.
 - **Mount the canvas under a plain GameObject at scale 1 that carries its position and facing, and keep
@@ -217,17 +221,14 @@ cutscene, a spectator view) is a layer split between two cameras, not a UI featu
   every masked child in VRChat UI.
 - **Set `scrollSensitivity` to `0`** on every ScrollRect in these canvases and drive scrolling deliberately
   through the intended VRChat interaction pattern.
-- **Give a canvas containing a `ScrollRect` at least ~1000-1500 units of pixel resolution along the
-  scroll axis (pairing a smaller canvas scale such as `0.00025` with a `ScaleRoot` child if needed), or
-  VR laser dragging takes a large fraction of the screen before moving.** VRChat's `EventSystem` enforces
-  a fixed drag threshold of roughly 80-100 canvas units in VR (ignoring `EventSystem.m_DragThreshold` in
-  the scene), so a 404-unit-tall canvas at scale `0.001` requires dragging across ~25% of the panel
-  before `OnBeginDrag` fires, while a 1616-unit canvas at `0.00025` starts at ~6%.
-- **Put a transparent raycast-target `Image` (`color` alpha `0`, `Raycast Target` ON) on the
-  `ScrollRect` object itself whenever rows or cards have gaps between them.** Without it, a pointer press
-  landing in a gap hits the panel background behind the `ScrollRect` rather than the `ScrollRect`, so
-  dragging only works when started directly on a child button. (Keep alpha `1` on a `Mask` viewport per
-  the rule above; an unmasked `ScrollRect` root or `RectMask2D` safely takes alpha `0`.)
+- **Disable `m_CullTransparentMesh` (`0`) and use non-zero alpha (`0.015`, default UI material) on a
+  `ScrollRect` or `RectMask2D` hit-catcher `Image`.** At `alpha = 0` with `m_CullTransparentMesh: 1`,
+  `canvasRenderer.cull` is `true` and `GraphicRaycaster.Raycast` skips the graphic, so presses in card
+  gaps miss the `ScrollRect` and hit the panel background. (`GraphicRaycaster.Raycast`, `com.unity.ugui@1.0.0`)
+- **Do not scale a world-space canvas's pixel dimensions (`ScaleRoot` at `4x` with `0.00025` canvas scale)
+  to shrink VR laser drag thresholds.** `PointerInputModule.ShouldStartDrag` compares `pixelDragThreshold`
+  in `eventCamera` screen pixels (`WorldToScreenPoint`), not canvas local units, so inflating canvas pixel
+  counts (`2836x1616` vs `709x404` at identical physical size) changes nothing in VR. (`PointerInputModule.ShouldStartDrag`, `com.unity.ugui@1.0.0`)
 - **After wiring a Scrollbar into a ScrollRect from the inspector, round-trip play mode - or toggle the
   ScrollRect off and on - before testing it.** ScrollRect subscribes to the scrollbar only in `OnEnable`
   or through its `verticalScrollbar` / `horizontalScrollbar` PROPERTY setters, and an inspector write
