@@ -22,6 +22,11 @@
   themselves; and `SendCustomEventDelayedSeconds` for anything that does not need per-frame resolution.
   When something genuinely must run every frame, run it on the ONE object that owns the work (typically
   the local player's) and never on the remote copies.
+- **Own state in an explicit state machine or transition flag - never poll an engine component's runtime
+  playback or activity property (`isPlaying`, `enabled`, `activeSelf`) as your source of truth.** Drive
+  effects once on the state edge that changes them rather than re-checking engine flags every frame: a
+  component flag reflects side effects you did not ask about and turns an idle loop into a feedback loop
+  (`conduit-audio.md`).
 - Be efficient and memory-clean, especially in hot paths (`Update`, loops, event handlers): cache
   references, reuse buffers, avoid per-frame allocations, boxing, and LINQ that thrash the garbage
   collector. Udon has no safety net — `Dispose()` what implements it, `Destroy()` textures you create,

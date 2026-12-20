@@ -217,6 +217,17 @@ cutscene, a spectator view) is a layer split between two cameras, not a UI featu
   every masked child in VRChat UI.
 - **Set `scrollSensitivity` to `0`** on every ScrollRect in these canvases and drive scrolling deliberately
   through the intended VRChat interaction pattern.
+- **Give a canvas containing a `ScrollRect` at least ~1000-1500 units of pixel resolution along the
+  scroll axis (pairing a smaller canvas scale such as `0.00025` with a `ScaleRoot` child if needed), or
+  VR laser dragging takes a large fraction of the screen before moving.** VRChat's `EventSystem` enforces
+  a fixed drag threshold of roughly 80-100 canvas units in VR (ignoring `EventSystem.m_DragThreshold` in
+  the scene), so a 404-unit-tall canvas at scale `0.001` requires dragging across ~25% of the panel
+  before `OnBeginDrag` fires, while a 1616-unit canvas at `0.00025` starts at ~6%.
+- **Put a transparent raycast-target `Image` (`color` alpha `0`, `Raycast Target` ON) on the
+  `ScrollRect` object itself whenever rows or cards have gaps between them.** Without it, a pointer press
+  landing in a gap hits the panel background behind the `ScrollRect` rather than the `ScrollRect`, so
+  dragging only works when started directly on a child button. (Keep alpha `1` on a `Mask` viewport per
+  the rule above; an unmasked `ScrollRect` root or `RectMask2D` safely takes alpha `0`.)
 - **After wiring a Scrollbar into a ScrollRect from the inspector, round-trip play mode - or toggle the
   ScrollRect off and on - before testing it.** ScrollRect subscribes to the scrollbar only in `OnEnable`
   or through its `verticalScrollbar` / `horizontalScrollbar` PROPERTY setters, and an inspector write

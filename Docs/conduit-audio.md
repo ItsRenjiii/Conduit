@@ -63,6 +63,16 @@ the Steam Audio switch, voice and avatar-audio control, and why the editor canno
   control for a waterfall or a crowd. Reach for it instead of inflating Far, which only makes a point
   source audible from further away rather than making it feel large.
 
+## Driving an AudioSource from script
+
+- **Never pair `AudioSource.isPlaying` polling with `PlayOneShot` on the same source - `PlayOneShot`
+  holds `isPlaying` true for the one-shot's full duration, and `Stop()` halts only `.clip`, leaving
+  active one-shot voices running.** An idle loop that sees `isPlaying` and calls `Stop()` followed by
+  `PlayOneShot(closeClip)` re-fires that one-shot every frame forever (measured: a 0.31 s click stacked
+  ~27 overlapping voices continuously at 90 FPS, and rapid re-triggers were blocked while `isPlaying`
+  stayed true). Gate `Play()` and `Stop()` on an explicit boolean state edge (`conduit-code-style.md`),
+  or play one-shots on a separate `AudioSource`.
+
 ## What the clip costs before it ever plays
 
 - **Load Type is a memory-versus-decoder trade and the three cases split cleanly.** Streaming for long
