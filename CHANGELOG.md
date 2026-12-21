@@ -2,6 +2,15 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.16 - 2026-12-21
+
+### Changed
+
+- Expanded shipped Conduit convention skills across `conduit-code-style.md`, `conduit-audio.md`, and `conduit-vrchat-ui.md`:
+  - Added state-machine edge guidance forbidding per-frame engine property polling (`AudioSource.isPlaying`, `Behaviour.enabled`, `GameObject.activeSelf`), and documented the `AudioSource.PlayOneShot` / `Stop()` `isPlaying` feedback-loop trap.
+  - Added world-space UI rules for recessing handheld `VRCPickup` bezel colliders behind recessed `VRCUiShape` canvases and disabling `m_CullTransparentMesh` (`0`) on low-alpha (`0.015`) `ScrollRect` / `RectMask2D` raycast catchers.
+  - Documented VRChat's ~10 cm real-world `ScrollRect` pointer drag dead-zone (`GraphicRaycaster.eventCamera == null`, unaffected by 4x canvas pixel scaling or scene `EventSystem.pixelDragThreshold`), zero-deadzone VR pointer scrolling via `EventTrigger` `InitializePotentialDrag` paired with `InputUse` and `GetTrackingData` hand-ray plane tracking, and `OnDisable` fingertip release plus post-`OnEnable` poke grace windows on toggled canvas pages.
+
 ## 1.0.15 - 2026-12-17
 
 ### Added
