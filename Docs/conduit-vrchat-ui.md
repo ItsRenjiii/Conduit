@@ -225,10 +225,20 @@ cutscene, a spectator view) is a layer split between two cameras, not a UI featu
   `ScrollRect` or `RectMask2D` hit-catcher `Image`.** At `alpha = 0` with `m_CullTransparentMesh: 1`,
   `canvasRenderer.cull` is `true` and `GraphicRaycaster.Raycast` skips the graphic, so presses in card
   gaps miss the `ScrollRect` and hit the panel background. (`GraphicRaycaster.Raycast`, `com.unity.ugui@1.0.0`)
-- **Do not scale a world-space canvas's pixel dimensions (`ScaleRoot` at `4x` with `0.00025` canvas scale)
-  to shrink VR laser drag thresholds.** `PointerInputModule.ShouldStartDrag` compares `pixelDragThreshold`
-  in `eventCamera` screen pixels (`WorldToScreenPoint`), not canvas local units, so inflating canvas pixel
-  counts (`2836x1616` vs `709x404` at identical physical size) changes nothing in VR. (`PointerInputModule.ShouldStartDrag`, `com.unity.ugui@1.0.0`)
+- **Do not scale canvas pixel dimensions (`ScaleRoot` at `4x` with `0.00025` scale) or edit scene
+  `EventSystem.pixelDragThreshold` to shrink VR laser scroll dead-zones.** In the VRChat client
+  `GraphicRaycaster.eventCamera` is `null` and `ScrollRect` (`useDragThreshold = true`) requires ~10 cm
+  of real-world pointer travel before `OnBeginDrag` fires (25% of a 40 cm panel, 63% of a 16 cm screen),
+  so inflating `709x404` to `2836x1616` changes nothing. (Client log, SDK 3.10.5)
+- **Drive compact world-space `ScrollRect`s in VR by pairing `EventTrigger` `InitializePotentialDrag` on
+  the `ScrollRect` with `InputUse` and `GetTrackingData` hand-ray intersection, never by forcing
+  `useDragThreshold = false`.** Zeroing the threshold via a dummy `Slider` cancels child `Button` clicks
+  on sub-millimetre VR hand tremor; engaging after ~4-5 mm of plane travel while holding
+  `ScrollRect.vertical = false` preserves taps and hands `velocity` back on release. (`ScrollRect.SetContentAnchoredPosition`, `com.unity.ugui@1.0.0`, SDK 3.10.5)
+- **Clear held fingertip state in `OnDisable` and gate `OnTriggerEnter` for ~0.25 s after `OnEnable` on
+  every touch-poked canvas button and scroll trigger.** Deactivating a page with `SetActive(false)` never
+  raises `OnTriggerExit`, so a page hidden mid-poke stays latched to the fingertip across the world and
+  a newly shown page fires immediately around the already-inserted finger. (Client log, SDK 3.10.5)
 - **After wiring a Scrollbar into a ScrollRect from the inspector, round-trip play mode - or toggle the
   ScrollRect off and on - before testing it.** ScrollRect subscribes to the scrollbar only in `OnEnable`
   or through its `verticalScrollbar` / `horizontalScrollbar` PROPERTY setters, and an inspector write
