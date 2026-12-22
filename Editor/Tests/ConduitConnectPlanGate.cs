@@ -1,9 +1,9 @@
 /*
-SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
-Copyright (c) 2026 ItsRenji. All rights reserved.
+SPDX-License-Identifier: GPL-3.0-only
+Copyright (c) 2026 ItsRenji.
 
-Licensed under the PolyForm Shield License 1.0.0. See LICENSE.md in the Conduit package, or
-https://polyformproject.org/licenses/shield/1.0.0
+Licensed under the GNU General Public License v3.0. See LICENSE.md in the Conduit package, or
+https://www.gnu.org/licenses/gpl-3.0.html
 */
 
 // Gate for the production connect plan.
@@ -663,6 +663,29 @@ namespace ItsRenji.Conduit.Tests
             check(desktopConfig.EndsWith("/.claude.json", StringComparison.Ordinal),
                 "Claude Desktop is pointed at the per-project store its sessions read",
                 desktopConfig.Length == 0 ? "no path" : desktopConfig);
+
+            // Antigravity discovers workspace skills under .agents/skills across its App, CLI, and IDE,
+            // and every skill-supporting client gets its own project folder so removing one never strips another.
+            var antigravitySkills = (ConduitSkills.SkillsRoot("Antigravity") ?? string.Empty).Replace('\\', '/');
+            var skillClients = new[] { "Claude Desktop", "Codex", "Cursor", "Antigravity", "OpenCode" };
+            var distinctSkillRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var allSkillClientsSupported = true;
+            foreach (var skillClient in skillClients)
+            {
+                var skillRoot = (ConduitSkills.SkillsRoot(skillClient) ?? string.Empty).Replace('\\', '/');
+                if (!ConduitSkills.Supported(skillClient) || skillRoot.Length == 0 || !distinctSkillRoots.Add(skillRoot))
+                {
+                    allSkillClientsSupported = false;
+                }
+            }
+
+            check(antigravitySkills.EndsWith("/.agents/skills", StringComparison.Ordinal)
+                    && allSkillClientsSupported
+                    && distinctSkillRoots.Count == skillClients.Length,
+                "Antigravity installs project skills under .agents/skills and every skill client owns a distinct folder",
+                antigravitySkills.Length == 0
+                    ? "no Antigravity skills path"
+                    : antigravitySkills + " (" + distinctSkillRoots.Count + " distinct roots)");
 
             // A transport that is not serving produces no artifact anywhere, rather than one that would be
             // applied, look right, and answer 401 forever.

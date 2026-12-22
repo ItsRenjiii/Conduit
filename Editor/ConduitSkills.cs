@@ -1,9 +1,9 @@
 /*
-SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
-Copyright (c) 2026 ItsRenji. All rights reserved.
+SPDX-License-Identifier: GPL-3.0-only
+Copyright (c) 2026 ItsRenji.
 
-Licensed under the PolyForm Shield License 1.0.0. See LICENSE.md in the Conduit package, or
-https://polyformproject.org/licenses/shield/1.0.0
+Licensed under the GNU General Public License v3.0. See LICENSE.md in the Conduit package, or
+https://www.gnu.org/licenses/gpl-3.0.html
 */
 
 using System;
@@ -511,6 +511,10 @@ namespace ItsRenji.Conduit
                 // removal independent, and it means a project with only this client installed never has a
                 // .claude folder created in it for a client the owner does not have.
                 case "OpenCode":       return project + "/.opencode/skills";
+
+                // Antigravity discovers workspace skills under .agents/skills across its App, CLI and IDE.
+                // None of the other clients above write to this folder, so install and removal stay independent.
+                case "Antigravity":    return project + "/.agents/skills";
 
                 default: return null;
             }

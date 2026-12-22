@@ -592,7 +592,7 @@ The Conduit window speaks your language: English, 日本語, 한국어, 简体�
 | ----------- | :--------: | :--------------: | :----------------------: |
 | Claude      |     Yes    |        Yes       |           Yes\*          |
 | Cursor      |     Yes    |        Yes       |            Yes           |
-| Antigravity |     Yes    | Client-dependent |            Yes           |
+| Antigravity |     Yes    |        Yes       |            Yes           |
 | Codex       |     Yes    |        Yes       |            Yes           |
 | OpenCode    |     Yes    |        Yes       |            Yes           |
 
@@ -656,10 +656,12 @@ If Conduit saves you an afternoon, a star helps other VRChat developers find it.
 
 # License
 
-Copyright (c) 2026 ItsRenji. All rights reserved.
+Copyright (c) 2026 ItsRenji.
 
-Conduit is source-available under the [PolyForm Shield License 1.0.0](LICENSE.md). You may use, change and share it for any purpose, including building and selling your own Unity projects and VRChat worlds, except providing a product that competes with Conduit or with any product ItsRenji provides using it.
+Conduit is free and open-source software licensed under the [GNU General Public License v3.0](LICENSE.md) (`GPL-3.0-only`). You may use, study, modify, and redistribute it under those terms; any distributed modifications or forks of Conduit itself must remain under GPL-3.0.
 
-Files under `Samples~/Examples/` carry their own licence in the header of each file.
+Using Conduit as a Unity Editor tool does not affect the licence of Unity projects, VRChat worlds, avatars, or commercial Creator Economy assets you build with it - everything you create stays yours under any licence you choose.
 
-Conduit does not accept pull requests. To report a problem, suggest a feature, or ask about licensing outside these terms, open an issue on this repository.
+Files under `Samples~/Examples/` carry their own reuse licence in the header of each file.
+
+Conduit does not accept pull requests. To report a problem or suggest a feature, open an issue on this repository.

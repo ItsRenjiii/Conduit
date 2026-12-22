@@ -2,6 +2,16 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.17 - 2026-12-22
+
+### Added
+
+- Connecting Antigravity in the Conduit window now installs, updates, and removes Conduit's project skills under `<project>/.agents/skills/` (the workspace skills folder discovered across Antigravity App, CLI, and IDE), enables the **Open skills** button and skills-staleness status on the Antigravity card, and registers Antigravity with `ConduitSkillsAutoSync` so installed skills stay in sync automatically after document edits and domain reloads.
+
+### Changed
+
+- Relicensed Conduit from PolyForm Shield 1.0.0 to the GNU General Public License v3.0 (`GPL-3.0-only`) across `LICENSE.md`, `package.json`, `README.md`, and source headers under `Editor/` and `Harness/`. Files under `Samples~/Examples/` retain their own per-file reuse licences.
+
 ## 1.0.16 - 2026-12-21
 
 ### Changed

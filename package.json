@@ -1,14 +1,14 @@
 {
   "name": "com.itsrenji.conduit",
   "displayName": "Conduit",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "unity": "2022.3",
   "description": "MCP-native Unity bridge that gives AI coding agents the whole editor, UdonSharp and the VRChat SDK: author, inspect, compile, test, validate, build and launch without leaving the agent session.",
   "author": {
     "name": "ItsRenji",
     "url": "https://github.com/ItsRenjiii"
   },
-  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "license": "GPL-3.0-only",
   "licensesUrl": "https://github.com/ItsRenjiii/Conduit/blob/main/LICENSE.md",
   "changelogUrl": "https://github.com/ItsRenjiii/Conduit/blob/main/CHANGELOG.md",
   "documentationUrl": "https://github.com/ItsRenjiii/Conduit#readme",

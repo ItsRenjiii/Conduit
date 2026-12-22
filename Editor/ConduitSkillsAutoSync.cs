@@ -1,9 +1,9 @@
 /*
-SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
-Copyright (c) 2026 ItsRenji. All rights reserved.
+SPDX-License-Identifier: GPL-3.0-only
+Copyright (c) 2026 ItsRenji.
 
-Licensed under the PolyForm Shield License 1.0.0. See LICENSE.md in the Conduit package, or
-https://polyformproject.org/licenses/shield/1.0.0
+Licensed under the GNU General Public License v3.0. See LICENSE.md in the Conduit package, or
+https://www.gnu.org/licenses/gpl-3.0.html
 */
 
 using System;
@@ -31,7 +31,7 @@ namespace ItsRenji.Conduit
         #region Constants
 
         /// <summary>Clients the window can install; only the ones actually installed are refreshed.</summary>
-        private static readonly string[] Clients = { "Claude Desktop", "Codex", "Cursor", "OpenCode" };
+        private static readonly string[] Clients = { "Claude Desktop", "Codex", "Cursor", "Antigravity", "OpenCode" };
 
         /// <summary>Seconds a sync request is held so an edit batch regenerates once, not once per file.</summary>
         private const double DEBOUNCE_SECONDS = 2d;

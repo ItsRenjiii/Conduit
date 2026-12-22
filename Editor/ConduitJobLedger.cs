@@ -1,9 +1,9 @@
 /*
-SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
-Copyright (c) 2026 ItsRenji. All rights reserved.
+SPDX-License-Identifier: GPL-3.0-only
+Copyright (c) 2026 ItsRenji.
 
-Licensed under the PolyForm Shield License 1.0.0. See LICENSE.md in the Conduit package, or
-https://polyformproject.org/licenses/shield/1.0.0
+Licensed under the GNU General Public License v3.0. See LICENSE.md in the Conduit package, or
+https://www.gnu.org/licenses/gpl-3.0.html
 */
 
 // Durable request admission and job recovery for Conduit's Editor-hosted HTTP transport.
