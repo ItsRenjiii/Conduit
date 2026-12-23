@@ -34,6 +34,11 @@
   frames so it isn't collected mid-operation. Clean up in `OnDestroy`.
 - Be safe and defensive: validate inputs, null-check before use, guard edge cases over assuming the
   happy path. Leave no dead code behind.
+- **NO silent error suppression:** Never write an unconditional `if (x == null) return;` or silent
+  out-of-bounds guard for required references, sync targets, or array indices. Every unexpected null,
+  length mismatch, or missing dependency MUST emit an explicit
+  `Debug.LogError($"[{name}/{nameof(ScriptName)}] ...")` identifying the exact field, index, or state
+  before returning.
 
 ## 2. Documentation — truthful, current, on everything
 - Put an XML `<summary>` on every class, field (including every private state field - a one-line
@@ -115,8 +120,9 @@
   and, as with the type case, the errors name the innocent caller and not the new namespace. `Tools`, `Editor`,
   `Debug`, `Random`, `Object`, `Selection`, `Undo` and `Application` are all live hazards. Name the segment for
   the work (`ItsRenji.Workshop`), never for the toolbox.
-- 4-space indent, Allman braces. Short guard clauses stay on one line: `if (x == null) return;` One
-  blank line between members. Guard clauses / early returns up top, then the work.
+- 4-space indent, Allman braces. Short expected-state guard clauses stay on one line:
+  `if (!_isReady) return;` One blank line between members. Guard clauses / early returns up top, then
+  the work.
 - Organise every file with `#region` blocks grouped by responsibility (Constants, Serialized Fields,
   Private State, Update Loop Handlers, network callbacks, etc.).
 - Member order: Unity lifecycle (`Start`/`Update`/`OnDestroy`) → public API → `public override` hooks

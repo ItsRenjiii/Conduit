@@ -2,6 +2,12 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.18 - 2026-12-23
+
+### Changed
+
+- Added the no-silent-error-suppression rule to `Docs/conduit-code-style.md`: required references, sync targets, and array indices must not use unconditional silent `if (x == null) return;` or silent out-of-bounds guards, and must emit an explicit `Debug.LogError($"[{name}/{nameof(ScriptName)}] ...")` naming the field, index, or state before returning.
+
 ## 1.0.17 - 2026-12-22
 
 ### Added
