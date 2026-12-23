@@ -2,6 +2,12 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.19 - 2026-12-23
+
+### Changed
+
+- Tightened the no-silent-error-suppression rules in `Docs/conduit-code-style.md` into a dedicated subsection covering inverted positive-branch skips (`if (x != null) { ... }`), silent clamping/truncation (`Mathf.Clamp`, `Mathf.Min`), hot-path one-shot latching instead of dropping logs, the only two legal silent exits (documented optional features and expected lifecycle/state gates), and surfacing pre-existing silent guards when encountered.
+
 ## 1.0.18 - 2026-12-23
 
 ### Changed

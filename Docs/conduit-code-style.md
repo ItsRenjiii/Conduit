@@ -34,11 +34,25 @@
   frames so it isn't collected mid-operation. Clean up in `OnDestroy`.
 - Be safe and defensive: validate inputs, null-check before use, guard edge cases over assuming the
   happy path. Leave no dead code behind.
-- **NO silent error suppression:** Never write an unconditional `if (x == null) return;` or silent
-  out-of-bounds guard for required references, sync targets, or array indices. Every unexpected null,
-  length mismatch, or missing dependency MUST emit an explicit
-  `Debug.LogError($"[{name}/{nameof(ScriptName)}] ...")` identifying the exact field, index, or state
-  before returning.
+### No silent error suppression
+- **Never hide broken invariants behind silent guards.** Do not write silent early returns
+  (`if (x == null) return;`, `if (x == null) return false;`), inverted positive-branch skips
+  (`if (x != null) x._Call();`, `if (i < arr.Length) { ... }`), or silent clamps/truncation
+  (`Mathf.Clamp`, `Mathf.Min` on parallel arrays) for required references, sync targets, array
+  indices, or mismatched lengths.
+- **Log explicitly before bailing - and never drop the log for hot paths.** Every unexpected null,
+  out-of-bounds index, length mismatch, or missing dependency MUST emit an ungated `Debug.LogError`
+  (with `LOG_PREFIX` if defined, and `[{name}/{nameof(ScriptName)}]` plus the exact field, index,
+  or state) before returning. Validate once in `EnsureInitialized()` / `Start()`, or latch a
+  one-shot bool / disable the component in hot paths rather than dropping the error to avoid spam.
+- **Only two silent exits are legal.** Silent early returns or checks are permitted only for
+  (1) explicitly documented optional features (e.g. an optional SFX/VFX ref) and (2) expected runtime
+  lifecycle or state-machine gates (e.g. `!Utilities.IsValid(player)` after a player leaves, or
+  `if (!_isOpen) return;`). Everything else is a broken invariant.
+- **Surface pre-existing silent guards.** When reading or editing code, if you come across existing
+  silent null/bounds guards, silent clamps, or swallowed errors without an explicit error log,
+  surface them to the user because another agent likely missed them - fix them if in scope, or
+  report their locations if outside scope.
 
 ## 2. Documentation — truthful, current, on everything
 - Put an XML `<summary>` on every class, field (including every private state field - a one-line
