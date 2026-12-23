@@ -2,6 +2,16 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.20 - 2026-12-23
+
+### Added
+
+- Antigravity Connect and skill updates now install a global `PreToolUse` / `PostToolUse` doc-gate hook (`~/.gemini/config/hooks/conduit-gate.mjs`, registered under `"conduit-doc-gate"` in `~/.gemini/config/hooks.json`, alongside a global `~/.gemini/config/hooks/conduit-instructions.md` copy) that mechanically blocks Conduit code, shader, prefab, animator, build, input, and ProBuilder writes until the required Conduit docs have been read in full in the current context window, blocks native `edit_file` / `write_file` writes on Conduit-managed Unity `Assets/` source files, triggers a one-time `force_ask` checkpoint per compaction window listing every Conduit doc read so far, and automatically invalidates cached reads after every `CHECKPOINT` compaction step in `transcript.jsonl` or when a doc is updated on disk.
+
+### Changed
+
+- Antigravity skills now install globally into `~/.gemini/config/skills/` instead of project-local `.agents/skills/`, matching Antigravity's global MCP server scope so Conduit's skills remain discoverable from any workspace. Both the global skills and the doc-gate hook are reference-counted against remaining Conduit entries in `~/.gemini/config/mcp_config.json` on Remove, mirroring the Antigravity delivery sidecar.
+
 ## 1.0.19 - 2026-12-23
 
 ### Changed

@@ -664,8 +664,8 @@ namespace ItsRenji.Conduit.Tests
                 "Claude Desktop is pointed at the per-project store its sessions read",
                 desktopConfig.Length == 0 ? "no path" : desktopConfig);
 
-            // Antigravity discovers workspace skills under .agents/skills across its App, CLI, and IDE,
-            // and every skill-supporting client gets its own project folder so removing one never strips another.
+            // Antigravity loads global MCP servers across every workspace, so its Conduit skills install
+            // globally under ~/.gemini/config/skills while every other skill client owns a distinct folder.
             var antigravitySkills = (ConduitSkills.SkillsRoot("Antigravity") ?? string.Empty).Replace('\\', '/');
             var skillClients = new[] { "Claude Desktop", "Codex", "Cursor", "Antigravity", "OpenCode" };
             var distinctSkillRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -679,10 +679,10 @@ namespace ItsRenji.Conduit.Tests
                 }
             }
 
-            check(antigravitySkills.EndsWith("/.agents/skills", StringComparison.Ordinal)
+            check(antigravitySkills.EndsWith("/.gemini/config/skills", StringComparison.Ordinal)
                     && allSkillClientsSupported
                     && distinctSkillRoots.Count == skillClients.Length,
-                "Antigravity installs project skills under .agents/skills and every skill client owns a distinct folder",
+                "Antigravity installs global skills under ~/.gemini/config/skills and every skill client owns a distinct folder",
                 antigravitySkills.Length == 0
                     ? "no Antigravity skills path"
                     : antigravitySkills + " (" + distinctSkillRoots.Count + " distinct roots)");

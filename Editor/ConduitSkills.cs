@@ -512,9 +512,14 @@ namespace ItsRenji.Conduit
                 // .claude folder created in it for a client the owner does not have.
                 case "OpenCode":       return project + "/.opencode/skills";
 
-                // Antigravity discovers workspace skills under .agents/skills across its App, CLI and IDE.
-                // None of the other clients above write to this folder, so install and removal stay independent.
-                case "Antigravity":    return project + "/.agents/skills";
+                // Antigravity loads global MCP servers across EVERY workspace and cannot switch workspace
+                // mid-session, so installing skills in the Unity project's .agents/skills leaves them invisible
+                // whenever the user works from another workspace. Installing into ~/.gemini/config/skills makes
+                // Conduit's skills discoverable in every workspace alongside the MCP servers.
+                case "Antigravity":
+                    return Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        ".gemini", "config", "skills").Replace('\\', '/');
 
                 default: return null;
             }
@@ -1053,6 +1058,14 @@ namespace ItsRenji.Conduit
                 report += "; regenerated the subject block in " + indexChanged;
             }
 
+            // Antigravity skills ship with the global doc-gate hook in ~/.gemini/config/hooks.json so
+            // agents are mechanically required to read the conventions in full (and re-read after compaction).
+            string gateNote = ConduitAntigravityGate.Install(client);
+            if (!string.IsNullOrEmpty(gateNote))
+            {
+                report += "; " + gateNote;
+            }
+
             return report + ".";
         }
 
@@ -1064,6 +1077,24 @@ namespace ItsRenji.Conduit
         /// <returns>A human-readable summary of the removal.</returns>
         internal static string Remove(string client)
         {
+            // Antigravity's skills live in ~/.gemini/config/skills and are shared across every connected
+            // Unity project. Keep them in place while any other Conduit entry remains in mcp_config.json.
+            if (ConduitAntigravityGate.Handles(client))
+            {
+                string countError;
+                int remaining = ConduitAntigravitySidecar.RemainingConnectedProjectCount(out countError);
+                if (countError != null)
+                {
+                    return "Kept shared Antigravity skills: " + countError + ".";
+                }
+
+                if (remaining > 0)
+                {
+                    return "Kept shared Antigravity skills because " + remaining + " other project"
+                        + (remaining == 1 ? " is" : "s are") + " still connected.";
+                }
+            }
+
             string root = SkillsRoot(client);
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             {

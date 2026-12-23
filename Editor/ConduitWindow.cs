@@ -1543,6 +1543,18 @@ namespace ItsRenji.Conduit
                 EditorUtility.DisplayDialog("Conduit", F("dialog.removeSidecarFailed", ex.Message), T("dialog.ok"));
             }
 
+            // Mirror of Connect for Antigravity's global doc-gate hook: removed only once no Conduit
+            // project remains connected in Antigravity's MCP config.
+            try
+            {
+                string gate = ConduitAntigravityGate.Remove(client);
+                if (gate != null) ShowNotification(new GUIContent(gate));
+            }
+            catch (Exception ex)
+            {
+                EditorUtility.DisplayDialog("Conduit", F("dialog.removeHookFailed", ex.Message), T("dialog.ok"));
+            }
+
             // Mirror of Connect for Cursor Desktop Bridge: restores prior values only when Conduit was the
             // tool that changed them and no other Unity project remains connected in Cursor's MCP config.
             try

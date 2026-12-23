@@ -362,6 +362,23 @@ namespace ItsRenji.Conduit
             return string.Empty;
         }
 
+        /// <summary>
+        /// Reads Antigravity's MCP config and returns how many Conduit bridge entries remain registered.
+        /// Used as the shared reference count by the delivery sidecar, global skills, and doc-gate hook.
+        /// </summary>
+        /// <param name="error">Receives why mcp_config.json could not be read, or null on success.</param>
+        /// <returns>Number of Conduit entries remaining, or -1 when mcp_config.json could not be read.</returns>
+        internal static int RemainingConnectedProjectCount(out string error)
+        {
+            JObject mcpConfig;
+            if (!TryReadJsonFile(McpConfigPath(), out mcpConfig, out error))
+            {
+                return -1;
+            }
+
+            return ConduitBridgeEntryCount(mcpConfig);
+        }
+
         /// <summary>Counts the Antigravity MCP entries that are Conduit bridges, whichever project each belongs to.</summary>
         /// <param name="mcpConfig">Parsed Antigravity MCP config.</param>
         /// <returns>How many Conduit bridges are registered.</returns>
