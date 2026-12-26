@@ -67,11 +67,21 @@ namespace ItsRenji.Conduit
                 return AnnounceToolsOnDemand();
             }
 
-            // Worlds-only capabilities (UdonSharp authoring + ClientSim driver) are not registered outside a
-            // Worlds project; refuse them defensively too, in case a manual client calls one directly.
+            // Project-kind gates: Worlds-only, Avatars-only, and VRChat-shared verbs are excluded from the
+            // catalogue where their SDK is absent and refused defensively here as well.
             if (WorldsOnlyVerbs.Contains(verb) && !IsWorldsProject)
             {
                 return verb + " requires a VRChat Worlds project (Packages/com.vrchat.worlds not found). Detected: " + ProjectKindLabel() + ".";
+            }
+
+            if (AvatarsOnlyVerbs.Contains(verb) && !IsAvatarsProject)
+            {
+                return verb + " requires a VRChat Avatars project (Packages/com.vrchat.avatars not found). Detected: " + ProjectKindLabel() + ".";
+            }
+
+            if (VrchatSharedVerbs.Contains(verb) && !IsVrchatProject)
+            {
+                return verb + " requires a VRChat SDK project (Packages/com.vrchat.base not found). Detected: " + ProjectKindLabel() + ".";
             }
 
             if (verb == "status")
@@ -121,6 +131,7 @@ namespace ItsRenji.Conduit
             if ((routed = DispatchSceneView(verb, command, parts)) != null) return routed;
             if ((routed = DispatchVrcInput(verb, command, parts)) != null) return routed;
             if ((routed = DispatchVrcBuild(verb, command, parts)) != null) return routed;
+            if ((routed = DispatchVrcAvatars(verb, command, parts)) != null) return routed;
             if ((routed = DispatchVrcBuildRun(verb, command, parts)) != null) return routed;
 #if CONDUIT_PROBUILDER
             if ((routed = DispatchProBuilder(verb, command, parts)) != null) return routed;

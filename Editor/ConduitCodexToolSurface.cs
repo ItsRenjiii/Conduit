@@ -55,6 +55,7 @@ namespace ItsRenji.Conduit
         {
             "vrc-build", "vrc_build",
             "vrc-build-test", "vrc_build_test",
+            "vrc-build-publish", "vrc_build_publish",
             "vrc-test-last", "vrc_test_last",
         };
 

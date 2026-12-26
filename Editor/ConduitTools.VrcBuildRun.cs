@@ -7,53 +7,118 @@ https://www.gnu.org/licenses/gpl-3.0.html
 */
 
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
+using UnityEngine;
 
 namespace ItsRenji.Conduit
 {
     /// <summary>
-    /// Runs a VRChat build and reports its stages to the session that asked for it.
+    /// Runs VRChat SDK builds, local tests, and avatar publishes, reporting every stage to the session
+    /// that asked for it across domain reloads.
     /// </summary>
     /// <remarks>
-    /// A world build runs for minutes to over an hour, crosses domain reloads, and outlives the tool call
-    /// that started it, so the call answers immediately and every stage is reported afterwards through the
-    /// requesting session's own inbox. Nothing polls: the SDK raises an event per stage and those events are
-    /// the only thing that moves this forward.
-    /// <para>
-    /// Every notice carries the SDK's OWN message rather than prose written here. A stage report that
-    /// paraphrases is a report that can be wrong while sounding confident, and the SDK's string is the only
-    /// account of what actually happened.
-    /// </para>
+    /// Builds and uploads run asynchronously, can take minutes, and can cross domain reloads (including
+    /// platform switches during multi-platform avatar publishes). Every call therefore validates upfront,
+    /// answers immediately, and reports stages and the final verdict through the requesting session's inbox.
+    /// Every notice carries the SDK's own message rather than paraphrased prose.
     /// </remarks>
     internal static partial class ConduitBridge
     {
         #region Constants
 
-        /// <summary>Marker for a build in flight, surviving the domain reloads a build causes.</summary>
+        /// <summary>Marker for a build or upload in flight, surviving domain reloads.</summary>
         private const string VRC_BUILD_SESSION_KEY = "ItsRenji.Conduit.VrcBuild.InFlight";
+
+        /// <summary>SDK type tracking multi-platform build state across platform-switch reloads.</summary>
+        private const string VRC_MPB_TYPE = "VRC.SDKBase.Editor.VRCMultiPlatformBuild";
+
+        /// <summary>SDK copyright agreement helper type.</summary>
+        private const string VRC_COPYRIGHT_TYPE = "VRC.SDKBase.VRCCopyrightAgreement";
+
+        /// <summary>Maximum number of delayCall retries when re-subscribing after a domain reload.</summary>
+        private const int VRC_RELOAD_RESUBSCRIBE_LIMIT = 40;
 
         #endregion
 
-        #region Starting a build
+        #region Domain-reload recovery
 
         /// <summary>
-        /// Starts one builder operation, answers immediately, and arranges for its stages to be reported.
+        /// Re-attaches build and upload event handlers after a domain reload when a Conduit-initiated
+        /// build or multi-platform upload is still in flight.
         /// </summary>
-        /// <param name="operation">Verb name, used in every notice so a reader knows what was asked for.</param>
-        /// <param name="method">Builder method to invoke.</param>
-        /// <param name="describesResult">What a successful result means, for the closing notice.</param>
-        /// <param name="sessionId">Session the caller named, which is where every stage is reported.</param>
-        /// <returns>What was started, or the reason nothing was.</returns>
-        private static string StartVrcBuild(
-            string operation, string method, string describesResult, string sessionId)
+        [InitializeOnLoadMethod]
+        private static void ResumeVrcBuildReportingAfterReload()
         {
-            // Checked before anything is started. A build that runs for an hour and then has nowhere to
-            // report is worse than one that never started, and the caller can fix this in one call.
+            if (ReadVrcFlight() == null) return;
+            ScheduleReloadResubscribe(0);
+        }
+
+        /// <summary>Retries builder event re-subscription across editor ticks up to a bounded limit.</summary>
+        /// <param name="attempt">Current attempt count.</param>
+        private static void ScheduleReloadResubscribe(int attempt)
+        {
+            if (attempt >= VRC_RELOAD_RESUBSCRIBE_LIMIT) return;
+
+            EditorApplication.delayCall += () =>
+            {
+                if (ReadVrcFlight() == null) return;
+
+                Type panelType = FindLoadedType("VRCSdkControlPanel");
+                if (panelType == null || ReadStaticUnityObject(panelType, "window") == null)
+                {
+                    ScheduleReloadResubscribe(attempt + 1);
+                    return;
+                }
+
+                object builder;
+                bool isAvatar;
+                string ignoredError;
+                if (!TryGetVrcBuilder(panelType, out builder, out isAvatar, out ignoredError))
+                {
+                    ScheduleReloadResubscribe(attempt + 1);
+                    return;
+                }
+
+                string subscribeError;
+                TrySubscribeVrcBuildEvents(builder, out subscribeError);
+            };
+        }
+
+        #endregion
+
+        #region Starting builds (Worlds and Avatars)
+
+        /// <summary>
+        /// Starts a local build or build-and-test operation on whichever VRChat SDK (Worlds or Avatars)
+        /// is active in this project.
+        /// </summary>
+        /// <param name="operation">Verb name for notices.</param>
+        /// <param name="method">Builder method name (Build, BuildAndTest, or TestLastBuild).</param>
+        /// <param name="describesWorldResult">Closing description for Worlds projects.</param>
+        /// <param name="describesAvatarResult">Closing description for Avatars projects.</param>
+        /// <param name="rawArgs">Session ID and optional pipe-delimited avatar target.</param>
+        /// <returns>What was started, or the reason nothing was started.</returns>
+        private static string StartVrcBuildOrTest(
+            string operation,
+            string method,
+            string describesWorldResult,
+            string describesAvatarResult,
+            string rawArgs)
+        {
+            string[] sections = SplitPipeArgs(rawArgs ?? string.Empty);
+            string sessionId = sections.Length > 0 ? sections[0].Trim() : string.Empty;
+            string targetArg = sections.Length > 1 ? sections[1].Trim() : string.Empty;
+
             string reachError;
             if (!CanNotifyAgent(sessionId, out reachError))
             {
@@ -61,28 +126,99 @@ namespace ItsRenji.Conduit
             }
 
             object builder;
+            bool isAvatarBuilder;
             string prepareError;
-            if (!TryPrepareVrcBuilder(out builder, out prepareError))
+            if (!TryPrepareVrcBuilder(out builder, out isAvatarBuilder, out prepareError))
             {
                 return prepareError;
             }
 
-            // Refused rather than queued. Two builds at once is not a thing the SDK supports, and starting a
-            // second would report stages from one against the other's job.
-            object state = ReadMemberValue(builder, builder.GetType(), "BuildState");
-            if (state != null && string.Equals(Convert.ToString(state), "Building", StringComparison.Ordinal))
+            string busyError = CheckVrcBuilderIdle(builder);
+            if (busyError != null) return busyError;
+
+            if (!isAvatarBuilder)
             {
-                return "A build is already running. Its stages are being reported to whoever started it; "
-                    + "wait for it to finish rather than starting a second.";
+                return InvokeParameterlessWorldBuild(builder, operation, method, describesWorldResult, sessionId);
             }
 
-            if (!string.IsNullOrEmpty(SessionState.GetString(VRC_BUILD_SESSION_KEY, string.Empty)))
+            GameObject targetGo;
+            string resolveError;
+            if (!TryResolveAvatarTarget(builder, targetArg, out targetGo, out resolveError))
             {
-                return "Conduit is still reporting a previous build. If that build is genuinely over, the "
-                    + "marker clears when its final stage arrives; vrc-build-state reads what the SDK "
-                    + "currently reports.";
+                return resolveError;
             }
 
+            string selectError;
+            if (!TrySelectAvatarOnBuilder(builder, targetGo, out selectError))
+            {
+                return selectError;
+            }
+
+            MethodInfo entry;
+            object[] invokeArgs;
+            if (method == "Build")
+            {
+                object overrides = GetAvatarOverridesObject(targetGo);
+                Type overridesListType = overrides == null ? null : overrides.GetType();
+                entry = overridesListType != null
+                    ? builder.GetType().GetMethod("Build", new[] { typeof(GameObject), overridesListType })
+                    : null;
+                if (entry != null)
+                {
+                    invokeArgs = new object[] { targetGo, overrides };
+                }
+                else
+                {
+                    entry = builder.GetType().GetMethod("Build", new[] { typeof(GameObject) });
+                    invokeArgs = new object[] { targetGo };
+                }
+            }
+            else
+            {
+                entry = builder.GetType().GetMethod(method, new[] { typeof(GameObject) });
+                invokeArgs = new object[] { targetGo };
+            }
+
+            if (entry == null)
+            {
+                return "This SDK's avatar builder has no " + method + "(GameObject); Conduit will not guess at another entry point.";
+            }
+
+            string recordError = BeginVrcFlight(
+                builder, operation, sessionId, describesAvatarResult, false, false, GetGameObjectPath(targetGo));
+            if (recordError != null) return recordError;
+
+            try
+            {
+                object taskObj = entry.Invoke(builder, invokeArgs);
+                ObserveVrcTaskFault(taskObj as Task, builder, operation);
+            }
+            catch (Exception ex)
+            {
+                AbortVrcFlight(builder);
+                return "The SDK refused to start " + operation + ": " + Unwrap(ex);
+            }
+
+            var report = new StringBuilder();
+            report.Append(operation).Append(" started for avatar ").Append(GetGameObjectPath(targetGo))
+                .Append(" [#").Append(targetGo.GetInstanceID()).Append("]. ")
+                .Append("This call is NOT the result; stages and the final verdict will be reported to session ")
+                .Append(sessionId).Append('.');
+            report.Append(Environment.NewLine)
+                .Append("vrc-build-state reads the current state on demand. Nothing is uploaded by this verb.");
+            return report.ToString();
+        }
+
+        /// <summary>Invokes a parameterless Worlds SDK builder method (Build, BuildAndTest, TestLastBuild).</summary>
+        /// <param name="builder">Worlds builder instance.</param>
+        /// <param name="operation">Verb name.</param>
+        /// <param name="method">Parameterless method name.</param>
+        /// <param name="describesResult">Closing notice description.</param>
+        /// <param name="sessionId">Target session ID.</param>
+        /// <returns>Start confirmation or refusal.</returns>
+        private static string InvokeParameterlessWorldBuild(
+            object builder, string operation, string method, string describesResult, string sessionId)
+        {
             MethodInfo entry = builder.GetType().GetMethod(method, Type.EmptyTypes);
             if (entry == null)
             {
@@ -90,11 +226,647 @@ namespace ItsRenji.Conduit
                     + "entry point for a build.";
             }
 
+            string recordError = BeginVrcFlight(builder, operation, sessionId, describesResult, false, false, string.Empty);
+            if (recordError != null) return recordError;
+
+            try
+            {
+                object taskObj = entry.Invoke(builder, null);
+                ObserveVrcTaskFault(taskObj as Task, builder, operation);
+            }
+            catch (Exception ex)
+            {
+                AbortVrcFlight(builder);
+                return "The SDK refused to start " + operation + ": " + Unwrap(ex);
+            }
+
+            var report = new StringBuilder();
+            report.Append(operation).Append(" started. This call is NOT the result: a world build runs for ")
+                .Append("minutes to over an hour and crosses domain reloads, so it cannot be answered here.");
+            report.Append(Environment.NewLine).Append("Stages are reported to session ").Append(sessionId).Append('.');
+            report.Append(Environment.NewLine).Append("Stages are reported as the SDK raises them, each ")
+                .Append("carrying the SDK's own message. vrc-build-state reads the current state on demand.");
+            return report.ToString();
+        }
+
+        #endregion
+
+        #region Avatar publish (BuildAndUpload / BuildAndUploadMultiPlatform)
+
+        /// <summary>
+        /// Builds and publishes an avatar to VRChat (single-platform or multi-platform), enforcing login,
+        /// publish permission, metadata requirements, and the VRChat copyright ownership agreement gate.
+        /// </summary>
+        /// <param name="rawArgs">Session ID, optional pipe-delimited target avatar, optional pipe-delimited options JSON.</param>
+        /// <returns>Start confirmation, copyright agreement prompt, or refusal.</returns>
+        private static string StartVrcAvatarPublish(string rawArgs)
+        {
+            string[] sections = SplitPipeArgs(rawArgs ?? string.Empty);
+            string sessionId = sections.Length > 0 ? sections[0].Trim() : string.Empty;
+            string targetArg = string.Empty;
+            string optionsRaw = string.Empty;
+
+            if (sections.Length == 2)
+            {
+                string second = sections[1].Trim();
+                if (second.StartsWith("{", StringComparison.Ordinal)) optionsRaw = second;
+                else targetArg = second;
+            }
+            else if (sections.Length >= 3)
+            {
+                targetArg = sections[1].Trim();
+                optionsRaw = sections[2].Trim();
+            }
+
+            bool multiPlatform = false;
+            bool useOverrides = true;
+            bool copyrightAgreed = false;
+
+            if (optionsRaw.Length > 0)
+            {
+                JObject options;
+                try { options = JObject.Parse(optionsRaw); }
+                catch (Exception ex) { return "optionsJson is not a JSON object: " + ex.Message; }
+
+                foreach (var prop in options)
+                {
+                    switch (prop.Key)
+                    {
+                        case "multiPlatform":
+                            if (prop.Value.Type != JTokenType.Boolean)
+                                return "optionsJson.multiPlatform must be true or false.";
+                            multiPlatform = (bool)prop.Value;
+                            break;
+                        case "useOverrides":
+                            if (prop.Value.Type != JTokenType.Boolean)
+                                return "optionsJson.useOverrides must be true or false.";
+                            useOverrides = (bool)prop.Value;
+                            break;
+                        case "copyrightAgreed":
+                            if (prop.Value.Type != JTokenType.Boolean)
+                                return "optionsJson.copyrightAgreed must be true or false.";
+                            copyrightAgreed = (bool)prop.Value;
+                            break;
+                        default:
+                            return "Unknown option '" + prop.Key
+                                + "' in optionsJson. Accepted: multiPlatform, useOverrides, copyrightAgreed.";
+                    }
+                }
+            }
+
+            string reachError;
+            if (!CanNotifyAgent(sessionId, out reachError))
+            {
+                return "Refusing to start vrc-build-publish: " + reachError;
+            }
+
+            // Verify VRChat login and avatar publish permission upfront.
+            string authError = CheckAvatarPublishAccountPermission();
+            if (authError != null) return authError;
+
+            object builder;
+            bool isAvatarBuilder;
+            string prepareError;
+            if (!TryPrepareVrcBuilder(out builder, out isAvatarBuilder, out prepareError))
+            {
+                return prepareError;
+            }
+
+            if (!isAvatarBuilder)
+            {
+                return "vrc-build-publish is currently implemented for VRChat Avatars projects only.";
+            }
+
+            string busyError = CheckVrcBuilderIdle(builder);
+            if (busyError != null) return busyError;
+
+            GameObject targetGo;
+            string resolveError;
+            if (!TryResolveAvatarTarget(builder, targetArg, out targetGo, out resolveError))
+            {
+                return resolveError;
+            }
+
+            string selectError;
+            if (!TrySelectAvatarOnBuilder(builder, targetGo, out selectError))
+            {
+                return selectError;
+            }
+
+            Type pmType = FindLoadedType(VRC_PIPELINE_MANAGER_TYPE);
+            if (pmType == null || targetGo.GetComponent(pmType) == null)
+            {
+                return "Refusing to publish: " + GetGameObjectPath(targetGo)
+                    + " has no PipelineManager component.";
+            }
+
+            string blueprintId = ReadAvatarBlueprintId(targetGo);
+            bool isNewAvatar = string.IsNullOrWhiteSpace(blueprintId);
+
+            object avatarStruct;
+            string thumbnailPath;
+            string buildStructError;
+            if (!TryAssembleVrcAvatarStruct(
+                builder, targetGo, blueprintId, out avatarStruct, out thumbnailPath, out buildStructError))
+            {
+                return buildStructError;
+            }
+
+            if (isNewAvatar)
+            {
+                string avatarName = Convert.ToString(ReadMemberValue(avatarStruct, avatarStruct.GetType(), "Name")) ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(avatarName))
+                {
+                    return "Refusing to publish a new avatar without a name. Set one with vrc-avatar-set first.";
+                }
+
+                if (string.IsNullOrWhiteSpace(thumbnailPath) || !File.Exists(thumbnailPath))
+                {
+                    return "Refusing to publish a new avatar without a valid thumbnailPath on disk. "
+                        + "Set one with vrc-avatar-set first.";
+                }
+            }
+
+            // Copyright ownership agreement gate: never silently accept without explicit user approval.
+            bool alreadyAgreedInSession = !isNewAvatar && HasSessionCopyrightAgreement(blueprintId);
+            if (!alreadyAgreedInSession && !copyrightAgreed)
+            {
+                string agreementText = ReadVrcCopyrightAgreementText();
+                return "Copyright ownership agreement required before publishing " + GetGameObjectPath(targetGo)
+                    + (isNewAvatar ? " (new avatar)." : " (" + blueprintId + ").")
+                    + Environment.NewLine
+                    + "Surface this VRChat agreement to the user first:" + Environment.NewLine
+                    + "\"" + agreementText + "\"" + Environment.NewLine
+                    + "Only after the user explicitly confirms, re-run vrc-build-publish with "
+                    + "{\"copyrightAgreed\": true}. Nothing was built or uploaded.";
+            }
+
+            if (multiPlatform)
+            {
+                string mpbError = SyncBuilderSelectedTargetsFromSession(builder);
+                if (mpbError != null) return mpbError;
+            }
+
+            object overridesObj = useOverrides ? GetAvatarOverridesObject(targetGo) : null;
+
+            string methodName = multiPlatform ? "BuildAndUploadMultiPlatform" : "BuildAndUpload";
+            MethodInfo publishMethod = FindAvatarPublishMethod(builder.GetType(), methodName, avatarStruct.GetType(), overridesObj);
+            if (publishMethod == null)
+            {
+                return "This SDK's avatar builder has no matching " + methodName + " overload.";
+            }
+
+            string describesResult = multiPlatform
+                ? "Multi-platform avatar build and upload finished."
+                : "Avatar bundle was built and uploaded to VRChat.";
+
+            string recordError = BeginVrcFlight(
+                builder, "vrc-build-publish", sessionId, describesResult, true, multiPlatform, GetGameObjectPath(targetGo));
+            if (recordError != null) return recordError;
+
+            // If copyrightAgreed was explicitly passed for an existing avatar not yet agreed this session,
+            // call VRCCopyrightAgreement.Agree(blueprintId) asynchronously before starting BuildAndUpload
+            // so the SDK's CheckCopyrightAgreement sees consent and does not pop a modal.
+            if (!alreadyAgreedInSession && copyrightAgreed && !isNewAvatar)
+            {
+                string agreeDispatchError = AgreeCopyrightThenInvokePublish(
+                    blueprintId, builder, publishMethod, targetGo, overridesObj, avatarStruct, thumbnailPath);
+                if (agreeDispatchError != null)
+                {
+                    AbortVrcFlight(builder);
+                    return agreeDispatchError;
+                }
+            }
+            else
+            {
+                string invokeError = InvokeAvatarPublishMethod(
+                    builder, publishMethod, targetGo, overridesObj, avatarStruct, thumbnailPath);
+                if (invokeError != null)
+                {
+                    AbortVrcFlight(builder);
+                    return invokeError;
+                }
+            }
+
+            var report = new StringBuilder();
+            report.Append("vrc-build-publish started (").Append(multiPlatform ? "multi-platform" : "single-platform")
+                .Append(") for avatar ").Append(GetGameObjectPath(targetGo))
+                .Append(" [#").Append(targetGo.GetInstanceID()).Append("].");
+            if (isNewAvatar)
+            {
+                report.Append(Environment.NewLine)
+                    .Append("Note: for a brand-new avatar without a blueprintId yet, VRChat reserves the ID ")
+                    .Append("during upload and may show its copyright modal inside the open SDK Control Panel.");
+            }
+
+            report.Append(Environment.NewLine)
+                .Append("This call is NOT the result; build stages, upload progress, and the final verdict ")
+                .Append("will be reported to session ").Append(sessionId).Append('.');
+            return report.ToString();
+        }
+
+        /// <summary>Checks VRChat account login and avatar publishing permission.</summary>
+        /// <returns>Null when allowed, or a refusal string.</returns>
+        private static string CheckAvatarPublishAccountPermission()
+        {
+            Type apiUserType = FindLoadedType("VRC.Core.APIUser");
+            if (apiUserType == null)
+            {
+                return "VRC.Core.APIUser was not found; the VRChat Base SDK is not loaded.";
+            }
+
+            object currentUser = ReadStaticMember(apiUserType, "CurrentUser");
+            if (currentUser == null)
+            {
+                return "Refusing to publish: no VRChat user is logged in. Sign in via the VRChat SDK Control Panel first.";
+            }
+
+            object canPublish = ReadMemberValue(currentUser, currentUser.GetType(), "canPublishAvatars");
+            if (!(canPublish is bool && (bool)canPublish))
+            {
+                return "Refusing to publish: the logged-in VRChat account does not have avatar publishing permissions (canPublishAvatars is false).";
+            }
+
+            return null;
+        }
+
+        /// <summary>Reads <c>VRCCopyrightAgreement.AgreementText</c> from the loaded Base SDK.</summary>
+        /// <returns>The SDK's exact copyright agreement prose.</returns>
+        private static string ReadVrcCopyrightAgreementText()
+        {
+            Type type = FindLoadedType(VRC_COPYRIGHT_TYPE);
+            if (type != null)
+            {
+                var text = ReadStaticMember(type, "AgreementText") as string;
+                if (!string.IsNullOrWhiteSpace(text)) return text;
+            }
+
+            return "By clicking OK, I certify that I have the necessary rights to upload this content and that it will not infringe on any third-party legal or intellectual property rights.";
+        }
+
+        /// <summary>
+        /// Assembles a <c>VRCAvatar</c> struct from the live panel's loaded data (when present for this
+        /// existing blueprintId) overlaid with any values stored in <c>AvatarBuilderSessionState</c>.
+        /// </summary>
+        /// <param name="builder">Live avatar builder.</param>
+        /// <param name="targetGo">Target avatar GameObject.</param>
+        /// <param name="blueprintId">Target avatar's blueprint ID, or empty for a new avatar.</param>
+        /// <param name="avatarStruct">Receives the boxed <c>VRCAvatar</c> struct.</param>
+        /// <param name="thumbnailPath">Receives the local thumbnail file path, or null.</param>
+        /// <param name="error">Receives any error preventing assembly.</param>
+        /// <returns>True when assembled.</returns>
+        private static bool TryAssembleVrcAvatarStruct(
+            object builder,
+            GameObject targetGo,
+            string blueprintId,
+            out object avatarStruct,
+            out string thumbnailPath,
+            out string error)
+        {
+            avatarStruct = null;
+            thumbnailPath = null;
+            error = null;
+
+            Type avatarType = FindLoadedType("VRC.SDKBase.Editor.Api.VRCAvatar");
+            if (avatarType == null)
+            {
+                error = "VRCAvatar type was not found in the loaded VRChat SDK.";
+                return false;
+            }
+
+            Type state = FindLoadedType(VRC_AVATAR_STATE_TYPE);
+            object panelData = TryReadPanelAvatarData(builder, targetGo, blueprintId);
+            avatarStruct = panelData != null ? panelData : Activator.CreateInstance(avatarType);
+
+            if (!string.IsNullOrWhiteSpace(blueprintId))
+            {
+                SetBoxedProperty(avatarStruct, avatarType, "ID", blueprintId);
+            }
+
+            if (state != null)
+            {
+                string sName = ReadStaticMember(state, "AvatarName") as string;
+                string sDesc = ReadStaticMember(state, "AvatarDesc") as string;
+                string sVis = ReadStaticMember(state, "AvatarReleaseStatus") as string;
+                string sThumb = ReadStaticMember(state, "AvatarThumbPath") as string;
+                string sPrimary = ReadStaticMember(state, "AvatarPrimaryStyle") as string;
+                string sSecondary = ReadStaticMember(state, "AvatarSecondaryStyle") as string;
+                List<string> sTags = VrcReadAvatarSessionTags(state);
+
+                if (!string.IsNullOrWhiteSpace(sName) || panelData == null)
+                    SetBoxedProperty(avatarStruct, avatarType, "Name", sName ?? string.Empty);
+                if (!string.IsNullOrEmpty(sDesc) || panelData == null)
+                    SetBoxedProperty(avatarStruct, avatarType, "Description", sDesc ?? string.Empty);
+                if (!string.IsNullOrWhiteSpace(sVis) || panelData == null)
+                    SetBoxedProperty(avatarStruct, avatarType, "ReleaseStatus", string.IsNullOrWhiteSpace(sVis) ? "private" : sVis);
+                if (sTags.Count > 0 || panelData == null)
+                    SetBoxedProperty(avatarStruct, avatarType, "Tags", sTags);
+
+                if (!string.IsNullOrWhiteSpace(sThumb))
+                {
+                    thumbnailPath = sThumb;
+                }
+
+                // Resolve style names to IDs if the panel's StyleField map is loaded.
+                if (!string.IsNullOrWhiteSpace(sPrimary) || !string.IsNullOrWhiteSpace(sSecondary))
+                {
+                    Type stylesType = avatarType.GetNestedType("AvatarStyles", BindingFlags.Public);
+                    if (stylesType != null)
+                    {
+                        object styles = Activator.CreateInstance(stylesType);
+                        string resolvedPrimary = ResolveAvatarStyleId(builder, "_primaryStyleField", sPrimary);
+                        string resolvedSecondary = ResolveAvatarStyleId(builder, "_secondaryStyleField", sSecondary);
+                        SetBoxedProperty(styles, stylesType, "Primary", resolvedPrimary);
+                        SetBoxedProperty(styles, stylesType, "Secondary", resolvedSecondary);
+                        SetBoxedProperty(avatarStruct, avatarType, "Styles", styles);
+                    }
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(thumbnailPath) && builder != null)
+            {
+                var panelThumb = ReadMemberValue(builder, builder.GetType(), "_newThumbnailImagePath") as string;
+                if (!string.IsNullOrWhiteSpace(panelThumb)) thumbnailPath = panelThumb;
+            }
+
+            // Ensure Tags is never null so ContentInfoEqual does not throw NullReferenceException.
+            if (ReadMemberValue(avatarStruct, avatarType, "Tags") == null)
+            {
+                SetBoxedProperty(avatarStruct, avatarType, "Tags", new List<string>());
+            }
+
+            return true;
+        }
+
+        /// <summary>Resolves a style display name to its VRChat style ID using the panel's StyleField when available.</summary>
+        /// <param name="builder">Live avatar builder.</param>
+        /// <param name="fieldName">Private StyleField name on the builder.</param>
+        /// <param name="styleNameOrId">Style name or ID.</param>
+        /// <returns>Resolved style ID, or the original value when no map is loaded.</returns>
+        private static string ResolveAvatarStyleId(object builder, string fieldName, string styleNameOrId)
+        {
+            if (string.IsNullOrWhiteSpace(styleNameOrId)) return null;
+            if (builder == null) return styleNameOrId;
+
+            object styleField = ReadMemberValue(builder, builder.GetType(), fieldName);
+            if (styleField == null) return styleNameOrId;
+
+            MethodInfo getId = styleField.GetType().GetMethod("GetStyleId", new[] { typeof(string) });
+            if (getId == null) return styleNameOrId;
+
+            var resolved = getId.Invoke(styleField, new object[] { styleNameOrId }) as string;
+            return string.IsNullOrWhiteSpace(resolved) ? styleNameOrId : resolved;
+        }
+
+        /// <summary>Sets a property on a boxed struct or class instance.</summary>
+        /// <param name="boxed">Boxed target instance.</param>
+        /// <param name="type">Instance type.</param>
+        /// <param name="propertyName">Property name.</param>
+        /// <param name="value">Value to assign.</param>
+        private static void SetBoxedProperty(object boxed, Type type, string propertyName, object value)
+        {
+            PropertyInfo prop = type.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (prop != null && prop.CanWrite) prop.SetValue(boxed, value);
+        }
+
+        /// <summary>
+        /// Syncs the builder's <c>_selectedBuildTargets</c> from <c>AvatarBuilderSessionState.AvatarPlatforms</c>
+        /// before starting a multi-platform publish.
+        /// </summary>
+        /// <param name="builder">Live avatar builder.</param>
+        /// <returns>Null on success, or a refusal when fewer than one platform is configured.</returns>
+        private static string SyncBuilderSelectedTargetsFromSession(object builder)
+        {
+            Type state = FindLoadedType(VRC_AVATAR_STATE_TYPE);
+            var platforms = state == null ? null : ReadStaticMember(state, "AvatarPlatforms") as List<BuildTarget>;
+            if (platforms == null || platforms.Count == 0)
+            {
+                return "Refusing multi-platform publish: no platforms are configured in AvatarBuilderSessionState.AvatarPlatforms. "
+                    + "Set platforms first with vrc-avatar-set | {\"platforms\": [\"Windows\", \"Android\"]}.";
+            }
+
+            FieldInfo field = builder.GetType().GetField(
+                "_selectedBuildTargets", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            if (field == null)
+            {
+                return "This SDK's avatar builder has no _selectedBuildTargets field; cannot configure multi-platform targets.";
+            }
+
+            field.SetValue(builder, new List<BuildTarget>(platforms));
+            return null;
+        }
+
+        /// <summary>Finds the matching <c>BuildAndUpload</c> or <c>BuildAndUploadMultiPlatform</c> overload.</summary>
+        /// <param name="builderType">Resolved builder type.</param>
+        /// <param name="methodName">Method name.</param>
+        /// <param name="avatarType">Resolved <c>VRCAvatar</c> type.</param>
+        /// <param name="overridesObj">Overrides list, or null.</param>
+        /// <returns>Matched <see cref="MethodInfo"/>, or null.</returns>
+        private static MethodInfo FindAvatarPublishMethod(
+            Type builderType, string methodName, Type avatarType, object overridesObj)
+        {
+            if (overridesObj != null)
+            {
+                MethodInfo withOverrides = builderType.GetMethod(
+                    methodName,
+                    new[] { typeof(GameObject), overridesObj.GetType(), avatarType, typeof(string), typeof(CancellationToken) });
+                if (withOverrides != null) return withOverrides;
+            }
+
+            return builderType.GetMethod(
+                methodName,
+                new[] { typeof(GameObject), avatarType, typeof(string), typeof(CancellationToken) });
+        }
+
+        /// <summary>
+        /// Calls <c>VRCCopyrightAgreement.Agree(blueprintId)</c> asynchronously and then invokes the publish
+        /// method on the Unity main thread once agreement succeeds.
+        /// </summary>
+        /// <param name="blueprintId">Existing avatar blueprint ID.</param>
+        /// <param name="builder">Live avatar builder.</param>
+        /// <param name="publishMethod">Resolved publish method.</param>
+        /// <param name="targetGo">Target avatar GameObject.</param>
+        /// <param name="overridesObj">Optional per-platform overrides.</param>
+        /// <param name="avatarStruct">Boxed <c>VRCAvatar</c>.</param>
+        /// <param name="thumbnailPath">Optional thumbnail path.</param>
+        /// <returns>Null if dispatched, or an immediate error string.</returns>
+        private static string AgreeCopyrightThenInvokePublish(
+            string blueprintId,
+            object builder,
+            MethodInfo publishMethod,
+            GameObject targetGo,
+            object overridesObj,
+            object avatarStruct,
+            string thumbnailPath)
+        {
+            Type copyrightType = FindLoadedType(VRC_COPYRIGHT_TYPE);
+            MethodInfo agreeMethod = copyrightType == null
+                ? null
+                : copyrightType.GetMethod("Agree", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            if (agreeMethod == null)
+            {
+                return "VRCCopyrightAgreement.Agree was not found in this SDK version.";
+            }
+
+            Task<bool> agreeTask;
+            try
+            {
+                agreeTask = agreeMethod.Invoke(null, new object[] { blueprintId }) as Task<bool>;
+            }
+            catch (Exception ex)
+            {
+                return "Failed to submit copyright ownership agreement: " + Unwrap(ex);
+            }
+
+            if (agreeTask == null)
+            {
+                return "VRCCopyrightAgreement.Agree did not return a Task<bool>.";
+            }
+
+            agreeTask.ContinueWith(completed =>
+            {
+                EditorApplication.delayCall += () =>
+                {
+                    JObject flight = ReadVrcFlight();
+                    if (flight == null) return;
+
+                    if (completed.IsFaulted || !completed.Result)
+                    {
+                        string reason = completed.IsFaulted && completed.Exception != null
+                            ? Unwrap(completed.Exception.GetBaseException())
+                            : "VRChat API refused copyright ownership consent for " + blueprintId + ".";
+                        FinishVrcBuild(flight, "upload failed", "FAILED: " + reason, false);
+                        return;
+                    }
+
+                    string invokeError = InvokeAvatarPublishMethod(
+                        builder, publishMethod, targetGo, overridesObj, avatarStruct, thumbnailPath);
+                    if (invokeError != null)
+                    {
+                        FinishVrcBuild(flight, "upload failed", "FAILED: " + invokeError, false);
+                    }
+                };
+            }, TaskScheduler.Default);
+
+            return null;
+        }
+
+        /// <summary>Invokes the resolved avatar publish method and attaches a task-fault observer.</summary>
+        /// <param name="builder">Live avatar builder.</param>
+        /// <param name="publishMethod">Resolved publish method.</param>
+        /// <param name="targetGo">Target avatar GameObject.</param>
+        /// <param name="overridesObj">Optional per-platform overrides.</param>
+        /// <param name="avatarStruct">Boxed <c>VRCAvatar</c>.</param>
+        /// <param name="thumbnailPath">Optional thumbnail path.</param>
+        /// <returns>Null on successful dispatch, or an error string.</returns>
+        private static string InvokeAvatarPublishMethod(
+            object builder,
+            MethodInfo publishMethod,
+            GameObject targetGo,
+            object overridesObj,
+            object avatarStruct,
+            string thumbnailPath)
+        {
+            ParameterInfo[] parameters = publishMethod.GetParameters();
+            object[] args = parameters.Length == 5
+                ? new object[] { targetGo, overridesObj, avatarStruct, thumbnailPath, default(CancellationToken) }
+                : new object[] { targetGo, avatarStruct, thumbnailPath, default(CancellationToken) };
+
+            try
+            {
+                object taskObj = publishMethod.Invoke(builder, args);
+                ObserveVrcTaskFault(taskObj as Task, builder, "vrc-build-publish");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return "The SDK refused to start vrc-build-publish: " + Unwrap(ex);
+            }
+        }
+
+        /// <summary>
+        /// Observes an async SDK <see cref="Task"/> so exceptions thrown before an SDK error event fires
+        /// are still reported cleanly to the requesting session on the main thread.
+        /// </summary>
+        /// <param name="task">Task returned by the SDK builder, or null.</param>
+        /// <param name="builder">Builder instance for cleanup.</param>
+        /// <param name="operation">Operation name for notices.</param>
+        private static void ObserveVrcTaskFault(Task task, object builder, string operation)
+        {
+            if (task == null) return;
+
+            task.ContinueWith(completed =>
+            {
+                if (!completed.IsFaulted || completed.Exception == null) return;
+                string reason = Unwrap(completed.Exception.GetBaseException());
+
+                EditorApplication.delayCall += () =>
+                {
+                    JObject flight = ReadVrcFlight();
+                    if (flight == null) return;
+
+                    UnsubscribeVrcBuildEvents(builder);
+                    FinishVrcBuild(
+                        flight,
+                        "build failed",
+                        "FAILED: " + operation + " threw " + reason,
+                        false);
+                };
+            }, TaskScheduler.Default);
+        }
+
+        #endregion
+
+        #region Flight lifecycle and builder resolution
+
+        /// <summary>Checks whether the SDK builder or Conduit already has an active build or upload.</summary>
+        /// <param name="builder">Live builder instance.</param>
+        /// <returns>Null when idle, or a refusal explaining what is already running.</returns>
+        private static string CheckVrcBuilderIdle(object builder)
+        {
+            Type builderType = builder.GetType();
+            object buildState = ReadMemberValue(builder, builderType, "BuildState");
+            if (buildState != null && string.Equals(Convert.ToString(buildState), "Building", StringComparison.Ordinal))
+            {
+                return "A build is already running. Wait for it to finish rather than starting a second.";
+            }
+
+            object uploadState = ReadMemberValue(builder, builderType, "UploadState");
+            if (uploadState != null && string.Equals(Convert.ToString(uploadState), "Uploading", StringComparison.Ordinal))
+            {
+                return "An upload is already running. Wait for it to finish or cancel it with vrc-build-cancel.";
+            }
+
+            if (!string.IsNullOrEmpty(SessionState.GetString(VRC_BUILD_SESSION_KEY, string.Empty)))
+            {
+                return "Conduit is still reporting a previous build. vrc-build-state reads what the SDK "
+                    + "currently reports.";
+            }
+
+            return null;
+        }
+
+        /// <summary>Records the in-flight build marker and subscribes to SDK events before starting.</summary>
+        /// <param name="builder">Live builder instance.</param>
+        /// <param name="operation">Verb name.</param>
+        /// <param name="sessionId">Requesting session ID.</param>
+        /// <param name="describesResult">Closing notice description.</param>
+        /// <param name="expectUpload">True for publish operations where upload follows build.</param>
+        /// <param name="multiPlatform">True for multi-platform publish chains.</param>
+        /// <param name="targetLabel">Optional avatar path label.</param>
+        /// <returns>Null on success, or a refusal string.</returns>
+        private static string BeginVrcFlight(
+            object builder,
+            string operation,
+            string sessionId,
+            string describesResult,
+            bool expectUpload,
+            bool multiPlatform,
+            string targetLabel)
+        {
             var context = _commandContext;
             string jobId = context == null ? string.Empty : (context.JobId ?? string.Empty);
 
-            // Recorded BEFORE the build is asked for. A build that starts with nothing recorded is a build
-            // whose stages arrive with no one to attribute them to.
             SessionState.SetString(VRC_BUILD_SESSION_KEY, new JObject
             {
                 ["operation"] = operation,
@@ -103,6 +875,9 @@ namespace ItsRenji.Conduit
                 ["startedUtc"] = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
                 ["describesResult"] = describesResult,
                 ["lastStage"] = string.Empty,
+                ["expectUpload"] = expectUpload,
+                ["multiPlatform"] = multiPlatform,
+                ["target"] = targetLabel ?? string.Empty,
             }.ToString(Formatting.None));
 
             string subscribeError;
@@ -110,65 +885,40 @@ namespace ItsRenji.Conduit
             {
                 SessionState.EraseString(VRC_BUILD_SESSION_KEY);
                 return "Refusing to start: " + subscribeError + " Without those events nothing would report "
-                    + "what the build did, and a build whose outcome is never reported is worse than one "
-                    + "that never started.";
+                    + "what the build did.";
             }
 
-            try
-            {
-                entry.Invoke(builder, null);
-            }
-            catch (Exception ex)
-            {
-                UnsubscribeVrcBuildEvents(builder);
-                SessionState.EraseString(VRC_BUILD_SESSION_KEY);
-                return "The SDK refused to start " + operation + ": " + Unwrap(ex);
-            }
+            return null;
+        }
 
-            var report = new StringBuilder();
-            report.Append(operation).Append(" started. This call is NOT the result: a world build runs for ")
-                .Append("minutes to over an hour and crosses domain reloads, so it cannot be answered here.");
-
-            report.Append(Environment.NewLine).Append("Stages are reported to session ").Append(sessionId)
-                .Append('.');
-            report.Append(Environment.NewLine).Append("Stages are reported as the SDK raises them, each ")
-                .Append("carrying the SDK's own message. vrc-build-state reads the current state on demand.");
-
-            return report.ToString();
+        /// <summary>Cleans up event handlers and clears the in-flight marker after a failed start.</summary>
+        /// <param name="builder">Live builder instance.</param>
+        private static void AbortVrcFlight(object builder)
+        {
+            UnsubscribeVrcBuildEvents(builder);
+            SessionState.EraseString(VRC_BUILD_SESSION_KEY);
         }
 
         /// <summary>
-        /// Resolves the world builder, surfacing the Control Panel when it is closed because the SDK will not
-        /// hand over a builder without it.
+        /// Resolves whichever SDK builder (Avatars or Worlds) is active, surfacing the Control Panel when closed.
         /// </summary>
-        /// <param name="builder">Receives the builder.</param>
+        /// <param name="builder">Receives the live builder.</param>
+        /// <param name="isAvatarBuilder">True when an Avatars builder was resolved.</param>
         /// <param name="error">Receives why no builder is available.</param>
         /// <returns>True when a builder was obtained.</returns>
-        private static bool TryPrepareVrcBuilder(out object builder, out string error)
+        private static bool TryPrepareVrcBuilder(out object builder, out bool isAvatarBuilder, out string error)
         {
             builder = null;
+            isAvatarBuilder = false;
 
-            Type panelType = FindLoadedType("VRCSdkControlPanel");
-            if (panelType == null)
+            Type panelType;
+            UnityEngine.Object panel;
+            if (!TryEnsureVrcPanel(out panelType, out panel, out error))
             {
-                error = "The VRChat SDK Control Panel type was not found; the Worlds SDK is not loaded.";
                 return false;
             }
 
-            UnityEngine.Object panel = ReadStaticUnityObject(panelType, "window");
-            if (panel == null)
-            {
-                EditorApplication.ExecuteMenuItem(VRC_SHOW_PANEL_MENU);
-                panel = ReadStaticUnityObject(panelType, "window");
-                if (panel == null)
-                {
-                    error = "The SDK Control Panel was closed and is opening now; its remote config was still "
-                        + "initialising, so no builder exists yet. Run this again.";
-                    return false;
-                }
-            }
-
-            return TryGetVrcWorldBuilder(panelType, out builder, out error);
+            return TryGetVrcBuilder(panelType, out builder, out isAvatarBuilder, out error);
         }
 
         #endregion
@@ -176,38 +926,35 @@ namespace ItsRenji.Conduit
         #region Stage reporting
 
         /// <summary>
-        /// Subscribes to every build and upload stage event the SDK publishes as a plain string, plus the
-        /// two that carry no payload and the upload progress pair.
+        /// Subscribes to the SDK's build and upload events.
         /// </summary>
         /// <param name="builder">Builder to subscribe to.</param>
-        /// <param name="error">Receives which events could not be reached.</param>
-        /// <returns>True when the outcome events were subscribed.</returns>
+        /// <param name="error">Receives which required events could not be reached.</param>
+        /// <returns>True when the required outcome events were subscribed.</returns>
         private static bool TrySubscribeVrcBuildEvents(object builder, out string error)
         {
             error = null;
 
-            // Success and error are the two that MUST be reachable. Progress is a courtesy; an outcome is the
-            // whole point, so a missing outcome event is a refusal rather than a degraded mode.
             if (!TryHookVrcEvent(builder, "OnSdkBuildSuccess", "VrcBuildSucceeded")
                 || !TryHookVrcEvent(builder, "OnSdkBuildError", "VrcBuildFailed"))
             {
-                error = "this SDK does not publish OnSdkBuildSuccess and OnSdkBuildError as this build "
-                    + "expects them.";
+                error = "this SDK does not publish OnSdkBuildSuccess and OnSdkBuildError as expected.";
                 return false;
             }
 
-            // Best effort, and their absence is reported in the notices rather than failing the build.
             TryHookVrcEvent(builder, "OnSdkBuildProgress", "VrcBuildProgressed");
+            TryHookVrcEvent(builder, "OnSdkUploadStart", "VrcUploadStarted");
+            TryHookVrcEvent(builder, "OnSdkUploadProgress", "VrcUploadProgressed");
             TryHookVrcEvent(builder, "OnSdkUploadSuccess", "VrcUploadSucceeded");
             TryHookVrcEvent(builder, "OnSdkUploadError", "VrcUploadFailed");
             return true;
         }
 
-        /// <summary>Attaches one named handler to one named event, by matching the event's own delegate type.</summary>
+        /// <summary>Attaches one named static handler to one named event on the builder.</summary>
         /// <param name="builder">Object publishing the event.</param>
-        /// <param name="eventName">Event to attach to.</param>
-        /// <param name="handlerName">Private static handler in this class to attach.</param>
-        /// <returns>True when the handler was attached.</returns>
+        /// <param name="eventName">Event name.</param>
+        /// <param name="handlerName">Private static handler name in <see cref="ConduitBridge"/>.</param>
+        /// <returns>True when attached.</returns>
         private static bool TryHookVrcEvent(object builder, string eventName, string handlerName)
         {
             try
@@ -232,14 +979,17 @@ namespace ItsRenji.Conduit
             }
         }
 
-        /// <summary>Detaches the handlers, so a finished build stops reporting against a cleared marker.</summary>
+        /// <summary>Detaches all subscribed build and upload handlers from the builder.</summary>
         /// <param name="builder">Object publishing the events.</param>
         private static void UnsubscribeVrcBuildEvents(object builder)
         {
+            if (builder == null) return;
+
             foreach (string pair in new[]
             {
                 "OnSdkBuildSuccess|VrcBuildSucceeded", "OnSdkBuildError|VrcBuildFailed",
-                "OnSdkBuildProgress|VrcBuildProgressed", "OnSdkUploadSuccess|VrcUploadSucceeded",
+                "OnSdkBuildProgress|VrcBuildProgressed", "OnSdkUploadStart|VrcUploadStarted",
+                "OnSdkUploadProgress|VrcUploadProgressed", "OnSdkUploadSuccess|VrcUploadSucceeded",
                 "OnSdkUploadError|VrcUploadFailed",
             })
             {
@@ -256,52 +1006,60 @@ namespace ItsRenji.Conduit
                 }
                 catch (Exception)
                 {
-                    // A handler that cannot be detached is left attached; it reads a cleared marker and
-                    // reports nothing, which is why clearing the marker is what ends a build's reporting.
+                    // Clearing VRC_BUILD_SESSION_KEY guarantees any leftover handler is a no-op.
                 }
             }
         }
 
-        /// <summary>Reports one build stage that is neither an outcome nor a failure.</summary>
+        /// <summary>Reports a changed build stage string.</summary>
         /// <param name="sender">Builder raising the event.</param>
-        /// <param name="stage">The SDK's own stage message.</param>
+        /// <param name="stage">SDK stage message.</param>
         private static void VrcBuildProgressed(object sender, string stage)
         {
             JObject flight = ReadVrcFlight();
             if (flight == null) return;
 
-            // Only a CHANGED stage is reported. The SDK repeats a stage string while it works, and a notice
-            // per repeat would bury the transitions that matter in noise the reader cannot skip.
-            if (string.Equals((string)flight["lastStage"], stage ?? string.Empty, StringComparison.Ordinal)) return;
+            string text = stage ?? string.Empty;
+            if (string.Equals((string)flight["lastStage"], text, StringComparison.Ordinal)) return;
 
-            flight["lastStage"] = stage ?? string.Empty;
+            flight["lastStage"] = text;
             SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
 
-            SendVrcNotice(flight, "build stage", "Stage: " + OneLine(stage) + Environment.NewLine
-                + "This is progress, not an outcome. Nothing has been produced or uploaded yet.");
+            SendVrcNotice(flight, "build stage", "Stage: " + OneLine(text) + Environment.NewLine
+                + "This is progress, not an outcome.");
         }
 
-        /// <summary>Reports a finished build and completes its job.</summary>
+        /// <summary>Reports build completion; finishes the flight unless an upload follows.</summary>
         /// <param name="sender">Builder raising the event.</param>
-        /// <param name="message">The SDK's own success message.</param>
+        /// <param name="message">SDK success message or output bundle path.</param>
         private static void VrcBuildSucceeded(object sender, string message)
         {
             JObject flight = ReadVrcFlight();
             if (flight == null) return;
 
+            bool expectUpload = flight["expectUpload"] != null && (bool)flight["expectUpload"];
+            if (expectUpload)
+            {
+                flight["lastStage"] = "Build succeeded; starting upload";
+                SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
+
+                SendVrcNotice(flight, "build stage",
+                    "Build stage passed (" + OneLine(message) + "). Starting upload to VRChat...");
+                return;
+            }
+
             var body = new StringBuilder();
             body.Append("PASSED: ").Append((string)flight["operation"]).Append(" finished.");
             body.Append(Environment.NewLine).Append("The SDK reported: ").Append(OneLine(message));
             body.Append(Environment.NewLine).Append((string)flight["describesResult"]);
-            body.Append(Environment.NewLine).Append("Nothing was uploaded by this operation unless the line ")
-                .Append("above says it was.");
+            body.Append(Environment.NewLine).Append("Nothing was uploaded by this operation.");
 
             FinishVrcBuild(flight, "build passed", body.ToString(), true);
         }
 
-        /// <summary>Reports a failed build and fails its job with the SDK's reason.</summary>
+        /// <summary>Reports a failed build and terminates the flight.</summary>
         /// <param name="sender">Builder raising the event.</param>
-        /// <param name="message">The SDK's own error message.</param>
+        /// <param name="message">SDK error message.</param>
         private static void VrcBuildFailed(object sender, string message)
         {
             JObject flight = ReadVrcFlight();
@@ -313,45 +1071,102 @@ namespace ItsRenji.Conduit
 
             var stage = (string)flight["lastStage"] ?? string.Empty;
             body.Append(Environment.NewLine).Append(stage.Length == 0
-                ? "It failed before reporting any stage, so the fault is in validation or setup rather than "
-                    + "in building the bundle."
+                ? "It failed before reporting any stage, so the fault is in validation or setup."
                 : "The last stage it reached was: " + stage);
-
-            body.Append(Environment.NewLine).Append("No bundle was produced. Run vrc-validate for the SDK's ")
-                .Append("own account of what blocks this scene.");
+            body.Append(Environment.NewLine).Append("Run vrc-validate for the SDK's own validation report.");
 
             FinishVrcBuild(flight, "build failed", body.ToString(), false);
         }
 
-        /// <summary>Reports a finished upload.</summary>
+        /// <summary>Reports that upload has begun.</summary>
         /// <param name="sender">Builder raising the event.</param>
-        /// <param name="message">The SDK's own success message.</param>
+        /// <param name="args">Event arguments.</param>
+        private static void VrcUploadStarted(object sender, EventArgs args)
+        {
+            JObject flight = ReadVrcFlight();
+            if (flight == null) return;
+
+            flight["lastStage"] = "Uploading";
+            SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
+            SendVrcNotice(flight, "upload stage", "Upload started.");
+        }
+
+        /// <summary>Reports changed upload status labels without spamming every percentage tick.</summary>
+        /// <param name="sender">Builder raising the event.</param>
+        /// <param name="progress">Status string and progress fraction.</param>
+        private static void VrcUploadProgressed(object sender, (string status, float percentage) progress)
+        {
+            JObject flight = ReadVrcFlight();
+            if (flight == null) return;
+
+            string status = progress.status ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(status)) return;
+            if (string.Equals((string)flight["lastStage"], status, StringComparison.Ordinal)) return;
+
+            flight["lastStage"] = status;
+            SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
+            SendVrcNotice(flight, "upload stage", "Upload stage: " + OneLine(status));
+        }
+
+        /// <summary>Reports a finished upload and terminates the flight (or continues multi-platform).</summary>
+        /// <param name="sender">Builder raising the event.</param>
+        /// <param name="message">Uploaded content ID or SDK message.</param>
         private static void VrcUploadSucceeded(object sender, string message)
         {
             JObject flight = ReadVrcFlight();
             if (flight == null) return;
 
-            SendVrcNotice(flight, "upload passed", "PASSED: the upload finished." + Environment.NewLine
-                + "The SDK reported: " + OneLine(message) + Environment.NewLine
-                + "An instance already running still carries the OLD build; only instances created after "
-                + "this upload have the new one.");
+            bool multiPlatform = flight["multiPlatform"] != null && (bool)flight["multiPlatform"];
+            if (multiPlatform && HasRemainingMultiPlatformTargets())
+            {
+                flight["lastStage"] = "Platform upload succeeded; switching to next platform";
+                SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
+
+                SendVrcNotice(flight, "upload stage",
+                    "Platform upload passed (" + EditorUserBuildSettings.activeBuildTarget + ", id: "
+                    + OneLine(message) + "). Switching to next target platform...");
+                return;
+            }
+
+            var body = new StringBuilder();
+            body.Append("PASSED: ").Append((string)flight["operation"]).Append(" uploaded successfully.");
+            body.Append(Environment.NewLine).Append("The SDK reported: ").Append(OneLine(message));
+            body.Append(Environment.NewLine).Append((string)flight["describesResult"]);
+
+            FinishVrcBuild(flight, "upload passed", body.ToString(), true);
         }
 
-        /// <summary>Reports a failed upload.</summary>
+        /// <summary>Reports a failed upload and terminates the flight.</summary>
         /// <param name="sender">Builder raising the event.</param>
-        /// <param name="message">The SDK's own error message.</param>
+        /// <param name="message">SDK upload error message.</param>
         private static void VrcUploadFailed(object sender, string message)
         {
             JObject flight = ReadVrcFlight();
             if (flight == null) return;
 
-            SendVrcNotice(flight, "upload failed", "FAILED: the upload did not finish." + Environment.NewLine
-                + "The SDK reported: " + OneLine(message) + Environment.NewLine
-                + "The bundle may already have been built, so check before rebuilding from scratch.");
+            string body = "FAILED: upload did not finish." + Environment.NewLine
+                + "The SDK reported: " + OneLine(message);
+            FinishVrcBuild(flight, "upload failed", body, false);
+        }
+
+        /// <summary>Checks whether <c>VRCMultiPlatformBuild</c> still has another platform queued.</summary>
+        /// <returns>True when more platforms remain in the current multi-platform chain.</returns>
+        private static bool HasRemainingMultiPlatformTargets()
+        {
+            Type mpbType = FindLoadedType(VRC_MPB_TYPE);
+            if (mpbType == null) return false;
+
+            object mpbActive = ReadStaticMember(mpbType, "MPB");
+            if (!(mpbActive is bool && (bool)mpbActive)) return false;
+
+            var list = ReadStaticMember(mpbType, "MPBPlatformsList") as IList;
+            object builtObj = ReadStaticMember(mpbType, "MPBBuiltCount");
+            int builtCount = builtObj is int ? (int)builtObj : 0;
+            return list != null && builtCount + 1 < list.Count;
         }
 
         /// <summary>Sends the closing notice, terminalises the job, and clears the marker.</summary>
-        /// <param name="flight">The in-flight record.</param>
+        /// <param name="flight">In-flight record.</param>
         /// <param name="subject">Notice subject.</param>
         /// <param name="body">Notice body.</param>
         /// <param name="passed">Whether the operation succeeded.</param>
@@ -359,8 +1174,6 @@ namespace ItsRenji.Conduit
         {
             SessionState.EraseString(VRC_BUILD_SESSION_KEY);
 
-            // The job is terminalised BEFORE the notice is attempted. The record is the durable truth and a
-            // delivery failure must not be able to lose the outcome as well.
             var jobId = (string)flight["jobId"] ?? string.Empty;
             if (jobId.Length > 0)
             {
@@ -373,16 +1186,13 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Sends one notice to the session that asked for the build.</summary>
-        /// <param name="flight">The in-flight record naming the requesting client.</param>
+        /// <param name="flight">In-flight record naming the requesting session.</param>
         /// <param name="subject">Notice subject.</param>
         /// <param name="body">Notice body.</param>
         private static void SendVrcNotice(JObject flight, string subject, string body)
         {
             string detail;
             string state = NotifyAgent((string)flight["sessionId"] ?? string.Empty, subject, body, out detail);
-
-            // A delivery that did not happen is recorded where a human will see it, because the alternative
-            // is a build whose stages went nowhere and left no trace of having tried.
             if (state != ConduitAgentInbox.STATE_ACCEPTED)
             {
                 UnityEngine.Debug.LogWarning(
@@ -404,38 +1214,104 @@ namespace ItsRenji.Conduit
 
         #endregion
 
-        #region State
+        #region Cancel and state
 
-        /// <summary>Reads what the SDK currently reports, for a caller checking in rather than waiting.</summary>
-        /// <returns>Build and upload state, the last stage seen, and what is being reported to whom.</returns>
-        private static string VrcBuildStateCommand()
+        /// <summary>Cancels an in-flight upload on the active VRChat SDK builder and reads back state.</summary>
+        /// <returns>Before and after upload/build state.</returns>
+        private static string VrcBuildCancelCommand()
         {
             object builder;
+            bool isAvatarBuilder;
             string error;
-            if (!TryPrepareVrcBuilder(out builder, out error))
+            if (!TryPrepareVrcBuilder(out builder, out isAvatarBuilder, out error))
             {
                 return error;
             }
 
+            Type builderType = builder.GetType();
+            string beforeUpload = Convert.ToString(ReadMemberValue(builder, builderType, "UploadState"));
+            MethodInfo cancel = builderType.GetMethod("CancelUpload", Type.EmptyTypes);
+            if (cancel == null)
+            {
+                return "This SDK's builder has no CancelUpload method.";
+            }
+
+            try
+            {
+                cancel.Invoke(builder, null);
+            }
+            catch (Exception ex)
+            {
+                return "SDK CancelUpload failed: " + Unwrap(ex);
+            }
+
+            string afterUpload = Convert.ToString(ReadMemberValue(builder, builderType, "UploadState"));
+            string afterBuild = Convert.ToString(ReadMemberValue(builder, builderType, "BuildState"));
+            return "CancelUpload invoked. uploadState: " + beforeUpload + " -> " + afterUpload
+                + ", buildState: " + afterBuild + ".";
+        }
+
+        /// <summary>Reads current build, upload, multi-platform, and Conduit reporting state.</summary>
+        /// <returns>Formatted status report.</returns>
+        private static string VrcBuildStateCommand()
+        {
+            object builder;
+            bool isAvatarBuilder;
+            string error;
+            if (!TryPrepareVrcBuilder(out builder, out isAvatarBuilder, out error))
+            {
+                return error;
+            }
+
+            Type builderType = builder.GetType();
             var report = new StringBuilder();
-            report.Append("buildState: ")
-                .Append(Convert.ToString(ReadMemberValue(builder, builder.GetType(), "BuildState")));
+            report.Append("builderKind: ").Append(isAvatarBuilder ? "Avatars" : "Worlds");
+            report.Append(Environment.NewLine).Append("buildState: ")
+                .Append(Convert.ToString(ReadMemberValue(builder, builderType, "BuildState")));
             report.Append(Environment.NewLine).Append("uploadState: ")
-                .Append(Convert.ToString(ReadMemberValue(builder, builder.GetType(), "UploadState")));
+                .Append(Convert.ToString(ReadMemberValue(builder, builderType, "UploadState")));
+
+            if (isAvatarBuilder)
+            {
+                GameObject selected = GetSelectedAvatarFromBuilder(builder);
+                report.Append(Environment.NewLine).Append("selectedAvatar: ")
+                    .Append(selected == null
+                        ? "(none)"
+                        : GetGameObjectPath(selected) + " [#" + selected.GetInstanceID() + "]");
+            }
+
+            Type mpbType = FindLoadedType(VRC_MPB_TYPE);
+            if (mpbType != null)
+            {
+                object mpbActive = ReadStaticMember(mpbType, "MPB");
+                if (mpbActive is bool && (bool)mpbActive)
+                {
+                    report.Append(Environment.NewLine).Append("multiPlatformBuild: active (state=")
+                        .Append(Convert.ToString(ReadStaticMember(mpbType, "MPBState")))
+                        .Append(", builtCount=")
+                        .Append(Convert.ToString(ReadStaticMember(mpbType, "MPBBuiltCount")))
+                        .Append(')');
+                }
+            }
 
             JObject flight = ReadVrcFlight();
             if (flight == null)
             {
                 report.Append(Environment.NewLine)
                     .Append("Conduit is reporting no build. A build started from the panel by hand raises the ")
-                    .Append("same SDK events, but Conduit only reports one it was asked for, because only ")
-                    .Append("then does it know which session to tell.");
+                    .Append("same SDK events, but Conduit only reports one it was asked for.");
                 return report.ToString();
             }
 
             report.Append(Environment.NewLine).Append("reporting: ").Append((string)flight["operation"])
                 .Append(" started ").Append((string)flight["startedUtc"])
                 .Append(" to session ").Append((string)flight["sessionId"]);
+
+            var target = (string)flight["target"] ?? string.Empty;
+            if (target.Length > 0)
+            {
+                report.Append(Environment.NewLine).Append("target: ").Append(target);
+            }
 
             var stage = (string)flight["lastStage"] ?? string.Empty;
             report.Append(Environment.NewLine).Append("lastStage: ")
@@ -447,33 +1323,52 @@ namespace ItsRenji.Conduit
         #endregion
 
         /// <summary>
-        /// Routes the build-running verbs. Returns null when the verb belongs to another area.
+        /// Routes the VRChat build-running verbs. Returns null when the verb belongs to another area.
         /// </summary>
         /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, unused while these verbs take no arguments.</param>
+        /// <param name="command">Raw command line.</param>
         /// <param name="parts">Tokenized command.</param>
         /// <returns>The verb's result, or null when this area does not own the verb.</returns>
         private static string DispatchVrcBuildRun(string verb, string command, string[] parts)
         {
             if (verb == "vrc-build")
             {
-                return StartVrcBuild("vrc-build", "Build",
+                return StartVrcBuildOrTest(
+                    "vrc-build",
+                    "Build",
                     "A bundle was built and is the last build on disk, which vrc-test-last can launch.",
+                    "An avatar bundle was built on disk.",
                     GetCommandRemainder(command, parts[0]));
             }
 
             if (verb == "vrc-build-test")
             {
-                return StartVrcBuild("vrc-build-test", "BuildAndTest",
+                return StartVrcBuildOrTest(
+                    "vrc-build-test",
+                    "BuildAndTest",
                     "A bundle was built and a test client was launched or reloaded onto it.",
+                    "An avatar bundle was built and added to VRChat's local test avatar list.",
                     GetCommandRemainder(command, parts[0]));
+            }
+
+            if (verb == "vrc-build-publish")
+            {
+                return StartVrcAvatarPublish(GetCommandRemainder(command, parts[0]));
             }
 
             if (verb == "vrc-test-last")
             {
-                return StartVrcBuild("vrc-test-last", "TestLastBuild",
+                return StartVrcBuildOrTest(
+                    "vrc-test-last",
+                    "TestLastBuild",
                     "The last build on disk was reopened in a test client; nothing was rebuilt.",
+                    "Not supported on Avatars.",
                     GetCommandRemainder(command, parts[0]));
+            }
+
+            if (verb == "vrc-build-cancel")
+            {
+                return VrcBuildCancelCommand();
             }
 
             if (verb == "vrc-build-state")

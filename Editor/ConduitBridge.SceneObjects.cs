@@ -436,6 +436,7 @@ namespace ItsRenji.Conduit
             builder.AppendLine("projectKind: " + ProjectKindLabel());
             builder.AppendLine("isVrchatProject: " + IsVrchatProject);
             builder.AppendLine("isWorldsProject: " + IsWorldsProject);
+            builder.AppendLine("isAvatarsProject: " + IsAvatarsProject);
             builder.AppendLine("projectPath: " + Directory.GetCurrentDirectory());
             builder.AppendLine("dataPath: " + Application.dataPath);
             builder.AppendLine("activeSceneName: " + activeScene.name);

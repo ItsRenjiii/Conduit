@@ -98,12 +98,20 @@ namespace ItsRenji.Conduit
             "vrc-look <yawDegrees> <pitchDegrees>",
             "vrc-look-delta <deltaYawDegrees> <deltaPitchDegrees>",
             "vrc-look-at <targetOrPoint>",
-            "vrc-validate",
+            "vrc-account-info",
+            "vrc-validate [| target]",
             "vrc-world-info",
             "vrc-world-set <| worldJson>",
-            "vrc-build <sessionId>",
-            "vrc-build-test <sessionId>",
+            "vrc-avatars",
+            "vrc-avatar-select <target>",
+            "vrc-avatar-info [| target]",
+            "vrc-avatar-set <| avatarJson> [| target]",
+            "vrc-avatar-overrides [| target] [| overridesJson]",
+            "vrc-build <sessionId> [| target]",
+            "vrc-build-test <sessionId> [| target]",
+            "vrc-build-publish <sessionId> [| target] [| optionsJson]",
             "vrc-test-last <sessionId>",
+            "vrc-build-cancel",
             "vrc-build-state",
             "agent-session-list",
             "agent-notify <sessionId> | <text>",
@@ -336,16 +344,10 @@ namespace ItsRenji.Conduit
         };
 
         /// <summary>
-        /// Leading verbs that only function in a VRChat Worlds project, hidden from the command list and
-        /// refused wherever the Worlds SDK (<c>Packages/com.vrchat.worlds</c>) is absent. The three groups
-        /// are UdonSharp authoring, because Udon is a worlds-only concept and the gate prevents stub
-        /// overwrites; compiled-Udon inspection, because the programs and the node registry it reads ship
-        /// only in the Worlds SDK; and the <c>vrc-*</c> verbs, because they drive ClientSim and the world
-        /// build from the Worlds SDK. <c>udon-batch-edit</c> is not gated: it is the versioned source edit
-        /// for every script, UdonSharp or not.
-        /// Generic editor lifecycle controls such as play, stop, pause, resume, and their toggle forms are
-        /// not gated because they work in every Unity project. If avatar testing lands through
-        /// GestureManager, broaden the <c>vrc-*</c> gate to Worlds or GestureManager.
+        /// Verbs that require the VRChat Worlds SDK (<c>Packages/com.vrchat.worlds</c>) and are omitted
+        /// from the published catalogue and refused at dispatch wherever it is absent. Covers UdonSharp
+        /// authoring, compiled-Udon inspection, ClientSim driving, and world-only metadata / test-last.
+        /// <c>udon-batch-edit</c> is not gated: it is the versioned source edit for every script.
         /// </summary>
         private static readonly HashSet<string> WorldsOnlyVerbs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -356,8 +358,34 @@ namespace ItsRenji.Conduit
             "vrc-menu", "vrc-player-state", "vrc-input", "vrc-stance",
             "vrc-drive", "vrc-drive-stop", "vrc-teleport",
             "vrc-look", "vrc-look-delta", "vrc-look-at",
-            "vrc-validate", "vrc-world-info", "vrc-world-set",
-            "vrc-build", "vrc-build-test", "vrc-test-last", "vrc-build-state",
+            "vrc-world-info", "vrc-world-set", "vrc-test-last",
+        };
+
+        /// <summary>
+        /// Verbs shared by both VRChat SDK flavours (Worlds and Avatars) that require
+        /// <c>Packages/com.vrchat.base</c>.
+        /// </summary>
+        private static readonly HashSet<string> VrchatSharedVerbs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "vrc-account-info",
+            "vrc-validate",
+            "vrc-build",
+            "vrc-build-test",
+            "vrc-build-cancel",
+            "vrc-build-state",
+        };
+
+        /// <summary>
+        /// Verbs that require the VRChat Avatars SDK (<c>Packages/com.vrchat.avatars</c>).
+        /// </summary>
+        private static readonly HashSet<string> AvatarsOnlyVerbs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "vrc-avatars",
+            "vrc-avatar-select",
+            "vrc-avatar-info",
+            "vrc-avatar-set",
+            "vrc-avatar-overrides",
+            "vrc-build-publish",
         };
 
         /// <summary>Absolute path to the Unity project root (the folder that contains <c>Assets/</c>).</summary>
@@ -381,6 +409,9 @@ namespace ItsRenji.Conduit
         /// <summary>True only for VRChat Worlds projects (<c>com.vrchat.worlds</c> present) - Udon/ClientSim capable.</summary>
         internal static bool IsWorldsProject => HasEmbeddedPackage("com.vrchat.worlds");
 
+        /// <summary>True only for VRChat Avatars projects (<c>com.vrchat.avatars</c> present).</summary>
+        internal static bool IsAvatarsProject => HasEmbeddedPackage("com.vrchat.avatars");
+
         /// <summary>Human-readable label for the detected project kind, surfaced in status / project-info / the window.</summary>
         /// <returns>Detected project kind label.</returns>
         internal static string ProjectKindLabel()
@@ -394,27 +425,21 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// The command signatures available in THIS project: the full set in a Worlds project, otherwise
-        /// the set minus the Worlds-only verbs, so the generated MCP tool list matches what the project
-        /// can actually do.
+        /// The command signatures available in THIS project, filtered by which VRChat SDK packages are
+        /// installed so the published MCP tool list matches what this project can actually run.
         /// </summary>
         /// <returns>Project-appropriate command signature list.</returns>
         private static List<string> EffectiveCommandSignatures()
         {
-            if (IsWorldsProject)
-            {
-                return new List<string>(CommandSignatures);
-            }
-
             var available = new List<string>(CommandSignatures.Length);
             foreach (string signature in CommandSignatures)
             {
                 int space = signature.IndexOf(' ');
                 string verb = space < 0 ? signature : signature.Substring(0, space);
-                if (!WorldsOnlyVerbs.Contains(verb))
-                {
-                    available.Add(signature);
-                }
+                if (WorldsOnlyVerbs.Contains(verb) && !IsWorldsProject) continue;
+                if (AvatarsOnlyVerbs.Contains(verb) && !IsAvatarsProject) continue;
+                if (VrchatSharedVerbs.Contains(verb) && !IsVrchatProject) continue;
+                available.Add(signature);
             }
 
             return available;
@@ -495,17 +520,41 @@ namespace ItsRenji.Conduit
                 case "project-files":
                     return "List project files without reading their contents, equivalent to the file-enumeration side of ripgrep. Uses the same paths[] file/directory scope, default Assets + Packages + ProjectSettings roots, extensions[], ordered globs[], hierarchical ignore files, includeMeta, includeHidden, respectIgnore, maxDepth, threads, maxResults and timeoutMs as project-search. Returns sorted project-relative paths with measured traversal totals; path confinement, generated-folder refusal, reparse-point refusal and bounds are identical.";
 
+                case "vrc-account-info":
+                    return "Read the current VRChat SDK account and panel state without exposing any credentials: whether a user is logged in, their display name and user id, canPublishAvatars, canPublishWorlds, active Unity build target, and whether the SDK Control Panel window is open.";
+
                 case "vrc-build":
-                    return "Build the open scene into a world bundle. TAKES YOUR OWN SESSION ID, because that is where every stage is reported and nothing on the request reveals it: a bearer names a harness, not a conversation, and several sessions of one harness share it. agent-session-list shows the ids. THIS CALL IS NOT THE RESULT: a world build runs for minutes to over an hour and crosses domain reloads, so it answers immediately with what it started and every stage is reported afterwards to the session that asked, carrying the SDK's OWN message rather than prose invented here. A stage notice says plainly that it is progress and not an outcome; the closing notice says PASSED with what was produced, or FAILED with the SDK's reason, the last stage reached, and that no bundle exists. Refuses to start when a build is already running rather than reporting one build's stages against another's job, and REFUSES BEFORE STARTING when the named session cannot be reported to, naming what is missing - an hour-long build with nowhere to report is worse than one that never started, and the caller can fix it in one call. Uploads nothing.";
+                    return "Build the active world scene (Worlds SDK) or the selected/named avatar (Avatars SDK) into a local bundle without uploading. TAKES YOUR OWN SESSION ID, because that is where every stage is reported; agent-session-list shows the ids. On Avatars projects, pass an optional target avatar (path, name or instance id) or omit it to build the currently selected avatar (using any configured per-platform overrides). THIS CALL IS NOT THE RESULT: builds can run for minutes and cross domain reloads, so it answers immediately and reports stages and the final PASSED/FAILED verdict to the requesting session. Refuses if a build is already running or the session is unreachable. Uploads nothing.";
 
                 case "vrc-build-test":
-                    return "Build the open scene and launch or reload a test client onto it, which is the only way to exercise anything involving a second player - see conduit-testing.md for why play mode cannot. Takes your own session id and reports its stages exactly as vrc-build does, and uploads nothing. Number of clients and the reuse of an already-running client are the panel's own settings; this drives the SDK's BuildAndTest entry point rather than reimplementing them.";
+                    return "Build and test the open scene (Worlds SDK: launches or reloads a test client) or the selected/named avatar (Avatars SDK: builds and installs the avatar into VRChat's local test avatar list). Takes your own session id and reports its stages and final PASSED/FAILED verdict to that session. On Avatars projects, pass an optional target avatar or omit it to use the currently selected avatar. Uploads nothing.";
+
+                case "vrc-build-publish":
+                    return "Build and publish (upload) the selected/named avatar to VRChat through IVRCSdkAvatarBuilderApi (BuildAndUpload, or BuildAndUploadMultiPlatform when optionsJson sets multiPlatform: true). Takes your own session id, an optional target avatar, and optional JSON: { multiPlatform, useOverrides, copyrightAgreed }. Checks login, canPublishAvatars, name/thumbnail requirements for new avatars, and the VRChat copyright ownership agreement BEFORE starting. If the avatar's copyright agreement has not yet been accepted in this session and copyrightAgreed is not true, this REFUSES and returns the exact VRChat agreement text so you can surface it to the user first; only pass copyrightAgreed: true after the user confirms. Reports build stages, upload progress, and the final upload PASSED/FAILED verdict to the requesting session across domain reloads.";
+
+                case "vrc-build-cancel":
+                    return "Cancel an in-flight VRChat SDK upload via IVRCSdkBuilderApi.CancelUpload() and report the resulting buildState and uploadState read back from the builder.";
 
                 case "vrc-test-last":
                     return "Reopen the LAST BUILD already on disk in a test client without rebuilding anything, which is the fast loop for re-testing a world you have not changed. Takes your own session id and reports its stages the same way as vrc-build. Refuses through the SDK when there is no last build, and uploads nothing.";
 
                 case "vrc-build-state":
-                    return "Read what the SDK reports right now: its build state, its upload state, and - when Conduit is reporting a build - which operation is running, who asked for it, when it started, and the last stage it reached. For checking in rather than waiting, since a build's stages arrive on their own. Says plainly when Conduit is reporting nothing, including the case where a build was started from the panel by hand: those raise the same SDK events, but Conduit only reports a build it was asked for, because only then does it know which session to tell.";
+                    return "Read what the SDK reports right now: its build state, its upload state, selected avatar (on Avatars), multi-platform build state, and - when Conduit is reporting a build - which operation is running, who asked for it, when it started, and the last stage it reached. For checking in rather than waiting, since stages arrive on their own.";
+
+                case "vrc-avatars":
+                    return "List every active VRC_AvatarDescriptor in the open scene with its hierarchy path, instance id, PipelineManager blueprintId, per-platform override count, and which avatar is currently selected in the VRChat SDK Control Panel.";
+
+                case "vrc-avatar-select":
+                    return "Select an avatar GameObject (by path, name or instance id) in the VRChat SDK Control Panel's Avatar Builder via IVRCSdkAvatarBuilderApi.SelectAvatar, then read back SelectedAvatar to confirm.";
+
+                case "vrc-avatar-info":
+                    return "Read the avatar fields and SDK state for the named or currently selected avatar: blueprintId, whether it is a new or existing avatar, name, description, visibility (private/public), primary and secondary styles, thumbnail path, content warnings, author tags, selected platforms, fallback status, per-platform overrides, copyright agreement session status, and account publish permission. Read this before vrc-avatar-set or vrc-build-publish.";
+
+                case "vrc-avatar-set":
+                    return "Write avatar metadata fields from flat JSON (optional trailing target avatar): name, description, visibility (or releaseStatus: private/public), thumbnailPath (verified on disk), tags[], contentWarnings[], primaryStyle, secondaryStyle, platforms[] (Windows/Android/iOS), blueprintId. Every value is resolved and validated BEFORE anything is stored; any invalid value refuses the whole payload and changes nothing. Updates AvatarBuilderSessionState and, when the target matches the live SDK panel's selected avatar, updates the panel's in-memory avatar data as well. Returns per-field old -> new evidence.";
+
+                case "vrc-avatar-overrides":
+                    return "Read or set per-platform avatar overrides (VRCPerPlatformOverrides) for the named or selected avatar. Omit overridesJson to read current overrides; pass a JSON object mapping platform names (Windows, Android, iOS) to avatar GameObjects (path, name or instance id) to set them, or {} / null to clear all overrides. Validates every platform and VRC_AvatarDescriptor before mutating and reads back the resulting overrides.";
 
                 case "agent-session-list":
                     return "List every agent session running on this machine with its process, status and working directory, and say for each whether Conduit could report to it RIGHT NOW - with the reason when it could not, so 'no credential registered' never looks like 'that session has gone'. Use it to find the session id that the build verbs take. It also names the client the current call authenticated as, and states why that is not a substitute: several sessions of one harness share one client, so a client cannot address a conversation.";
@@ -520,18 +569,7 @@ namespace ItsRenji.Conduit
                     return "Write the world fields an upload sends, from flat JSON: name, description, capacity, recommendedCapacity, thumbnailPath, tags[], contentWarnings[], debugAllowed. Content warnings take either the tag (content_sex, content_adult, content_violence, content_gore, content_horror) or the label the panel shows, and author tags are given plainly and prefixed for you. Setting one KIND of tag preserves the others, because all of them share a single list and rewriting it wholesale would silently drop the ones you did not mention. Every value is resolved and validated BEFORE anything is stored - an unknown field, a capacity below 1, a thumbnail path that is not on disk, or an unrecognised warning refuses the whole payload and changes nothing - and the report is per-field old -> new read back from the store. Content warnings are a moderation obligation rather than a preference: see conduit-build-validation.md. This does NOT repaint an already-open Build panel, which keeps its own copy until rebuilt, and it does not upload anything.";
 
                 case "vrc-validate":
-                    return "Answers 'will this scene upload' by running the VRChat SDK's own scene validations "
-                        + "and returning every alert it collected, so a build question needs no human reading the "
-                        + "Build panel aloud. The opening line is the verdict: only errors block a build, while "
-                        + "warnings, stats and infos are advisory, and 'Everything looks good' is itself an info "
-                        + "the SDK emits rather than a fault. Each alert names the object it is filed against with "
-                        + "its instance id. READ ONLY: where an alert offers an Auto Fix this says so and never "
-                        + "presses it, because a fix is an arbitrary callback written by whoever authored that "
-                        + "check - the shipped ones variously rewrite project-wide layer and collision settings, "
-                        + "replace a material in place, and reserialize texture importers - so applying one is the "
-                        + "owner's decision and is made in the panel. Surfaces the Control Panel when it is closed, "
-                        + "which the SDK requires before it will hand over a builder; if the SDK's remote config is "
-                        + "still initialising the panel opens and this reports that, so call it once more.";
+                    return "Answers 'will this build/upload' by running the VRChat SDK's own validations (for the active scene on Worlds, or the named/selected avatar on Avatars) and returning every alert it collected, so a build question needs no human reading the Build panel aloud. The opening line is the verdict: only errors block a build, while warnings, stats and infos are advisory. Each alert names the object it is filed against with its instance id. READ ONLY: where an alert offers an Auto Fix this says so and never presses it. Surfaces the Control Panel when it is closed, which the SDK requires before it will hand over a builder; if remote config is still initialising the panel opens and this reports that, so call it once more.";
 
                 case "create-usharp":
                     return "Use this to author a NEW UdonSharp behaviour: it writes the .cs and queues its UdonSharpProgramAsset link for completion after Unity compiles the new MonoScript. BLOCKS until that compile and domain reload settle, then returns the post-compile Console report - when it returns, the behaviour is linked and you can add the component, so do NOT poll status afterwards. Required for U# behaviours - do NOT create them with script-update-or-create, or Udon will overwrite the file with a stub. Accepts Assets/ and project-local embedded packages; registry, cache and external local packages are refused.";

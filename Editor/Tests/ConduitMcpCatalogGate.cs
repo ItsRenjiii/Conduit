@@ -27,26 +27,30 @@ namespace ItsRenji.Conduit.Tests
     internal static class ConduitMcpCatalogGate
     {
         /// <summary>
-        /// Tools the catalogue must publish: one per bridge verb under its canonical spelling, plus
-        /// conduit-run and the job_status infrastructure tool. 225 verbs in a VRChat Worlds project, then
-        /// those two, and the 74 ProBuilder verbs on top wherever that optional package is installed - so the
-        /// figure is conditional for the same reason the verbs are.
+        /// Base Unity tools published in every project (non-VRChat verbs + conduit-run + job_status), plus
+        /// the 74 ProBuilder verbs wherever that optional package is installed.
         /// </summary>
 #if CONDUIT_PROBUILDER
-        private const int WORLDS_TOOL_COUNT = 301;
+        private const int BASE_TOOL_COUNT = 278;
 #else
-        private const int WORLDS_TOOL_COUNT = 227;
+        private const int BASE_TOOL_COUNT = 204;
 #endif
 
-        /// <summary>
-        /// Worlds-only verbs the catalogue leaves out where the Worlds SDK is absent: UdonSharp authoring (3),
-        /// compiled-Udon inspection (3) and the vrc-* player and build verbs (17).
-        /// </summary>
-        private const int WORLDS_ONLY_TOOL_COUNT = 23;
+        /// <summary>VRChat-shared verbs published whenever com.vrchat.base is present.</summary>
+        private const int VRCHAT_SHARED_TOOL_COUNT = 6;
 
-        /// <summary>Tools this project must publish: every verb in a Worlds project, the rest without one.</summary>
+        /// <summary>Worlds-only verbs: UdonSharp authoring (3), Udon inspection (3), ClientSim (10), world metadata/test-last (3).</summary>
+        private const int WORLDS_ONLY_TOOL_COUNT = 19;
+
+        /// <summary>Avatars-only verbs: avatar list/select/info/set/overrides (5) and avatar publish (1).</summary>
+        private const int AVATARS_ONLY_TOOL_COUNT = 6;
+
+        /// <summary>Tools this project must publish based on installed VRChat and ProBuilder packages.</summary>
         private static int ExpectedToolCount =>
-            ConduitBridge.IsWorldsProject ? WORLDS_TOOL_COUNT : WORLDS_TOOL_COUNT - WORLDS_ONLY_TOOL_COUNT;
+            BASE_TOOL_COUNT
+            + (ConduitBridge.IsVrchatProject ? VRCHAT_SHARED_TOOL_COUNT : 0)
+            + (ConduitBridge.IsWorldsProject ? WORLDS_ONLY_TOOL_COUNT : 0)
+            + (ConduitBridge.IsAvatarsProject ? AVATARS_ONLY_TOOL_COUNT : 0);
 
         /// <summary>A full SHA-256 in lowercase hex, which is what the protocol identity must be.</summary>
         private static readonly Regex _fullDigest = new Regex("^[0-9a-f]{64}$");

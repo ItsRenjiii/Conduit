@@ -2,6 +2,20 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.21 - 2026-12-26
+
+### Added
+
+- Full VRChat Avatars SDK Control Panel support via reflection (no hard SDK dependency, compiles cleanly in plain Unity, Worlds, and Avatars projects):
+  - `vrc-account-info` and `vrc-build-cancel` shared across Worlds and Avatars projects.
+  - `vrc-avatars`, `vrc-avatar-select`, `vrc-avatar-info`, `vrc-avatar-set`, and `vrc-avatar-overrides` for listing/selecting scene avatars, editing `AvatarBuilderSessionState` and `PipelineManager.blueprintId`, and managing `PerPlatformOverrides`.
+  - `vrc-build-publish` driving `IVRCSdkAvatarBuilderApi.BuildAndUpload` and `BuildAndUploadMultiPlatform`, with upfront login/`canPublishAvatars` checks, an explicit `copyrightAgreed` safety gate that surfaces VRChat's exact copyright ownership agreement text before uploading, upload progress/completion reporting, async `Task` fault observation, and post-reload event re-subscription for multi-platform target switches.
+  - `isAvatarsProject` in `project-info` and split `WorldsOnlyVerbs` / `VrchatSharedVerbs` / `AvatarsOnlyVerbs` gating in the MCP catalogue and `ConduitMcpCatalogGate`.
+
+### Changed
+
+- `vrc-validate`, `vrc-build`, `vrc-build-test`, and `vrc-build-state` now work on both VRChat Worlds and VRChat Avatars projects (accepting an optional target avatar on Avatars).
+
 ## 1.0.20 - 2026-12-23
 
 ### Added

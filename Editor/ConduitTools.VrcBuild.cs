@@ -47,6 +47,12 @@ namespace ItsRenji.Conduit
         /// <summary>The SDK type mirroring the Build panel's world fields across a domain reload.</summary>
         private const string VRC_WORLD_STATE_TYPE = "VRC.SDK3.Editor.WorldBuilderSessionState";
 
+        /// <summary>The Worlds builder public interface type name.</summary>
+        private const string VRC_WORLD_BUILDER_API = "VRC.SDK3.Editor.IVRCSdkWorldBuilderApi";
+
+        /// <summary>The Avatars builder public interface type name.</summary>
+        private const string VRC_AVATAR_BUILDER_API = "VRC.SDK3A.Editor.IVRCSdkAvatarBuilderApi";
+
         /// <summary>Prefix the SDK puts on an author's own tag, lowercased with spaces as underscores.</summary>
         private const string VRC_AUTHOR_TAG_PREFIX = "author_tag_";
 
@@ -72,54 +78,97 @@ namespace ItsRenji.Conduit
 
         #endregion
 
+        #region Account
+
+        /// <summary>
+        /// Reads the active VRChat SDK login and publish permissions without exposing any credentials.
+        /// </summary>
+        /// <returns>Account login state, publish flags, active build target, and panel state.</returns>
+        private static string VrcAccountInfoCommand()
+        {
+            Type apiUserType = FindLoadedType("VRC.Core.APIUser");
+            if (apiUserType == null)
+            {
+                return "VRC.Core.APIUser was not found; the VRChat Base SDK is not loaded.";
+            }
+
+            object currentUser = ReadStaticMember(apiUserType, "CurrentUser");
+            bool loggedIn = currentUser != null;
+            object isLoggedInObj = ReadStaticMember(apiUserType, "IsLoggedIn");
+            if (isLoggedInObj is bool) loggedIn = (bool)isLoggedInObj && currentUser != null;
+
+            Type panelType = FindLoadedType("VRCSdkControlPanel");
+            bool panelOpen = panelType != null && ReadStaticUnityObject(panelType, "window") != null;
+
+            var report = new StringBuilder();
+            report.Append("loggedIn: ").Append(loggedIn ? "true" : "false");
+            if (loggedIn)
+            {
+                Type userType = currentUser.GetType();
+                report.Append(Environment.NewLine).Append("displayName: ")
+                    .Append(VrcDescribe(Convert.ToString(ReadMemberValue(currentUser, userType, "displayName"))));
+                report.Append(Environment.NewLine).Append("userId: ")
+                    .Append(VrcDescribe(Convert.ToString(ReadMemberValue(currentUser, userType, "id"))));
+                report.Append(Environment.NewLine).Append("canPublishAvatars: ")
+                    .Append(Convert.ToString(ReadMemberValue(currentUser, userType, "canPublishAvatars")));
+                report.Append(Environment.NewLine).Append("canPublishWorlds: ")
+                    .Append(Convert.ToString(ReadMemberValue(currentUser, userType, "canPublishWorlds")));
+                report.Append(Environment.NewLine).Append("hasSuperPowers: ")
+                    .Append(Convert.ToString(ReadMemberValue(currentUser, userType, "hasSuperPowers")));
+            }
+            else
+            {
+                report.Append(Environment.NewLine)
+                    .Append("Sign in through the VRChat SDK Control Panel (Authentication tab) before uploading.");
+            }
+
+            report.Append(Environment.NewLine).Append("buildTarget: ")
+                .Append(EditorUserBuildSettings.activeBuildTarget);
+            report.Append(Environment.NewLine).Append("controlPanelOpen: ")
+                .Append(panelOpen ? "true" : "false");
+            return report.ToString();
+        }
+
+        #endregion
+
         #region Validate
 
         /// <summary>
-        /// Runs the SDK's scene validations and reports every alert with its subject and whether a fix is
-        /// offered. Read-only: no fix callback is ever invoked, and the pass itself mutates nothing.
+        /// Runs the SDK's validations (scene validations on Worlds, avatar validations on Avatars) and
+        /// reports every alert with its subject and whether a fix is offered. Read-only: no fix callback is
+        /// ever invoked, and the pass itself mutates nothing.
         /// </summary>
+        /// <param name="args">Optional avatar target (with or without leading pipe) on Avatars projects.</param>
         /// <returns>A severity-ordered report, or the reason validation could not run.</returns>
-        private static string VrcValidateCommand()
+        private static string VrcValidateCommand(string args)
         {
-            Type panelType = FindLoadedType("VRCSdkControlPanel");
-            if (panelType == null)
-            {
-                return "The VRChat SDK Control Panel type was not found; the Worlds SDK is not loaded.";
-            }
+            string targetArg = StripLeadingPipe(args);
 
-            UnityEngine.Object panel = ReadStaticUnityObject(panelType, "window");
-            if (panel == null)
+            Type panelType;
+            UnityEngine.Object panel;
+            string panelError;
+            if (!TryEnsureVrcPanel(out panelType, out panel, out panelError))
             {
-                // Surfaced rather than refused, so a closed panel costs the caller nothing. The SDK's own
-                // menu item opens it synchronously once its remote config is initialised, and re-invokes
-                // itself from the config callback when it is not - which is the one case that cannot answer
-                // in this call, because the window genuinely does not exist yet.
-                EditorApplication.ExecuteMenuItem(VRC_SHOW_PANEL_MENU);
-                panel = ReadStaticUnityObject(panelType, "window");
-                if (panel == null)
-                {
-                    return "The SDK Control Panel was closed and is opening now; its remote config was still "
-                        + "initialising, so no validation result exists yet. Run vrc-validate again.";
-                }
+                return panelError;
             }
 
             object builder;
+            bool isAvatarBuilder;
             string builderError;
-            if (!TryGetVrcWorldBuilder(panelType, out builder, out builderError))
+            if (!TryGetVrcBuilder(panelType, out builder, out isAvatarBuilder, out builderError))
             {
                 return builderError;
             }
 
             Type builderType = builder.GetType();
 
-            // IsValidBuilder is a precondition and not a courtesy: its FindScenes call is what fills the
-            // scene list that CreateValidationsGUI then indexes before it would fill it itself, so calling
-            // the validations first throws inside the SDK. Its message is also the only prose describing
-            // why a scene cannot be validated, so it is what a caller should be told.
+            // IsValidBuilder is a precondition and not a courtesy: its FindScenes / FindAvatars call fills
+            // the list that CreateValidationsGUI expects, and its message is the only prose explaining why
+            // the scene or avatar cannot be validated.
             MethodInfo isValid = builderType.GetMethod("IsValidBuilder");
             if (isValid == null)
             {
-                return "This SDK's world builder has no IsValidBuilder; Conduit will not guess at its "
+                return "This SDK's builder has no IsValidBuilder; Conduit will not guess at its "
                     + "validation entry point.";
             }
 
@@ -131,20 +180,40 @@ namespace ItsRenji.Conduit
             }
             catch (Exception ex)
             {
-                return "The SDK refused to report whether this scene can be validated: " + Unwrap(ex);
+                return "The SDK refused to report whether this content can be validated: " + Unwrap(ex);
             }
 
             if (!(canValidate is bool && (bool)canValidate))
             {
                 string why = validArgs[0] as string;
-                return "This scene cannot be validated: "
+                return "This content cannot be validated: "
                     + (string.IsNullOrEmpty(why) ? "the SDK gave no reason." : why);
+            }
+
+            string avatarHeader = null;
+            if (isAvatarBuilder)
+            {
+                GameObject avatarGo;
+                string resolveError;
+                if (!TryResolveAvatarTarget(builder, targetArg, out avatarGo, out resolveError))
+                {
+                    return resolveError;
+                }
+
+                string selectError;
+                if (!TrySelectAvatarOnBuilder(builder, avatarGo, out selectError))
+                {
+                    return selectError;
+                }
+
+                avatarHeader = "Validated avatar: " + GetGameObjectPath(avatarGo) + " [#"
+                    + avatarGo.GetInstanceID() + "]";
             }
 
             MethodInfo validations = builderType.GetMethod("CreateValidationsGUI");
             if (validations == null)
             {
-                return "This SDK's world builder has no CreateValidationsGUI; Conduit will not guess at its "
+                return "This SDK's builder has no CreateValidationsGUI; Conduit will not guess at its "
                     + "validation entry point.";
             }
 
@@ -159,12 +228,70 @@ namespace ItsRenji.Conduit
                 return "The SDK's validation pass failed: " + Unwrap(ex);
             }
 
-            return FormatVrcAlerts(panelType, panel);
+            string formatted = FormatVrcAlerts(panelType, panel);
+            return string.IsNullOrEmpty(avatarHeader)
+                ? formatted
+                : avatarHeader + Environment.NewLine + formatted;
         }
 
         /// <summary>
-        /// Takes the world builder from the SDK's own static accessor, so the instance is the one the panel
-        /// itself uses rather than a parallel copy that could report something the panel does not show.
+        /// Ensures the VRChat SDK Control Panel window is open so builders and report dictionaries exist.
+        /// </summary>
+        /// <param name="panelType">Receives the resolved <c>VRCSdkControlPanel</c> type.</param>
+        /// <param name="panel">Receives the live panel window instance.</param>
+        /// <param name="error">Receives the refusal reason when the panel cannot be surfaced.</param>
+        /// <returns>True when a live panel window is available.</returns>
+        private static bool TryEnsureVrcPanel(out Type panelType, out UnityEngine.Object panel, out string error)
+        {
+            panel = null;
+            error = null;
+            panelType = FindLoadedType("VRCSdkControlPanel");
+            if (panelType == null)
+            {
+                error = "The VRChat SDK Control Panel type was not found; the VRChat SDK is not loaded.";
+                return false;
+            }
+
+            panel = ReadStaticUnityObject(panelType, "window");
+            if (panel == null)
+            {
+                EditorApplication.ExecuteMenuItem(VRC_SHOW_PANEL_MENU);
+                panel = ReadStaticUnityObject(panelType, "window");
+                if (panel == null)
+                {
+                    error = "The SDK Control Panel was closed and is opening now; its remote config was still "
+                        + "initialising, so no builder exists yet. Run this again.";
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Resolves whichever SDK builder (Avatars or Worlds) is active for this project through
+        /// <c>VRCSdkControlPanel.TryGetBuilder&lt;T&gt;</c>.
+        /// </summary>
+        /// <param name="panelType">Resolved Control Panel type.</param>
+        /// <param name="builder">Receives the live builder instance.</param>
+        /// <param name="isAvatarBuilder">True when an Avatars builder was resolved.</param>
+        /// <param name="error">Receives a refusal naming what was missing.</param>
+        /// <returns>True when a builder was obtained.</returns>
+        private static bool TryGetVrcBuilder(
+            Type panelType, out object builder, out bool isAvatarBuilder, out string error)
+        {
+            if (IsAvatarsProject)
+            {
+                isAvatarBuilder = true;
+                return TryGetVrcBuilderOfApi(panelType, VRC_AVATAR_BUILDER_API, "avatar", out builder, out error);
+            }
+
+            isAvatarBuilder = false;
+            return TryGetVrcBuilderOfApi(panelType, VRC_WORLD_BUILDER_API, "world", out builder, out error);
+        }
+
+        /// <summary>
+        /// Takes the world builder from the SDK's own static accessor.
         /// </summary>
         /// <param name="panelType">Resolved Control Panel type.</param>
         /// <param name="builder">Receives the world builder.</param>
@@ -172,13 +299,41 @@ namespace ItsRenji.Conduit
         /// <returns>True when a world builder was obtained.</returns>
         private static bool TryGetVrcWorldBuilder(Type panelType, out object builder, out string error)
         {
+            return TryGetVrcBuilderOfApi(panelType, VRC_WORLD_BUILDER_API, "world", out builder, out error);
+        }
+
+        /// <summary>
+        /// Takes the avatar builder from the SDK's own static accessor.
+        /// </summary>
+        /// <param name="panelType">Resolved Control Panel type.</param>
+        /// <param name="builder">Receives the avatar builder.</param>
+        /// <param name="error">Receives a refusal naming what was missing.</param>
+        /// <returns>True when an avatar builder was obtained.</returns>
+        private static bool TryGetVrcAvatarBuilder(Type panelType, out object builder, out string error)
+        {
+            return TryGetVrcBuilderOfApi(panelType, VRC_AVATAR_BUILDER_API, "avatar", out builder, out error);
+        }
+
+        /// <summary>
+        /// Shared reflective call into <c>VRCSdkControlPanel.TryGetBuilder&lt;T&gt;</c>.
+        /// </summary>
+        /// <param name="panelType">Resolved Control Panel type.</param>
+        /// <param name="apiTypeName">Full name of the builder interface.</param>
+        /// <param name="kindLabel">Human-readable label ("world" or "avatar").</param>
+        /// <param name="builder">Receives the resolved builder.</param>
+        /// <param name="error">Receives a refusal naming what was missing.</param>
+        /// <returns>True when a builder was obtained.</returns>
+        private static bool TryGetVrcBuilderOfApi(
+            Type panelType, string apiTypeName, string kindLabel, out object builder, out string error)
+        {
             builder = null;
             error = null;
 
-            Type worldApi = FindLoadedType("VRC.SDK3.Editor.IVRCSdkWorldBuilderApi");
-            if (worldApi == null)
+            Type apiType = FindLoadedType(apiTypeName);
+            if (apiType == null)
             {
-                error = "The Worlds builder interface was not found; this project has no Worlds SDK.";
+                error = "The " + kindLabel + " builder interface (" + apiTypeName
+                    + ") was not found; the matching VRChat SDK is not loaded.";
                 return false;
             }
 
@@ -188,6 +343,7 @@ namespace ItsRenji.Conduit
                 if (candidate.Name == "TryGetBuilder" && candidate.IsGenericMethodDefinition)
                 {
                     generic = candidate;
+                    break;
                 }
             }
 
@@ -200,20 +356,34 @@ namespace ItsRenji.Conduit
             var args = new object[] { null };
             try
             {
-                if (!(bool)generic.MakeGenericMethod(worldApi).Invoke(null, args) || args[0] == null)
+                if (!(bool)generic.MakeGenericMethod(apiType).Invoke(null, args) || args[0] == null)
                 {
-                    error = "The SDK returned no world builder for this project.";
+                    error = "The SDK returned no " + kindLabel + " builder for this project.";
                     return false;
                 }
             }
             catch (Exception ex)
             {
-                error = "The SDK refused to hand over its world builder: " + Unwrap(ex);
+                error = "The SDK refused to hand over its " + kindLabel + " builder: " + Unwrap(ex);
                 return false;
             }
 
             builder = args[0];
             return true;
+        }
+
+        /// <summary>Strips an optional leading section pipe and surrounding whitespace.</summary>
+        /// <param name="raw">Raw command remainder.</param>
+        /// <returns>Trimmed argument text.</returns>
+        private static string StripLeadingPipe(string raw)
+        {
+            string value = (raw ?? string.Empty).Trim();
+            if (value.StartsWith("|", StringComparison.Ordinal))
+            {
+                value = value.Substring(1).Trim();
+            }
+
+            return value;
         }
 
         /// <summary>
@@ -830,9 +1000,14 @@ namespace ItsRenji.Conduit
         /// <returns>The verb's result, or null when this area does not own the verb.</returns>
         private static string DispatchVrcBuild(string verb, string command, string[] parts)
         {
+            if (verb == "vrc-account-info")
+            {
+                return VrcAccountInfoCommand();
+            }
+
             if (verb == "vrc-validate")
             {
-                return VrcValidateCommand();
+                return VrcValidateCommand(GetCommandRemainder(command, parts[0]));
             }
 
             if (verb == "vrc-world-info")
