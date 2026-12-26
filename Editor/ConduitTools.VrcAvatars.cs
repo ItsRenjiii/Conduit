@@ -811,6 +811,13 @@ namespace ItsRenji.Conduit
                 return false;
             }
 
+            // Do not re-select an already-selected avatar: SelectAvatar triggers HandleAvatarSwitch,
+            // which clears _avatarData while starting an async remote fetch.
+            if (GetSelectedAvatarFromBuilder(builder) == avatarGo)
+            {
+                return true;
+            }
+
             Type descriptorType = FindLoadedType(VRC_AVATAR_DESCRIPTOR_TYPE);
             Component descriptor = descriptorType == null ? null : avatarGo.GetComponent(descriptorType);
             if (descriptor == null)

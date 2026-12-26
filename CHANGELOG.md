@@ -2,6 +2,16 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.22 - 2026-12-26
+
+### Fixed
+
+- Marshalled all VRChat SDK upload event handlers (`VrcUploadStarted`, `VrcUploadProgressed`, `VrcUploadSucceeded`, `VrcUploadFailed`) and async continuations onto Unity's main thread via a `ConcurrentQueue<Action>` drained on `EditorApplication.update` (never `EditorApplication.delayCall`, which stalls while Unity is unfocused in the background), preventing off-thread `SessionState` exceptions in `VRCApi.UploadFile` and ensuring upload notices arrive immediately without manually focusing Unity; suppressed noisy per-chunk `(NN%)` progress notices.
+- `TrySelectAvatarOnBuilder` now skips re-selecting an already-selected avatar so `HandleAvatarSwitch` does not wipe the panel's loaded `_avatarData` right before `vrc-build-publish`.
+- `vrc-build-publish` now validates non-empty avatar name and required local `thumbnailPath` upfront for new, pending (`PendingUpload`), and thumbnail-less records before starting a build, wires the SDK panel's native `SubscribePanelToBuildCallbacks` / `UnsubscribePanelFromBuildCallbacks` when mounted, and automatically submits the SDK copyright modal for brand-new avatars when `copyrightAgreed: true` is passed.
+- `vrc-build-cancel` now clears any stale Conduit in-flight build marker when the builder is idle.
+- `editor-window-controls` and `editor-window-click` now walk `VisualElement.hierarchy` (shadow DOM) instead of `Children()`, making controls inside `contentContainer`-overriding elements such as VRChat SDK `Modal` action buttons discoverable and clickable.
+
 ## 1.0.21 - 2026-12-26
 
 ### Added

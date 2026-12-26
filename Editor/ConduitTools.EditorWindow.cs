@@ -865,9 +865,12 @@ namespace ItsRenji.Conduit
                 });
             }
 
-            foreach (VisualElement child in element.Children())
+            // Walk hierarchy (shadow DOM) rather than Children() so controls inside elements that
+            // override contentContainer (such as VRChat SDK's Modal action buttons) are still visible.
+            int childCount = element.hierarchy.childCount;
+            for (int i = 0; i < childCount; i++)
             {
-                CollectVisualElements(child, controls, source);
+                CollectVisualElements(element.hierarchy[i], controls, source);
             }
         }
 

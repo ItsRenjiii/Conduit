@@ -8,6 +8,7 @@ https://www.gnu.org/licenses/gpl-3.0.html
 
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -19,6 +20,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace ItsRenji.Conduit
 {
@@ -48,19 +50,56 @@ namespace ItsRenji.Conduit
         /// <summary>Maximum number of delayCall retries when re-subscribing after a domain reload.</summary>
         private const int VRC_RELOAD_RESUBSCRIBE_LIMIT = 40;
 
-        #endregion
-
-        #region Domain-reload recovery
+        /// <summary>
+        /// Last upload progress status string queued from the SDK's HTTP worker thread, used to deduplicate
+        /// percentage ticks without touching <see cref="SessionState"/> off the main thread.
+        /// </summary>
+        private static volatile string _lastUploadProgressStatus;
 
         /// <summary>
-        /// Re-attaches build and upload event handlers after a domain reload when a Conduit-initiated
-        /// build or multi-platform upload is still in flight.
+        /// Thread-safe queue of main-thread actions drained on <see cref="EditorApplication.update"/>
+        /// rather than <see cref="EditorApplication.delayCall"/>, because <c>delayCall</c> stalls while
+        /// Unity is unfocused in the background whereas <c>update</c> keeps ticking.
+        /// </summary>
+        private static readonly ConcurrentQueue<Action> _vrcMainThreadActions = new ConcurrentQueue<Action>();
+
+        #endregion
+
+        #region Domain-reload recovery and main-thread queue
+
+        /// <summary>
+        /// Registers the background-safe main-thread drain and re-attaches build/upload event handlers
+        /// after a domain reload when a Conduit-initiated build or multi-platform upload is in flight.
         /// </summary>
         [InitializeOnLoadMethod]
         private static void ResumeVrcBuildReportingAfterReload()
         {
+            EditorApplication.update -= DrainVrcMainThreadActions;
+            EditorApplication.update += DrainVrcMainThreadActions;
+
             if (ReadVrcFlight() == null) return;
             ScheduleReloadResubscribe(0);
+        }
+
+        /// <summary>Queues an action to run on Unity's main thread on the next <c>EditorApplication.update</c> tick.</summary>
+        /// <param name="action">Action to execute on the main thread.</param>
+        private static void EnqueueVrcMainThreadAction(Action action)
+        {
+            if (action == null) return;
+            _vrcMainThreadActions.Enqueue(action);
+        }
+
+        /// <summary>Drains queued VRC build/upload main-thread callbacks even when Unity is unfocused.</summary>
+        private static void DrainVrcMainThreadActions()
+        {
+            while (_vrcMainThreadActions.TryDequeue(out Action action))
+            {
+                try { action(); }
+                catch (Exception ex)
+                {
+                    UnityEngine.Debug.LogWarning("[Conduit] VRC build callback threw: " + Unwrap(ex));
+                }
+            }
         }
 
         /// <summary>Retries builder event re-subscription across editor ticks up to a bounded limit.</summary>
@@ -69,7 +108,7 @@ namespace ItsRenji.Conduit
         {
             if (attempt >= VRC_RELOAD_RESUBSCRIBE_LIMIT) return;
 
-            EditorApplication.delayCall += () =>
+            EnqueueVrcMainThreadAction(() =>
             {
                 if (ReadVrcFlight() == null) return;
 
@@ -91,7 +130,7 @@ namespace ItsRenji.Conduit
 
                 string subscribeError;
                 TrySubscribeVrcBuildEvents(builder, out subscribeError);
-            };
+            });
         }
 
         #endregion
@@ -372,19 +411,24 @@ namespace ItsRenji.Conduit
                 return buildStructError;
             }
 
-            if (isNewAvatar)
+            string avatarName = Convert.ToString(ReadMemberValue(avatarStruct, avatarStruct.GetType(), "Name")) ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(avatarName))
             {
-                string avatarName = Convert.ToString(ReadMemberValue(avatarStruct, avatarStruct.GetType(), "Name")) ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(avatarName))
-                {
-                    return "Refusing to publish a new avatar without a name. Set one with vrc-avatar-set first.";
-                }
+                return isNewAvatar
+                    ? "Refusing to publish a new avatar without a name. Set one with vrc-avatar-set first."
+                    : "Refusing to publish: avatar name is empty (the SDK panel may still be loading remote "
+                        + "data for " + blueprintId + "). Wait a moment or set a name with vrc-avatar-set.";
+            }
 
-                if (string.IsNullOrWhiteSpace(thumbnailPath) || !File.Exists(thumbnailPath))
-                {
-                    return "Refusing to publish a new avatar without a valid thumbnailPath on disk. "
-                        + "Set one with vrc-avatar-set first.";
-                }
+            object pendingObj = ReadMemberValue(avatarStruct, avatarStruct.GetType(), "PendingUpload");
+            bool isPendingUpload = pendingObj is bool && (bool)pendingObj;
+            string remoteThumbUrl = Convert.ToString(ReadMemberValue(avatarStruct, avatarStruct.GetType(), "ThumbnailImageUrl")) ?? string.Empty;
+            bool needsLocalThumbnail = isNewAvatar || isPendingUpload || string.IsNullOrWhiteSpace(remoteThumbUrl);
+            if (needsLocalThumbnail && (string.IsNullOrWhiteSpace(thumbnailPath) || !File.Exists(thumbnailPath)))
+            {
+                return "Refusing to publish: this avatar needs a thumbnail before building (no uploaded "
+                    + "thumbnail exists yet). Either use Capture In Scene / Select Image in the VRChat SDK "
+                    + "Control Panel, or set thumbnailPath via vrc-avatar-set.";
             }
 
             // Copyright ownership agreement gate: never silently accept without explicit user approval.
@@ -446,19 +490,17 @@ namespace ItsRenji.Conduit
                     AbortVrcFlight(builder);
                     return invokeError;
                 }
+
+                if (isNewAvatar && copyrightAgreed)
+                {
+                    StartNewAvatarCopyrightModalWatcher();
+                }
             }
 
             var report = new StringBuilder();
             report.Append("vrc-build-publish started (").Append(multiPlatform ? "multi-platform" : "single-platform")
                 .Append(") for avatar ").Append(GetGameObjectPath(targetGo))
                 .Append(" [#").Append(targetGo.GetInstanceID()).Append("].");
-            if (isNewAvatar)
-            {
-                report.Append(Environment.NewLine)
-                    .Append("Note: for a brand-new avatar without a blueprintId yet, VRChat reserves the ID ")
-                    .Append("during upload and may show its copyright modal inside the open SDK Control Panel.");
-            }
-
             report.Append(Environment.NewLine)
                 .Append("This call is NOT the result; build stages, upload progress, and the final verdict ")
                 .Append("will be reported to session ").Append(sessionId).Append('.');
@@ -725,7 +767,7 @@ namespace ItsRenji.Conduit
 
             agreeTask.ContinueWith(completed =>
             {
-                EditorApplication.delayCall += () =>
+                EnqueueVrcMainThreadAction(() =>
                 {
                     JObject flight = ReadVrcFlight();
                     if (flight == null) return;
@@ -745,8 +787,76 @@ namespace ItsRenji.Conduit
                     {
                         FinishVrcBuild(flight, "upload failed", "FAILED: " + invokeError, false);
                     }
-                };
+                });
             }, TaskScheduler.Default);
+
+            return null;
+        }
+
+        /// <summary>
+        /// Watches the open VRChat SDK Control Panel for up to 30 seconds after starting a brand-new avatar
+        /// publish with <c>copyrightAgreed: true</c>, and submits the SDK's copyright modal automatically
+        /// once VRChat reserves the new blueprint ID and opens it.
+        /// </summary>
+        private static void StartNewAvatarCopyrightModalWatcher()
+        {
+            double deadline = EditorApplication.timeSinceStartup + 30.0;
+            EditorApplication.CallbackFunction tick = null;
+            tick = () =>
+            {
+                if (ReadVrcFlight() == null || EditorApplication.timeSinceStartup > deadline)
+                {
+                    EditorApplication.update -= tick;
+                    return;
+                }
+
+                Type panelType = FindLoadedType("VRCSdkControlPanel");
+                var panelWindow = panelType == null ? null : ReadStaticUnityObject(panelType, "window") as EditorWindow;
+                if (panelWindow == null || panelWindow.rootVisualElement == null) return;
+
+                Button okButton = FindOpenCopyrightModalOkButton(panelWindow.rootVisualElement);
+                if (okButton == null) return;
+
+                EditorApplication.update -= tick;
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = okButton;
+                    okButton.SendEvent(submit);
+                }
+            };
+
+            EditorApplication.update += tick;
+        }
+
+        /// <summary>
+        /// Searches a UI Toolkit hierarchy (shadow DOM included) for an open VRChat SDK copyright modal's OK button.
+        /// </summary>
+        /// <param name="root">Root visual element to search.</param>
+        /// <returns>The OK <see cref="Button"/> if an open copyright modal is present, else null.</returns>
+        private static Button FindOpenCopyrightModalOkButton(VisualElement root)
+        {
+            if (root == null) return null;
+
+            if (root.GetType().Name == "Modal")
+            {
+                object isOpen = ReadMemberValue(root, root.GetType(), "IsOpen");
+                if (isOpen is bool && (bool)isOpen)
+                {
+                    var titleLabel = ReadMemberValue(root, root.GetType(), "_title") as Label;
+                    if (titleLabel != null && string.Equals(
+                        titleLabel.text, "Copyright ownership agreement", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return ReadMemberValue(root, root.GetType(), "_actionButton") as Button;
+                    }
+                }
+            }
+
+            int count = root.hierarchy.childCount;
+            for (int i = 0; i < count; i++)
+            {
+                Button found = FindOpenCopyrightModalOkButton(root.hierarchy[i]);
+                if (found != null) return found;
+            }
 
             return null;
         }
@@ -774,14 +884,94 @@ namespace ItsRenji.Conduit
 
             try
             {
+                bool hookedPanelUi = TryToggleAvatarPanelCallbacks(builder, true);
                 object taskObj = publishMethod.Invoke(builder, args);
-                ObserveVrcTaskFault(taskObj as Task, builder, "vrc-build-publish");
+                ObserveVrcTaskCompletion(taskObj as Task, builder, "vrc-build-publish", hookedPanelUi);
                 return null;
             }
             catch (Exception ex)
             {
+                TryToggleAvatarPanelCallbacks(builder, false);
                 return "The SDK refused to start vrc-build-publish: " + Unwrap(ex);
             }
+        }
+
+        /// <summary>
+        /// Subscribes or unsubscribes the Avatar Builder panel's own progress bar and UI lock callbacks
+        /// when the Builder tab UI is mounted (<c>_builderProgress</c> and <c>_thumbnail</c> non-null).
+        /// </summary>
+        /// <param name="builder">Live avatar builder.</param>
+        /// <param name="subscribe">True to subscribe, false to unsubscribe.</param>
+        /// <returns>True when the panel callbacks were toggled.</returns>
+        private static bool TryToggleAvatarPanelCallbacks(object builder, bool subscribe)
+        {
+            if (builder == null) return false;
+            Type builderType = builder.GetType();
+            if (ReadMemberValue(builder, builderType, "_builderProgress") == null
+                || ReadMemberValue(builder, builderType, "_thumbnail") == null)
+            {
+                return false;
+            }
+
+            string methodName = subscribe
+                ? "SubscribePanelToBuildCallbacks"
+                : "UnsubscribePanelFromBuildCallbacks";
+            MethodInfo method = builderType.GetMethod(
+                methodName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            if (method == null) return false;
+
+            ParameterInfo[] parameters = method.GetParameters();
+            var args = new object[parameters.Length];
+            try
+            {
+                method.Invoke(builder, args);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Observes an async SDK <see cref="Task"/> so panel callbacks are always unsubscribed on completion
+        /// and any exception thrown before an SDK error event fires is reported cleanly on the main thread.
+        /// </summary>
+        /// <param name="task">Task returned by the SDK builder, or null.</param>
+        /// <param name="builder">Builder instance for cleanup.</param>
+        /// <param name="operation">Operation name for notices.</param>
+        /// <param name="hookedPanelUi">Whether panel UI callbacks were subscribed before invoking.</param>
+        private static void ObserveVrcTaskCompletion(
+            Task task, object builder, string operation, bool hookedPanelUi)
+        {
+            if (task == null) return;
+
+            task.ContinueWith(completed =>
+            {
+                string faultReason = completed.IsFaulted && completed.Exception != null
+                    ? Unwrap(completed.Exception.GetBaseException())
+                    : null;
+
+                EnqueueVrcMainThreadAction(() =>
+                {
+                    if (hookedPanelUi)
+                    {
+                        TryToggleAvatarPanelCallbacks(builder, false);
+                    }
+
+                    if (faultReason == null) return;
+
+                    JObject flight = ReadVrcFlight();
+                    if (flight == null) return;
+
+                    UnsubscribeVrcBuildEvents(builder);
+                    FinishVrcBuild(
+                        flight,
+                        "build failed",
+                        "FAILED: " + operation + " threw " + faultReason,
+                        false);
+                });
+            }, TaskScheduler.Default);
         }
 
         /// <summary>
@@ -800,7 +990,7 @@ namespace ItsRenji.Conduit
                 if (!completed.IsFaulted || completed.Exception == null) return;
                 string reason = Unwrap(completed.Exception.GetBaseException());
 
-                EditorApplication.delayCall += () =>
+                EnqueueVrcMainThreadAction(() =>
                 {
                     JObject flight = ReadVrcFlight();
                     if (flight == null) return;
@@ -811,7 +1001,7 @@ namespace ItsRenji.Conduit
                         "build failed",
                         "FAILED: " + operation + " threw " + reason,
                         false);
-                };
+                });
             }, TaskScheduler.Default);
         }
 
@@ -1078,34 +1268,53 @@ namespace ItsRenji.Conduit
             FinishVrcBuild(flight, "build failed", body.ToString(), false);
         }
 
-        /// <summary>Reports that upload has begun.</summary>
+        /// <summary>Reports that upload has begun (marshalled safely to Unity's main thread).</summary>
         /// <param name="sender">Builder raising the event.</param>
         /// <param name="args">Event arguments.</param>
         private static void VrcUploadStarted(object sender, EventArgs args)
         {
-            JObject flight = ReadVrcFlight();
-            if (flight == null) return;
+            _lastUploadProgressStatus = string.Empty;
+            EnqueueVrcMainThreadAction(() =>
+            {
+                JObject flight = ReadVrcFlight();
+                if (flight == null) return;
 
-            flight["lastStage"] = "Uploading";
-            SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
-            SendVrcNotice(flight, "upload stage", "Upload started.");
+                flight["lastStage"] = "Uploading";
+                SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
+                SendVrcNotice(flight, "upload stage", "Upload started.");
+            });
         }
 
-        /// <summary>Reports changed upload status labels without spamming every percentage tick.</summary>
+        /// <summary>
+        /// Reports changed upload status labels without spamming every percentage tick.
+        /// <para>
+        /// VRChat's <c>VRCApi.UploadFile</c> invokes progress callbacks on HTTP worker threads, so this
+        /// handler never touches <see cref="SessionState"/> or any Unity API directly and marshals to the
+        /// main thread via <see cref="EnqueueVrcMainThreadAction"/> (drained on <c>EditorApplication.update</c>,
+        /// which ticks even while Unity is unfocused).
+        /// </para>
+        /// </summary>
         /// <param name="sender">Builder raising the event.</param>
         /// <param name="progress">Status string and progress fraction.</param>
         private static void VrcUploadProgressed(object sender, (string status, float percentage) progress)
         {
-            JObject flight = ReadVrcFlight();
-            if (flight == null) return;
-
             string status = progress.status ?? string.Empty;
             if (string.IsNullOrWhiteSpace(status)) return;
-            if (string.Equals((string)flight["lastStage"], status, StringComparison.Ordinal)) return;
+            // Skip per-chunk percentage ticks ("Uploading File (12%)...") so notices only report phase transitions.
+            if (status.Contains("%)")) return;
+            if (string.Equals(_lastUploadProgressStatus, status, StringComparison.Ordinal)) return;
 
-            flight["lastStage"] = status;
-            SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
-            SendVrcNotice(flight, "upload stage", "Upload stage: " + OneLine(status));
+            _lastUploadProgressStatus = status;
+            EnqueueVrcMainThreadAction(() =>
+            {
+                JObject flight = ReadVrcFlight();
+                if (flight == null) return;
+
+                if (string.Equals((string)flight["lastStage"], status, StringComparison.Ordinal)) return;
+                flight["lastStage"] = status;
+                SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
+                SendVrcNotice(flight, "upload stage", "Upload stage: " + OneLine(status));
+            });
         }
 
         /// <summary>Reports a finished upload and terminates the flight (or continues multi-platform).</summary>
@@ -1113,27 +1322,31 @@ namespace ItsRenji.Conduit
         /// <param name="message">Uploaded content ID or SDK message.</param>
         private static void VrcUploadSucceeded(object sender, string message)
         {
-            JObject flight = ReadVrcFlight();
-            if (flight == null) return;
-
-            bool multiPlatform = flight["multiPlatform"] != null && (bool)flight["multiPlatform"];
-            if (multiPlatform && HasRemainingMultiPlatformTargets())
+            string captured = message;
+            EnqueueVrcMainThreadAction(() =>
             {
-                flight["lastStage"] = "Platform upload succeeded; switching to next platform";
-                SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
+                JObject flight = ReadVrcFlight();
+                if (flight == null) return;
 
-                SendVrcNotice(flight, "upload stage",
-                    "Platform upload passed (" + EditorUserBuildSettings.activeBuildTarget + ", id: "
-                    + OneLine(message) + "). Switching to next target platform...");
-                return;
-            }
+                bool multiPlatform = flight["multiPlatform"] != null && (bool)flight["multiPlatform"];
+                if (multiPlatform && HasRemainingMultiPlatformTargets())
+                {
+                    flight["lastStage"] = "Platform upload succeeded; switching to next platform";
+                    SessionState.SetString(VRC_BUILD_SESSION_KEY, flight.ToString(Formatting.None));
 
-            var body = new StringBuilder();
-            body.Append("PASSED: ").Append((string)flight["operation"]).Append(" uploaded successfully.");
-            body.Append(Environment.NewLine).Append("The SDK reported: ").Append(OneLine(message));
-            body.Append(Environment.NewLine).Append((string)flight["describesResult"]);
+                    SendVrcNotice(flight, "upload stage",
+                        "Platform upload passed (" + EditorUserBuildSettings.activeBuildTarget + ", id: "
+                        + OneLine(captured) + "). Switching to next target platform...");
+                    return;
+                }
 
-            FinishVrcBuild(flight, "upload passed", body.ToString(), true);
+                var body = new StringBuilder();
+                body.Append("PASSED: ").Append((string)flight["operation"]).Append(" uploaded successfully.");
+                body.Append(Environment.NewLine).Append("The SDK reported: ").Append(OneLine(captured));
+                body.Append(Environment.NewLine).Append((string)flight["describesResult"]);
+
+                FinishVrcBuild(flight, "upload passed", body.ToString(), true);
+            });
         }
 
         /// <summary>Reports a failed upload and terminates the flight.</summary>
@@ -1141,12 +1354,16 @@ namespace ItsRenji.Conduit
         /// <param name="message">SDK upload error message.</param>
         private static void VrcUploadFailed(object sender, string message)
         {
-            JObject flight = ReadVrcFlight();
-            if (flight == null) return;
+            string captured = message;
+            EnqueueVrcMainThreadAction(() =>
+            {
+                JObject flight = ReadVrcFlight();
+                if (flight == null) return;
 
-            string body = "FAILED: upload did not finish." + Environment.NewLine
-                + "The SDK reported: " + OneLine(message);
-            FinishVrcBuild(flight, "upload failed", body, false);
+                string body = "FAILED: upload did not finish." + Environment.NewLine
+                    + "The SDK reported: " + OneLine(captured);
+                FinishVrcBuild(flight, "upload failed", body, false);
+            });
         }
 
         /// <summary>Checks whether <c>VRCMultiPlatformBuild</c> still has another platform queued.</summary>
@@ -1247,6 +1464,12 @@ namespace ItsRenji.Conduit
 
             string afterUpload = Convert.ToString(ReadMemberValue(builder, builderType, "UploadState"));
             string afterBuild = Convert.ToString(ReadMemberValue(builder, builderType, "BuildState"));
+            if (!string.Equals(afterUpload, "Uploading", StringComparison.Ordinal)
+                && !string.Equals(afterBuild, "Building", StringComparison.Ordinal))
+            {
+                SessionState.EraseString(VRC_BUILD_SESSION_KEY);
+            }
+
             return "CancelUpload invoked. uploadState: " + beforeUpload + " -> " + afterUpload
                 + ", buildState: " + afterBuild + ".";
         }
