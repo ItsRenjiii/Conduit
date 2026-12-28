@@ -2,6 +2,12 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.23 - 2026-12-28
+
+### Added
+
+- Documented the Manual-sync timestamped snapshot ring-buffer + playback-delay interpolation pattern for networked NPCs and movers in `Docs/conduit-networking.md`.
+
 ## 1.0.22 - 2026-12-26
 
 ### Fixed

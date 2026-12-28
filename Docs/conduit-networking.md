@@ -266,6 +266,12 @@ it arrives, and who can make it happen.
   both agreed across clients, so one synced `double` start stamp replaces a timer that would otherwise
   serialize every frame. The same reduction applies to anything derivable: sync the seed and the start,
   never the sequence. (SDK 3.10.5 registry)
+- **Use a timestamped snapshot ring buffer under Manual sync for smooth NPC or mover motion paired with
+  state.** Continuous sync cannot carry arrays or reliable state transitions and drops unreliable packets,
+  while bare Manual sync snaps between arrivals. Have the owner stamp position, rotation, state and
+  `Networking.GetServerTimeInSeconds()` into a fixed-size ring buffer on `OnDeserialization`, interpolate
+  remote clients behind a short jitter delay (about 0.2 s) with gentle catch-up (1.1x), and apply state
+  transitions at each snapshot's endpoint so animations and motion stay aligned.
 - **A non-owner write to a synced field is purely local, and `RequestSerialization()` from a non-owner
   is a no-op.** Nothing errors: the field visibly changes on that client, the call returns normally, and
   the value is silently replaced the moment the real owner next serializes. This is the commonest Udon
