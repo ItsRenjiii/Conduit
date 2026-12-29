@@ -2,6 +2,14 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.27 - 2026-12-29
+
+### Added
+
+- Added non-blocking in-Unity update notifications (`Editor/ConduitUpdateChecker.cs` and `Editor/ConduitUpdateWindow.cs`): polls the ItsRenji VPM index every 30 minutes via async `UnityWebRequest` with `If-None-Match` / `ETag` `304` caching so long-running Unity sessions catch new releases without restarting.
+- Added Windows registry detection (`vcc://` URI handler + Uninstall hives) for installed ALCOM and VRChat Creator Companion executables at any custom install path, surfacing direct launcher buttons only for the VPM app(s) installed on the user's machine alongside Release notes, Remind me later, and Skip version controls.
+- Added `ItsRenji/Check for Conduit Updates` menu item for on-demand update checks.
+
 ## 1.0.26 - 2026-12-29
 
 ### Added
