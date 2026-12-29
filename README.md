@@ -14,6 +14,9 @@ Without leaving the agent session.**
 [![MCP](https://img.shields.io/badge/MCP-native-orange)](#it-works-inside-unity)
 
 [![Setup: one click](https://img.shields.io/badge/setup-one_click-brightgreen)](#connect-an-agent)
+[![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/Conduit/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/Conduit/actions/workflows/skill-evaluator.yml)
+[![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/NVIDIA_SkillEvaluator-34%2F34_Grade_A_%7C_7%2F7_Harnesses-76B900?logo=nvidia&logoColor=white)](#verified-with-nvidia-skillevaluator)
+
 [![Claude](https://img.shields.io/badge/Claude-D97757?logo=claude&logoColor=white)](#supported-clients)
 [![Cursor](https://img.shields.io/badge/Cursor-black?logo=cursor&logoColor=white)](#supported-clients)
 [![Antigravity](https://img.shields.io/badge/Antigravity-4285F4?logo=google&logoColor=white)](#supported-clients)
@@ -24,7 +27,7 @@ Conduit is an MCP-native Unity bridge for VRChat creators, built for avatars and
 
 It gives AI coding agents a typed, inspectable route through Unity, the VRChat SDK, animators, shaders, materials, assets, prefabs and profiling. In a world project it goes further, through UdonSharp, ClientSim, ProBuilder and the real build pipeline.
 
-**225 core bridge verbs. 74 additional ProBuilder verbs. 33 project-aware engineering skills.**
+**225 core bridge verbs. 74 additional ProBuilder verbs. 34 project-aware engineering skills.**
 
 <a href="https://itsrenjilabs.github.io/vpm/"><img src="https://img.shields.io/badge/add_to-VCC-1f6feb?logo=vrchat&logoColor=white" alt="Add to VCC" width="170"></a>
 
@@ -41,6 +44,7 @@ It gives AI coding agents a typed, inspectable route through Unity, the VRChat S
 * [It survives Unity being Unity](#it-survives-unity-being-unity)
 * [A broad Unity tool surface](#a-broad-unity-tool-surface)
 * [More than a tool catalogue](#more-than-a-tool-catalogue)
+* [Verified with NVIDIA SkillEvaluator](#verified-with-nvidia-skillevaluator)
 * [One button, across projects and agents](#one-button-across-projects-and-agents)
 * [Install](#install)
 * [Connect an agent](#connect-an-agent)
@@ -471,6 +475,23 @@ Working code ships alongside the guidance:
 
 The intent is not merely to tell the agent that a pattern exists. It can read a working one shipped with the project.
 
+## Verified with NVIDIA SkillEvaluator
+
+[![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/Conduit/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/Conduit/actions/workflows/skill-evaluator.yml)
+[![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/Tier_1-34%2F34_Grade_A_(90.8--95.0)-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
+[![Harness Compatibility: 7/7 Load](https://img.shields.io/badge/Harness_Check-7%2F7_Harnesses_Load-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
+[![Tier 2 Dedup: Passed](https://img.shields.io/badge/Tier_2_Dedup-Passed-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
+
+Conduit's 34 generated skills are continuously tested in GitHub Actions against [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) (default ruleset, zero config overrides) alongside lossless parity and hook enforcement tests:
+
+| Gate | Result | What it proves |
+| --- | --- | --- |
+| **Tier 1 Static, Security & Secrets** (`validate --tiers 1` + `gitleaks`) | **34 / 34 PASS (all Grade A: 90.8–95.0)** | Schema, SkillSpector security scan, PII, license, Unicode, dead-link integrity, and secret detection all pass cleanly on every push and PR. |
+| **Harness Compatibility** (`harness-check`) | **7 / 7 harnesses load** (`claude-code`, `codex`, `copilot-cli`, `hermes`, `openclaw`, `opencode`, `pi`) | All 34 trigger-first descriptions total **5,034 chars** (preventing context-budget eviction), and **0 / 34 skills** exceed the 5,000-token efficiency cap. |
+| **Lossless `references/` Splitting** (`verify_skills.py`) | **34 / 34 byte-for-byte parity** | The 6 largest subjects (`conduit-udonsharp`, `conduit-networking`, `conduit-vrctween`, `conduit-vrchat-ui`, `conduit-bridge-authoring`, `conduit-compile-console`) are sliced verbatim into `<20 KB` `references/*.md` files with zero summarised or dropped lines. |
+| **Mechanical Hook Enforcement** (`conduit-antigravity-gate.mjs`) | **6 / 6 automated tests pass** | Antigravity's `PreToolUse` / `PostToolUse` gate mechanically requires `language-limits-*` and payload-triggered contextual references (`[UdonSynced]`, `SetOwner`, `SendCustomNetworkEvent`, `PlayerData`, `VRCTween`, etc.) before Unity script writes, expiring reads on compaction. |
+| **Tier 2 Semantic Overlap & Context Dedup** | **PASS** | 0 high-overlap description pairs across all 34 skills; 0 redundant internal chunks across split `conduit-udonsharp` and `conduit-networking` files. |
+
 <details>
 <summary><strong>How skill synchronisation works</strong></summary>
 
@@ -481,16 +502,16 @@ Installed skills are generated from the documentation shipped with the project.
 They regenerate automatically after:
 
 * a Unity domain reload
-* an imported documentation change
+* an imported documentation, skill, or harness change (`Docs/`, `Skills/`, `Harness/`)
 * a direct disk edit detected by the filesystem watcher
 
 Changes are folded through a two-second debounce.
 
 Generated output is written outside `Assets` so the synchronisation process cannot trigger its own Unity import loop.
 
-Automatic synchronisation updates clients that already have Conduit installed.
+Automatic synchronisation updates clients that already have Conduit installed (including split `references/*.md` files and Antigravity's doc-gate hook).
 
-**Update skills** remains available as a manual fallback, while **Connect** performs the initial installation.
+**Connect** performs the initial installation and remains available as a manual fallback (relabeling automatically when only conventions are stale).
 
 </details>
 
