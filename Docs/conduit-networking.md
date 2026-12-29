@@ -26,6 +26,11 @@ it arrives, and who can make it happen.
 
 ## Choosing a sync mode
 
+> **Shipped working templates:** See `Samples~/Examples/Sync/` (`SyncedToggle`, `BatchedSync`,
+> `CloggedRetrySync`, `DualCopySync`, `OwnerHistory`, `PackedSync`, `RateLimitedSync`, `SlotPool`) and
+> `Samples~/Examples/Security/` (`AllowList`, `AuthorizedState`, `HardenedEndpoint`, `OwnerGuard`,
+> `TargetedMessage`) for complete compile-verified implementations.
+
 - **Pick the sync mode from what has to travel: arrays sync only under Manual, interpolation only under
   Continuous, and one behaviour cannot have both.** `[UdonSynced] int[]` under Continuous refuses with "is an
   array which is not supported by Continuous sync", and `[UdonSynced(UdonSyncMode.Linear)]` under Manual

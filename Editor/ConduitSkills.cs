@@ -605,7 +605,7 @@ namespace ItsRenji.Conduit
             {
                 Name             = "conduit-creator-economy",
                 File             = "conduit-creator-economy.md",
-                Description      = "Use when working with VRChat Creator Economy in Udon: VRC.Economy API, ownership/purchase callbacks, ListProductOwners, UdonProduct, listing IDs.",
+                Description      = "Use when working with VRChat Creator Economy in Udon: VRC.Economy members, ownership/purchase callbacks, ListProductOwners, UdonProduct, listing IDs.",
                 IndexDescription = "VRChat Creator Economy through Udon: which VRC.Economy members are actually exposed, "
                                  + "ownership and purchase callbacks, supporter boards via ListProductOwners, authoring the "
                                  + "UdonProduct asset, and the listing-id versus product-id trap. Use when touching products, "
@@ -676,12 +676,13 @@ namespace ItsRenji.Conduit
             {
                 Name             = "conduit-guide",
                 File             = "conduit-guide.md",
-                Description      = "Use when explaining how to use Conduit: opening the ItsRenji/Conduit window, connecting AI clients, skills auto-sync, hooks, and file history. Not bridge code.",
+                Description      = "Use when explaining or troubleshooting Conduit: ItsRenji/Conduit window, connecting AI clients/harnesses, skills auto-sync, hooks, and file history. Not code.",
                 IndexDescription = "User and setup guide for the Conduit Unity window: opening ItsRenji/Conduit, connecting "
                                  + "Claude Desktop, Cursor, Antigravity, Codex, and OpenCode, what each card button and "
                                  + "status chip means, where skills and hooks live, how automatic skill/hook syncing works, "
-                                 + "and configuring the File History storage budget. Use when helping a user set up or use "
-                                 + "Conduit. Do not use for authoring Conduit bridge code, which is conduit-bridge-authoring.",
+                                 + "configuring the File History storage budget, and troubleshooting connection or sync "
+                                 + "issues. Use when helping a user set up, operate, or troubleshoot Conduit. Do not use "
+                                 + "for authoring Conduit bridge code, which is conduit-bridge-authoring.",
             },
         };
 

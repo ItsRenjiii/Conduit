@@ -704,3 +704,48 @@ Constants live in the Constant table via `FieldDefinition.GetDefaultValue()`. To
 `System.Reflection.Metadata.Ecma335.MetadataTokens`, NOT `System.Reflection.Metadata`. Watch PowerShell
 range parsing: `$il[$i+1..($i+4)]` parses as `$i + (1..($i+4))` and fails with an `op_Addition` error -
 write `$il[($i+1)..($i+4)]`.
+
+## Shipped UdonSharp examples (`Samples~/Examples`)
+
+Import Conduit's **Examples** sample from Package Manager (or read directly under `Samples~/Examples/`)
+before writing common VRChat patterns from scratch:
+
+- **Sync (`Sync/`):** `ItsRenjiExampleSyncedToggle`, `ItsRenjiExampleBatchedSync`,
+  `ItsRenjiExampleCloggedRetrySync`, `ItsRenjiExampleDualCopySync`, `ItsRenjiExampleOwnerHistory`,
+  `ItsRenjiExamplePackedSync`, `ItsRenjiExampleRateLimitedSync`, `ItsRenjiExampleSlotPool`
+- **Security (`Security/`):** `ItsRenjiExampleAllowList`, `ItsRenjiExampleAuthorizedState`,
+  `ItsRenjiExampleHardenedEndpoint`, `ItsRenjiExampleOwnerGuard`, `ItsRenjiExampleTargetedMessage`
+- **Interaction & Movement (`Interaction/`, `Movement/`, `Contacts/`):** `ItsRenjiExampleInteractToggle`,
+  `ItsRenjiExamplePickup`, `ItsRenjiExampleStation`, `ItsRenjiExampleMovementZone`,
+  `ItsRenjiExampleContactReceiver`
+- **Patterns & Persistence (`Patterns/`, `Persistence/`):** `ItsRenjiExampleArrayHelpers`,
+  `ItsRenjiExampleEventBus`, `ItsRenjiExampleInspectorValidation`, `ItsRenjiExampleStateMachine`,
+  `ItsRenjiExamplePlayerData`
+
+Minimal U# behaviour shape (idempotent init + fail-fast serialized check):
+
+```csharp
+[UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+public class ExampleDoor : UdonSharpBehaviour
+{
+    [SerializeField] private GameObject _panel;
+    private bool _initialized;
+
+    private void OnEnable() => EnsureInitialized();
+    private void Start() => EnsureInitialized();
+
+    private void EnsureInitialized()
+    {
+        if (_initialized) return;
+        if (_panel == null) { Debug.LogError($"[{name}/{nameof(ExampleDoor)}] _panel is missing.", this); return; }
+        _initialized = true;
+    }
+
+    public override void Interact()
+    {
+        EnsureInitialized();
+        if (!_initialized) return;
+        _panel.SetActive(!_panel.activeSelf);
+    }
+}
+```
