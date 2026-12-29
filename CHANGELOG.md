@@ -2,6 +2,18 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.25 - 2026-12-29
+
+### Added
+
+- Added a `## Shipped UdonSharp examples (Samples~/Examples)` index + minimal UdonSharp behaviour skeleton to `Docs/conduit-udonsharp.md` and a `Samples~/Examples` Sync/Security pointer to `Docs/conduit-networking.md`.
+- Expanded `Docs/conduit-guide.md` with plain-English AI client / harness terminology, a 6-step end-to-end setup workflow with MCP config example, 5 example user scenarios, and a dedicated Troubleshooting section.
+- Documented NVIDIA SkillEvaluator Tier 1/2 verification, Harness Check compatibility (`7/7`), and live CI badges in `README.md`.
+
+### Fixed
+
+- Reworded `VRC.Economy API,` to `VRC.Economy members,` in `conduit-creator-economy`'s skill description to eliminate a `gitleaks` `generic-api-key` false positive in GitHub Actions Tier 1 CI (`34/34` passing with `gitleaks` enabled).
+
 ## 1.0.24 - 2026-12-29
 
 ### Added
