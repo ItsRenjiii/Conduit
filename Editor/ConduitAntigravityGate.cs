@@ -104,6 +104,31 @@ namespace ItsRenji.Conduit
         #region Install / Remove
 
         /// <summary>
+        /// Whether the installed global Antigravity doc-gate script or global index copy is missing or differs
+        /// from the files shipped in this Conduit package.
+        /// </summary>
+        /// <param name="client">Client display name.</param>
+        /// <returns>True when Antigravity's gate files need refreshing.</returns>
+        internal static bool IsStale(string client)
+        {
+            if (!Handles(client)) return false;
+
+            string harnessDir = HarnessDir();
+            string docsDir = DocsDir();
+            if (harnessDir.Length == 0 || docsDir.Length == 0) return false;
+
+            string gateSource = Path.Combine(harnessDir, GATE_SOURCE);
+            string gateTarget = Path.Combine(HooksDir(), GATE_TARGET);
+            if (File.Exists(gateSource) && FilesDiffer(gateSource, gateTarget)) return true;
+
+            string indexSource = Path.Combine(docsDir, INDEX_FILE);
+            string indexTarget = Path.Combine(HooksDir(), INDEX_FILE);
+            if (File.Exists(indexSource) && FilesDiffer(indexSource, indexTarget)) return true;
+
+            return false;
+        }
+
+        /// <summary>
         /// Installs or updates the global Antigravity doc-gate script, global index copy, and hooks.json entry.
         /// </summary>
         /// <param name="client">Client display name.</param>
@@ -354,33 +379,35 @@ namespace ItsRenji.Conduit
             }
         }
 
+        /// <summary>Returns whether target is missing or differs byte-for-byte from source.</summary>
+        /// <param name="source">Source file path.</param>
+        /// <param name="target">Destination file path.</param>
+        /// <returns>True when target does not exist or its bytes differ from source.</returns>
+        private static bool FilesDiffer(string source, string target)
+        {
+            if (!File.Exists(target)) return true;
+
+            byte[] wanted = File.ReadAllBytes(source);
+            byte[] existing = File.ReadAllBytes(target);
+            if (existing.Length != wanted.Length) return true;
+
+            for (int i = 0; i < existing.Length; i++)
+            {
+                if (existing[i] != wanted[i]) return true;
+            }
+
+            return false;
+        }
+
         /// <summary>Copies a file only when its bytes differ from the destination.</summary>
         /// <param name="source">Source file path.</param>
         /// <param name="target">Destination file path.</param>
         /// <returns>True when the destination was written.</returns>
         private static bool CopyIfChanged(string source, string target)
         {
-            byte[] wanted = File.ReadAllBytes(source);
-            if (File.Exists(target))
-            {
-                byte[] existing = File.ReadAllBytes(target);
-                if (existing.Length == wanted.Length)
-                {
-                    bool same = true;
-                    for (int i = 0; i < existing.Length; i++)
-                    {
-                        if (existing[i] != wanted[i])
-                        {
-                            same = false;
-                            break;
-                        }
-                    }
+            if (!FilesDiffer(source, target)) return false;
 
-                    if (same) return false;
-                }
-            }
-
-            File.WriteAllBytes(target, wanted);
+            File.WriteAllBytes(target, File.ReadAllBytes(source));
             return true;
         }
 

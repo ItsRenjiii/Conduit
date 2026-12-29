@@ -127,7 +127,7 @@ All under `Samples~/Examples/Inspector/Demo/`, one concern each, with their edit
 - **Give every interactive surface a hover of your own.** One without it keeps the editor's, which was
   picked for a dark skin and lands as a bruise on a light panel.
 - **Load an asset a script depends on by GUID, never by a path constant.** A path breaks the moment
-  anyone drags the folder, and it breaks SILENTLY - no compile error, no warning, just every inspector
+  anyone drags the folder, and it breaks SILENTLY - no compile error, no console log, just every inspector
   falling back to the editor's skin. See `STYLE_GUID` and `LoadStyleSheet`.
 - **When you copy code that holds a GUID into another product, repoint the GUID at that product's own
   copy of the asset.** A GUID is stable, which is exactly the hazard here: the copy keeps resolving, so

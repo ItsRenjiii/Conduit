@@ -173,7 +173,8 @@ namespace ItsRenji.Conduit
         {
             string normalised = fullPath.Replace('\\', '/');
             return normalised.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
-                || normalised.IndexOf("/Skills/", StringComparison.OrdinalIgnoreCase) >= 0;
+                || normalised.IndexOf("/Skills/", StringComparison.OrdinalIgnoreCase) >= 0
+                || normalised.IndexOf("/Harness/", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         /// <summary>Requests a sync soon, folding repeated requests into one regeneration.</summary>
@@ -282,10 +283,11 @@ namespace ItsRenji.Conduit
                 bool insideConduit = path.StartsWith(root + "/", System.StringComparison.OrdinalIgnoreCase);
                 if (!insideConduit) continue;
 
-                // Documents become generated skills; anything under Skills/ is vendored source that is
-                // copied wholesale. Either kind going stale is what the sync exists to catch.
+                // Documents become generated skills; Skills/ holds vendored skill sources; Harness/ holds
+                // client hook scripts such as conduit-antigravity-gate.mjs. Any of them changing triggers a sync.
                 if (path.EndsWith(".md", System.StringComparison.OrdinalIgnoreCase)
-                    || path.IndexOf("/Skills/", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    || path.IndexOf("/Skills/", System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || path.IndexOf("/Harness/", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     return true;
                 }

@@ -62,7 +62,7 @@ verbs nor the shader verbs take them, so a `.uss` or `.md` change goes through t
 tools, whose checkpoint feature copies the whole file into the user's profile drive before every edit and
 never prunes it.
 
-- Observed (Claude Code, 2026-10-17): `C:\Users\<user>\.claude\file-history` held 15.66 GB, of which
+- Observed (Claude Code, 2026-10-17): `%USERPROFILE%\.claude\file-history` held 15.66 GB, of which
   326 copies were one scene file (`VehicleTest.unity`, about 48 MB each); the rest totalled about 100 MB.
   The user keeps client cleanup disabled on purpose, so the client never reclaims it.
 - Next: a sibling verb on the shared batch engine (`RunBatchEdit`) with the same rules - each file read

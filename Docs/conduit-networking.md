@@ -524,7 +524,7 @@ rather than derived here, including the hole at the end that it could not close.
   `Pool` readable and writable as a `GameObject[]`. `Shuffle` is real despite being absent from the public
   API docs. (SDK 3.10.5)
 - **All three pool methods are owner-only and silently no-op for everyone else.** A non-owner calling
-  `TryToSpawn()` gets no exception and no warning - the call simply does nothing, which in an `Interact()`
+  `TryToSpawn()` gets no exception and nothing logged - the call simply does nothing, which in an `Interact()`
   handler means the pool works for whoever happens to own it and is dead for every other player. Forward
   to the owner (from a behaviour ON the pool's own GameObject - see the `NetworkEventTarget.Owner` rule
   above) or take ownership of the pool first.

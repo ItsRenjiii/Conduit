@@ -98,10 +98,108 @@ const CORE_RUNTIME_DOCS = [
     "conduit-performance",
 ];
 
+const CORE_RUNTIME_REFERENCES = [
+    "conduit-udonsharp/references/language-limits-core",
+    "conduit-udonsharp/references/language-limits-events-compiler",
+];
+
 const CORE_EDITOR_DOCS = [
     "conduit-instructions",
     "conduit-code-style",
     "conduit-editors",
+];
+
+/**
+ * Split reference files owned by each monolithic Docs/conduit-*.md file. Reading the monolithic
+ * workspace Docs/ file in full satisfies all of its split references automatically.
+ */
+const MONOLITHIC_DOC_REFERENCES = {
+    "conduit-udonsharp": [
+        "conduit-udonsharp/references/language-limits-core",
+        "conduit-udonsharp/references/language-limits-events-compiler",
+        "conduit-udonsharp/references/urls-and-textures",
+        "conduit-udonsharp/references/persistence",
+        "conduit-udonsharp/references/world-components-api",
+    ],
+    "conduit-networking": [
+        "conduit-networking/references/ownership",
+        "conduit-networking/references/serialization-late-joiners",
+        "conduit-networking/references/network-events-security",
+        "conduit-networking/references/ids-and-pools",
+    ],
+    "conduit-vrctween": [
+        "conduit-vrctween/references/creation-api",
+        "conduit-vrctween/references/callbacks-easing-loops",
+        "conduit-vrctween/references/patterns-and-traps",
+    ],
+    "conduit-vrchat-ui": [
+        "conduit-vrchat-ui/references/text-and-masks",
+        "conduit-vrchat-ui/references/controls-and-inputs",
+    ],
+    "conduit-bridge-authoring": [
+        "conduit-bridge-authoring/references/async-values-and-deployment",
+    ],
+    "conduit-compile-console": [
+        "conduit-compile-console/references/busy-editor-and-verbs",
+    ],
+};
+
+/**
+ * Deterministic payload-triggered contextual rules inspected on every runtime script write
+ * (udon-batch-edit, create-usharp, create-usharp-batch, script-update-or-create).
+ */
+const CONTEXTUAL_CODE_REF_RULES = [
+    {
+        pattern: /\b(VRCUrl|VRCStringDownloader|VRCImageDownloader|Texture2D|LoadImage)\b/,
+        docs: ["conduit-udonsharp/references/urls-and-textures"],
+    },
+    {
+        pattern: /\b(PlayerData|VRCEnablePersistence|OnPlayerDataUpdated|OnPlayerRestored|PlayerObject)\b/,
+        docs: ["conduit-udonsharp/references/persistence"],
+    },
+    {
+        pattern: /\b(VRC_Pickup|VRCObjectSync|VRCStation|VRCMirrorReflection|VRCPortalMarker)\b/,
+        docs: ["conduit-udonsharp/references/world-components-api"],
+    },
+    {
+        pattern: /\b(SetOwner|IsOwner|GetOwner|OnOwnershipRequest|OnOwnershipTransferred)\b/,
+        docs: ["conduit-networking/references/ownership"],
+    },
+    {
+        pattern: /\b(UdonSynced|RequestSerialization|OnDeserialization|OnPreSerialization|OnPostSerialization)\b/,
+        docs: ["conduit-networking/references/serialization-late-joiners"],
+    },
+    {
+        pattern: /\b(SendCustomNetworkEvent|NetworkCallable|NetworkEventTarget|NetworkCalling)\b/,
+        docs: ["conduit-networking/references/network-events-security"],
+    },
+    {
+        pattern: /\b(VRCObjectPool|VRCInstantiate|NetworkID|NetworkIds)\b/,
+        docs: ["conduit-networking/references/ids-and-pools"],
+    },
+    {
+        pattern: /\b(VRCTween|VRCTweenHandle)\b/,
+        docs: [
+            "conduit-vrctween",
+            "conduit-vrctween/references/creation-api",
+            "conduit-vrctween/references/callbacks-easing-loops",
+            "conduit-vrctween/references/patterns-and-traps",
+        ],
+    },
+    {
+        pattern: /\b(TMP_Text|TextMeshProUGUI|TextMeshPro|RectMask2D)\b/,
+        docs: [
+            "conduit-vrchat-ui",
+            "conduit-vrchat-ui/references/text-and-masks",
+        ],
+    },
+    {
+        pattern: /\b(ScrollRect|VRCUrlInputField|TMP_InputField|InputField)\b/,
+        docs: [
+            "conduit-vrchat-ui",
+            "conduit-vrchat-ui/references/controls-and-inputs",
+        ],
+    },
 ];
 
 const DEFAULT_READ_LINE_LIMIT = 800;
@@ -210,14 +308,18 @@ function findLastCheckpointStep(transcriptPath) {
 }
 
 /**
- * Extracts a canonical Conduit doc id (e.g. "conduit-code-style", "conduit-instructions") from a
- * read file path, or null when the file is not a Conduit convention doc/skill.
+ * Extracts a canonical Conduit doc id (e.g. "conduit-code-style", "conduit-instructions", or
+ * "conduit-udonsharp/references/language-limits") from a read file path, or null when the file
+ * is not a Conduit convention doc/skill/reference.
  */
 function parseConduitDocId(rawPath) {
     const norm = normalizePath(rawPath);
     if (!norm) return null;
 
-    let match = norm.match(/\/(?:Docs|hooks)\/(conduit-[a-z0-9-]+)\.md$/i);
+    let match = norm.match(/\/skills\/(conduit-[a-z0-9-]+)\/references\/([a-z0-9-]+)\.md$/i);
+    if (match) return `${match[1].toLowerCase()}/references/${match[2].toLowerCase()}`;
+
+    match = norm.match(/\/(?:Docs|hooks)\/(conduit-[a-z0-9-]+)\.md$/i);
     if (match) return match[1].toLowerCase();
 
     match = norm.match(/\/skills\/(conduit-[a-z0-9-]+)\/SKILL\.md$/i);
@@ -227,6 +329,25 @@ function parseConduitDocId(rawPath) {
     if (match) return "conduit-instructions";
 
     return null;
+}
+
+function isMonolithicDocsRead(rawPath) {
+    return /\/Docs\/conduit-[a-z0-9-]+\.md$/i.test(normalizePath(rawPath));
+}
+
+function isReferenceDocId(docId) {
+    return typeof docId === "string" && docId.includes("/references/");
+}
+
+function getInstalledReferencePath(refDocId) {
+    const match = String(refDocId || "").match(/^(conduit-[a-z0-9-]+)\/references\/([a-z0-9-]+)$/i);
+    if (!match) return null;
+    return path.join(GLOBAL_SKILLS_DIR, match[1].toLowerCase(), "references", `${match[2].toLowerCase()}.md`);
+}
+
+function referenceExistsOnDisk(refDocId) {
+    const refPath = getInstalledReferencePath(refDocId);
+    return Boolean(refPath && fs.existsSync(refPath));
 }
 
 function getFileStats(rawPath) {
@@ -317,14 +438,35 @@ function recordDocRead(payload, state) {
         full,
     };
 
+    // Reading the monolithic Docs/conduit-*.md file in full covers all of its split references.
+    if (full && isMonolithicDocsRead(rawPath) && Array.isArray(MONOLITHIC_DOC_REFERENCES[docId])) {
+        for (const refId of MONOLITHIC_DOC_REFERENCES[docId]) {
+            state.reads[refId] = {
+                stepIdx,
+                path: normalizePath(rawPath),
+                mtimeMs: stats.mtimeMs,
+                totalLines: stats.totalLines,
+                ranges: merged,
+                full: true,
+            };
+        }
+    }
+
     return true;
 }
 
 /**
- * Resolves the best readable absolute path on disk for a Conduit doc id so the deny message gives
- * the agent an exact path it can pass directly to read_file from any workspace.
+ * Resolves the best readable absolute path on disk for a Conduit doc or reference id so the deny
+ * message gives the agent an exact path it can pass directly to read_file from any workspace.
  */
 function resolveDocPath(docId, workspacePaths) {
+    if (isReferenceDocId(docId)) {
+        const installedRef = getInstalledReferencePath(docId);
+        if (installedRef && fs.existsSync(installedRef)) return installedRef;
+        const parentSkill = docId.split("/references/")[0];
+        return resolveDocPath(parentSkill, workspacePaths);
+    }
+
     if (Array.isArray(workspacePaths)) {
         for (const ws of workspacePaths) {
             if (!ws) continue;
@@ -415,14 +557,52 @@ function extractTargetPaths(mcpArgs) {
     return paths;
 }
 
+function collectContextualDocs(mcpArgs) {
+    if (!mcpArgs || typeof mcpArgs !== "object") return [];
+    let serialized = "";
+    try {
+        serialized = JSON.stringify(mcpArgs);
+    } catch {
+        return [];
+    }
+
+    const docs = [];
+    for (const rule of CONTEXTUAL_CODE_REF_RULES) {
+        if (!rule.pattern.test(serialized)) continue;
+        for (const id of rule.docs) {
+            if (isReferenceDocId(id) && !referenceExistsOnDisk(id)) continue;
+            if (!docs.includes(id)) docs.push(id);
+        }
+    }
+    return docs;
+}
+
 function requiredDocsForConduitTool(toolName, mcpArgs) {
     if (CONDUIT_SCRIPT_WRITE_VERBS.has(toolName)) {
         const targets = extractTargetPaths(mcpArgs);
         const allEditor =
             targets.length > 0 &&
             targets.every((p) => /(?:^|\/)editor\//i.test(p));
+        if (allEditor) {
+            return {
+                docs: CORE_EDITOR_DOCS,
+                isCodeWrite: true,
+            };
+        }
+
+        const docs = [...CORE_RUNTIME_DOCS];
+        for (const refId of CORE_RUNTIME_REFERENCES) {
+            if (referenceExistsOnDisk(refId) && !docs.includes(refId)) {
+                docs.push(refId);
+            }
+        }
+        for (const ctxId of collectContextualDocs(mcpArgs)) {
+            if (!docs.includes(ctxId)) {
+                docs.push(ctxId);
+            }
+        }
         return {
-            docs: allEditor ? CORE_EDITOR_DOCS : CORE_RUNTIME_DOCS,
+            docs,
             isCodeWrite: true,
         };
     }

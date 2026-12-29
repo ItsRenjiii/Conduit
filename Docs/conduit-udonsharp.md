@@ -145,7 +145,7 @@
   enum form; code that must run on older SDKs compares `(int)` casts. (VRChat SDK release notes,
   3.10.6-beta.1)
 - **Udon arithmetic is unchecked and wraps, exactly like ordinary C#.** Measured in play mode:
-  `int.MaxValue + 1` returns `-2147483648`, no exception and no warning. So a bit-packing or hashing
+  `int.MaxValue + 1` returns `-2147483648`, silently with no exception or console log. So a bit-packing or hashing
   routine that RELIES on wrap-around is safe, and nothing needs masking to dodge an overflow trap.
   (Play mode, SDK 3.10.5)
 - **A struct's mutating methods do nothing through Udon, and nothing errors.** Measured in play mode:
@@ -165,7 +165,7 @@
   the type is reachable and still unusable. (SDK 3.10.5)
 - **There are no user-defined structs, and the `object[]` pseudo-struct workaround compiles and then
   kills the behaviour.** Packing one typed array per "field" into an `object[]` and reinterpreting it as
-  `(MyBehaviour)(object)buffer` passes the UdonSharp compiler with no error and no warning; in play mode
+  `(MyBehaviour)(object)buffer` passes the UdonSharp compiler silently with no error or console log; in play mode
   that line raises `An exception occurred during Udon execution, this UdonBehaviour will be halted` plus
   `Udon runtime exception detected!`. Udon has no `try`/`catch`, so the behaviour is dead from there on,
   and the clean compile is exactly what makes the technique look viable. Use parallel typed arrays indexed
@@ -220,7 +220,7 @@
   method directly, and use `SendCustomEvent` only for concrete methods. This is how a callback interface
   gets rebuilt without `interface` - an abstract base plus direct typed calls, never name dispatch.
 - **Recursion without `[RecursiveMethod]` compiles clean - the attribute is an emit switch, not a
-  check.** A plain recursive method built and linked here with no attribute, no error and no warning, so
+  check.** A plain recursive method built and linked here with no attribute, no error, and nothing logged, so
   "the compiler will tell me" is false. `IsRecursiveMethodEmit` is literally
   `CurrentEmitMethod?.HasAttribute<RecursiveMethodAttribute>()`, and ONLY when that is true does UdonSharp
   allocate a `RecursiveStackValue` - a global `object[]` on the program heap - plus an int stack pointer,

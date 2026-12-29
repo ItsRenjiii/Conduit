@@ -27,7 +27,8 @@ refreshes every already-installed client's copies on the next domain reload, on 
 document, or from its filesystem watcher after a two-second debounce, logging one `[Conduit] Skills
 auto-synced` line per client it refreshed. It fires deterministically on every trigger, so reading that
 line or opening the installed copies after an edit spends tokens confirming what always happens; look only
-when a skill is visibly stale. The window's `Connect` / `Update skills` buttons remain the manual
+when a skill is visibly stale. The window's `Connect` button (which only switches to a skill-refresh
+label when conventions are stale) remains the manual fallback.
 fallback and the ONLY way to install a NEW client - the sync never creates a skills folder that was not
 already there.
 
@@ -96,7 +97,7 @@ Write accordingly:
   vendor's documentation tells you what they promise to keep doing, and a beta is exactly where those
   diverge. So a capability the shipped code happens to allow is written as that and no more - "the
   installed source reaches it, but that is not a supported contract, so recreate it rather than relying
-  on it" - because a reader who builds on the observation has no warning when the next release closes it.
+  on it" - because a reader who builds on the observation gets zero notice when the next release closes it.
   Where a fact is version-pinned to a binary rather than a release, cite the HASH: it is the strongest
   authority available and it lets a reader confirm they hold the same file.
 - **NO DATES. Cite the VERSION of whatever governs the fact - the SDK, or a third-party package - and
@@ -192,3 +193,19 @@ Write accordingly:
   - **And never launder the source into a vague one.** "It is sometimes claimed", "a common belief",
     "most summaries list" are the same narration with the citation filed off, and they are worse: now it
     cannot even be checked. If the sentence only exists to disagree with something, it goes.
+
+## SkillEvaluator Tier 1, lossless parity, and hook verification
+
+- **Run `.github/scripts/verify_skills.py --run-skillevaluator` (also enforced by `.github/workflows/skill-evaluator.yml`)
+  whenever editing `Docs/conduit-*.md`, `Editor/ConduitSkills.cs`, or `Harness/**`.** All 33 skills must
+  pass keyless `skillevaluator validate --tiers 1` on the default ruleset with zero overrides, 100% lossless
+  heading and byte-for-byte line parity, and all `conduit-antigravity-gate.mjs` hook tests passing.
+- **Keep every generated `SKILL.md` under 5,000 estimated tokens (~20 KB) and every split `references/*.md`
+  file under 20 KB** (SkillSpector's per-referenced-file scan ceiling; exceeding 20 KB triggers a blocking
+  `AE1` failure). When a doc grows past ~16-20 KB, split it verbatim on `## ` or `### ` headings via
+  `ReferenceSplit` in `ConduitSkills.cs` instead of summarizing or dropping domain content, and wire any
+  new critical or contextual `references/*.md` file into `Harness/conduit-antigravity-gate.mjs`.
+- **Keep `Subject.Description` compact and trigger-first (~120-160 chars)** so the full 33-skill catalog
+  stays under harness list budgets; put verbose routing detail in `Subject.IndexDescription` for
+  `conduit-instructions.md`. Avoid literal user-profile paths (use `%USERPROFILE%` or `~`), dead relative
+  markdown links to sibling docs, and anti-refusal-looking phrasing (prefer `silently` or `nothing logged`).

@@ -81,8 +81,8 @@ two platforms a VRChat world usually ships to.
 ## Realtime flashes and white blooms
 
 - **Route angle-dependent camera flashes to the shader investigation before retuning the lighting.**
-  Soft-shadow-triggered flashes can come from invalid HDR pixels amplified by bloom. See
-  [Invalid HDR pixels and bloom flashes](conduit-shaders.md#invalid-hdr-pixels-and-bloom-flashes) for
+  Soft-shadow-triggered flashes can come from invalid HDR pixels amplified by bloom. See the
+  `conduit-shaders` skill ("Invalid HDR pixels and bloom flashes") for
   the captured-frame controls, shader guards and verification with soft shadows retained.
 
 ## What the platform gives you for free

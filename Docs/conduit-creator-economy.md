@@ -94,7 +94,7 @@ open NOTHING in the client, with no error the player sees.
   look "beside the product" sends them hunting for a control that is not there.
 - Listings only populate when the SDK is logged in and the account has listings. The listing page URL on
   vrchat.com (Marketplace > Storefront) carries the same id.
-- **Do NOT judge the id by its prefix.** Real LISTING ids also read `prod_<uuid>` - a working drawer opened
+- **Never assume the id type from its prefix.** Real LISTING ids also read `prod_<uuid>` - a working drawer opened
   from `OpenListing("prod_<uuid>")` and the client hit `GET listing/<that id>` - so a prefix check
   would false-flag a correct value. **The reliable validator is equality: the field matching the
   UdonProduct asset's own `_ID` is always wrong.**

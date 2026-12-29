@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEditor;
+using UnityEngine;
 
 namespace ItsRenji.Conduit
 {
@@ -30,6 +31,19 @@ namespace ItsRenji.Conduit
     {
         #region Subject Table
 
+        /// <summary>One reference file sliced verbatim from a subject document by exact level-2 headings.</summary>
+        private sealed class ReferenceSplit
+        {
+            /// <summary>File name written under the skill's references/ folder, e.g. "language-limits.md".</summary>
+            public string FileName;
+
+            /// <summary>Concise trigger shown in the generated SKILL.md reference index.</summary>
+            public string WhenToRead;
+
+            /// <summary>Exact level-2 markdown headings ("## ...") extracted verbatim into this file.</summary>
+            public string[] Headings;
+        }
+
         /// <summary>One installable skill: the source document and the frontmatter that triggers it.</summary>
         private sealed class Subject
         {
@@ -39,394 +53,635 @@ namespace ItsRenji.Conduit
             /// <summary>Source document file name inside the Conduit folder.</summary>
             public string File;
 
-            /// <summary>Frontmatter description - this is what decides whether the skill fires.</summary>
+            /// <summary>Compact trigger-first frontmatter description (120-160 chars) for SKILL.md.</summary>
             public string Description;
+
+            /// <summary>Full verbose description written into the index document (conduit-instructions.md).</summary>
+            public string IndexDescription;
+
+            /// <summary>
+            /// Optional verbatim heading splits extracted into references/*.md so large skills stay under
+            /// harness read caps without removing or rewriting a single line of documentation.
+            /// </summary>
+            public ReferenceSplit[] Splits;
         }
 
         /// <summary>
-        /// Every subject document shipped as a skill. Descriptions carry BOTH a positive and a negative
-        /// trigger: a description that only says when to use a skill fires on near misses, and a skill
-        /// that fires on everything is the injected-instructions problem again with extra steps.
+        /// Every subject document shipped as a skill. <see cref="Subject.Description"/> stays compact and
+        /// trigger-first so all 33 skills fit comfortably inside every harness's skill-list budget, while
+        /// <see cref="Subject.IndexDescription"/> preserves the full routing detail in conduit-instructions.md.
         /// </summary>
         private static readonly Subject[] Subjects =
         {
             new Subject
             {
-                Name        = "conduit-code-style",
-                File        = "conduit-code-style.md",
-                Description = "House code style for this Unity project: correctness and hygiene, XML documentation "
-                            + "requirements, naming, file layout and structure, and gated logging. Use when writing or "
-                            + "editing ANY C#, UdonSharp, shader, or editor code here, however small the change. Do not "
-                            + "use for questions that do not change code.",
+                Name             = "conduit-code-style",
+                File             = "conduit-code-style.md",
+                Description      = "Use when writing or editing any C#, UdonSharp, shader, or editor code: style, XML docs, naming, layout, and gated logging. Not for read-only Q&A.",
+                IndexDescription = "House code style for this Unity project: correctness and hygiene, XML documentation "
+                                 + "requirements, naming, file layout and structure, and gated logging. Use when writing or "
+                                 + "editing ANY C#, UdonSharp, shader, or editor code here, however small the change. Do not "
+                                 + "use for questions that do not change code.",
             },
             new Subject
             {
-                Name        = "conduit-project-workflow",
-                File        = "conduit-project-workflow.md",
-                Description = "How to scope and carry out a change in this project: surgical edits, reuse before adding, "
-                            + "prefab-ready hierarchy, behaviour placement, editor builders, and how to verify visually "
-                            + "with the scene view. Use when starting any multi-step change to a scene, prefab, or asset "
-                            + "system. Do not use for a single-file code edit.",
+                Name             = "conduit-project-workflow",
+                File             = "conduit-project-workflow.md",
+                Description      = "Use when starting a multi-step scene, prefab, or asset change: scoping, reuse, prefab hierarchy, editor builders, and visual checks. Not single-file.",
+                IndexDescription = "How to scope and carry out a change in this project: surgical edits, reuse before adding, "
+                                 + "prefab-ready hierarchy, behaviour placement, editor builders, and how to verify visually "
+                                 + "with the scene view. Use when starting any multi-step change to a scene, prefab, or asset "
+                                 + "system. Do not use for a single-file code edit.",
             },
             new Subject
             {
-                Name        = "conduit-compile-console",
-                File        = "conduit-compile-console.md",
-                Description = "Compiling and reading the Unity console through Conduit: the end-of-change flow, why "
-                            + "on-screen errors are usually stale, which verbs block and must not be polled, and what "
-                            + "each compile trigger is for. Use when triggering a compile, reading the console, "
-                            + "interpreting errors after an edit, or finishing a change. Do not use for authoring code.",
+                Name             = "conduit-compile-console",
+                File             = "conduit-compile-console.md",
+                Description      = "Use when compiling, reading the Unity console, interpreting errors, or finishing edits via Conduit: blocking verbs and stale errors. Not code style.",
+                IndexDescription = "Compiling and reading the Unity console through Conduit: the end-of-change flow, why "
+                                 + "on-screen errors are usually stale, which verbs block and must not be polled, and what "
+                                 + "each compile trigger is for. Use when triggering a compile, reading the console, "
+                                 + "interpreting errors after an edit, or finishing a change. Do not use for authoring code.",
+                Splits           = new[]
+                {
+                    new ReferenceSplit
+                    {
+                        FileName   = "busy-editor-and-verbs.md",
+                        WhenToRead = "Checking a busy editor via /health, polling status after non-bridge work, filtering expected ClientSim noise, or per-verb compile specifics",
+                        Headings   = new[]
+                        {
+                            "## Reading a busy editor: `/health`, never `status` and never the log",
+                            "## `status` is the wait loop for non-bridge-triggered work only",
+                            "## Expected ClientSim noise - messages that are NOT your bug",
+                            "## Per-verb specifics",
+                        },
+                    },
+                },
             },
             new Subject
             {
-                Name        = "conduit-udonsharp",
-                File        = "conduit-udonsharp.md",
-                Description = "UdonSharp behaviour rules: creating behaviours, adding U# components, proxy versus backing "
-                            + "UdonBehaviour traps, language limits such as blocked static fields and compile-time field "
-                            + "initializers, runtime textures, VRCUrl and string-download rate limits, persistence, and "
-                            + "THE UDON SURFACE OF THE VRC_ WORLD COMPONENTS - what a behaviour can actually call on a "
-                            + "pickup, an object sync or the player's camera. Use when writing or editing an UdonSharp "
-                            + "behaviour, adding a U# component, debugging one, or asking what Udon can call on a world "
-                            + "component. Do not use for sync, ownership or network events, which are conduit-networking, "
-                            + "or for authoring those components in the scene, which is conduit-world-components.",
+                Name             = "conduit-udonsharp",
+                File             = "conduit-udonsharp.md",
+                Description      = "Use when writing, editing, or debugging UdonSharp behaviours, U# limits, VRCUrl, persistence, or Udon APIs on VRC_ components. Not sync (conduit-networking).",
+                IndexDescription = "UdonSharp behaviour rules: creating behaviours, adding U# components, proxy versus backing "
+                                 + "UdonBehaviour traps, language limits such as blocked static fields and compile-time field "
+                                 + "initializers, runtime textures, VRCUrl and string-download rate limits, persistence, and "
+                                 + "THE UDON SURFACE OF THE VRC_ WORLD COMPONENTS - what a behaviour can actually call on a "
+                                 + "pickup, an object sync or the player's camera. Use when writing or editing an UdonSharp "
+                                 + "behaviour, adding a U# component, debugging one, or asking what Udon can call on a world "
+                                 + "component. Do not use for sync, ownership or network events, which are conduit-networking, "
+                                 + "or for authoring those components in the scene, which is conduit-world-components.",
+                Splits           = new[]
+                {
+                    new ReferenceSplit
+                    {
+                        FileName   = "language-limits-core.md",
+                        WhenToRead = "Always before writing or editing any runtime UdonSharp script (enforced by Conduit doc-gate hook)",
+                        Headings   = new[]
+                        {
+                            "## Language and structure limits",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "language-limits-events-compiler.md",
+                        WhenToRead = "Always before writing or editing any runtime UdonSharp script: Udon event surface and compiler refusal table (enforced by Conduit doc-gate hook)",
+                        Headings   = new[]
+                        {
+                            "### The event surface, and reading it rather than remembering it",
+                            "### What the compiler actually refuses, and what it does not",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "urls-and-textures.md",
+                        WhenToRead = "Using VRCUrl, VRCStringDownloader, VRCImageDownloader, or runtime Texture2D/materials",
+                        Headings   = new[]
+                        {
+                            "## URLs and string loading",
+                            "## Runtime textures and materials",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "persistence.md",
+                        WhenToRead = "Using PlayerData, PlayerObject persistence, VRCEnablePersistence, or OnPlayerRestored",
+                        Headings   = new[]
+                        {
+                            "## Persistence",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "world-components-api.md",
+                        WhenToRead = "Calling Udon APIs on VRC_Pickup, VRCObjectSync, VRCStation, mirrors, portals, or camera components",
+                        Headings   = new[]
+                        {
+                            "## World components from Udon",
+                        },
+                    },
+                },
             },
             new Subject
             {
-                Name        = "conduit-networking",
-                File        = "conduit-networking.md",
-                Description = "VRChat instance networking: choosing a sync mode and its byte budget, the syncable type "
-                            + "list, ownership transfer and why SetOwner arbitrates nothing, OnOwnershipRequest running "
-                            + "on both clients at once, what a late joiner actually receives and the side-effect replay "
-                            + "that causes, network events and the underscore and NetworkCallable security model, and "
-                            + "instantiation. Use when syncing a variable, transferring ownership, sending a network "
-                            + "event, or fixing a world that misbehaves only with a second player. Do not use for "
-                            + "UdonSharp language rules, which are conduit-udonsharp.",
+                Name             = "conduit-networking",
+                File             = "conduit-networking.md",
+                Description      = "Use when syncing variables, transferring ownership, sending network events, NetworkCallable, or fixing multi-player/late-joiner bugs. Not U# syntax rules.",
+                IndexDescription = "VRChat instance networking: choosing a sync mode and its byte budget, the syncable type "
+                                 + "list, ownership transfer and why SetOwner arbitrates nothing, OnOwnershipRequest running "
+                                 + "on both clients at once, what a late joiner actually receives and the side-effect replay "
+                                 + "that causes, network events and the underscore and NetworkCallable security model, and "
+                                 + "instantiation. Use when syncing a variable, transferring ownership, sending a network "
+                                 + "event, or fixing a world that misbehaves only with a second player. Do not use for "
+                                 + "UdonSharp language rules, which are conduit-udonsharp.",
+                Splits           = new[]
+                {
+                    new ReferenceSplit
+                    {
+                        FileName   = "ownership.md",
+                        WhenToRead = "Checking or transferring ownership (Networking.SetOwner, IsOwner, GetOwner, OnOwnershipRequest, OnOwnershipTransferred)",
+                        Headings   = new[]
+                        {
+                            "## Ownership",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "serialization-late-joiners.md",
+                        WhenToRead = "Using [UdonSynced], RequestSerialization, OnPreSerialization, OnDeserialization, late-joiner state, or silent sync failures",
+                        Headings   = new[]
+                        {
+                            "## Serialization, and what a late joiner actually receives",
+                            "## What fails silently, and how to tell which one you hit",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "network-events-security.md",
+                        WhenToRead = "Using SendCustomNetworkEvent, [NetworkCallable], underscore-prefixed methods, or sender identity verification",
+                        Headings   = new[]
+                        {
+                            "## Network events",
+                            "## Every unprefixed entry point is public to the instance",
+                            "## Carrying state that has to know WHO wrote it",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "ids-and-pools.md",
+                        WhenToRead = "Working with Network IDs, VRCInstantiate, or VRCObjectPool",
+                        Headings   = new[]
+                        {
+                            "## Network IDs, and the utility nobody runs",
+                            "## Instantiation and object pools",
+                        },
+                    },
+                },
             },
             new Subject
             {
-                Name        = "conduit-vrctween",
-                File        = "conduit-vrctween.md",
-                Description = "VRCTween, Udon's native tweening: the complete creation API across Transform, UI, "
-                            + "Renderer, audio and virtual values, VRCTweenHandle state and control, ease and loop types, "
-                            + "callbacks and timescale, ChangeEndValue reuse, validation behaviour, the networking "
-                            + "pattern, and why DOTween ships in the SDK but is not callable from Udon. Use when animating "
-                            + "anything over time, or before hand-rolling a Lerp in Update. Do not use for AnimationClips "
-                            + "and AnimatorControllers, which are conduit-animator.",
+                Name             = "conduit-vrctween",
+                File             = "conduit-vrctween.md",
+                Description      = "Use when animating transforms, UI, materials, audio, or values over time with VRCTween instead of Update Lerps. Not AnimatorClips/Controllers.",
+                IndexDescription = "VRCTween, Udon's native tweening: the complete creation API across Transform, UI, "
+                                 + "Renderer, audio and virtual values, VRCTweenHandle state and control, ease and loop types, "
+                                 + "callbacks and timescale, ChangeEndValue reuse, validation behaviour, the networking "
+                                 + "pattern, and why DOTween ships in the SDK but is not callable from Udon. Use when animating "
+                                 + "anything over time, or before hand-rolling a Lerp in Update. Do not use for AnimationClips "
+                                 + "and AnimatorControllers, which are conduit-animator.",
+                Splits           = new[]
+                {
+                    new ReferenceSplit
+                    {
+                        FileName   = "creation-api.md",
+                        WhenToRead = "Creating any VRCTween call or controlling a VRCTweenHandle",
+                        Headings   = new[]
+                        {
+                            "## 3. Complete creation API",
+                            "## 4. VRCTweenHandle",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "callbacks-easing-loops.md",
+                        WhenToRead = "Using VRCTween callbacks, update timing/timescale, ease types, loops/paths, ChangeEndValue, or validation behaviour",
+                        Headings   = new[]
+                        {
+                            "## 5. Callbacks and lifecycle details",
+                            "## 6. Update timing and timescale",
+                            "## 7. Ease types",
+                            "## 8. Loops, paths, From, and speed-based motion",
+                            "## 9. ChangeEndValue and tween reuse",
+                            "## 10. Exact validation behaviour",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "patterns-and-traps.md",
+                        WhenToRead = "Networking tweens, practical recipes, common traps, DOTween gaps, Udon Graph, or upgrade checklist",
+                        Headings   = new[]
+                        {
+                            "## 11. Networking pattern",
+                            "## 12. Practical patterns",
+                            "## 13. Common traps",
+                            "## 14. Features DOTween has that VRCTween does not expose",
+                            "## 15. Udon Graph",
+                            "## 16. Upgrade checklist",
+                        },
+                    },
+                },
             },
             new Subject
             {
-                Name        = "conduit-audio",
-                File        = "conduit-audio.md",
-                Description = "World audio: why Unity Play Mode spatializes through the old ONSP backend while VRChat "
-                            + "ships Steam Audio, pairing an AudioSource with VRC_SpatialAudioSource without letting its "
-                            + "louder defaults through, the voice setters and their matching getters that let a voice zone "
-                            + "save and restore instead of guessing, the set-only avatar-audio family, why there is no "
-                            + "world-wide voice block on the scene descriptor at all, what Load Type costs a clip before "
-                            + "it plays, and the in-client Audio Sources debug page. Use when adding or tuning audio, "
-                            + "importing a clip, writing a voice zone, or judging how a world sounds. Do not use for "
-                            + "bundled video, which is conduit-video.",
+                Name             = "conduit-audio",
+                File             = "conduit-audio.md",
+                Description      = "Use when adding or tuning world audio, VRC_SpatialAudioSource, voice zones, avatar audio, clip Load Type, or Steam Audio vs ONSP. Not bundled video.",
+                IndexDescription = "World audio: why Unity Play Mode spatializes through the old ONSP backend while VRChat "
+                                 + "ships Steam Audio, pairing an AudioSource with VRC_SpatialAudioSource without letting its "
+                                 + "louder defaults through, the voice setters and their matching getters that let a voice zone "
+                                 + "save and restore instead of guessing, the set-only avatar-audio family, why there is no "
+                                 + "world-wide voice block on the scene descriptor at all, what Load Type costs a clip before "
+                                 + "it plays, and the in-client Audio Sources debug page. Use when adding or tuning audio, "
+                                 + "importing a clip, writing a voice zone, or judging how a world sounds. Do not use for "
+                                 + "bundled video, which is conduit-video.",
             },
             new Subject
             {
-                Name        = "conduit-vrchat-ui",
-                File        = "conduit-vrchat-ui.md",
-                Description = "uGUI INSIDE A WORLD - what a player sees and touches on a canvas: the setup a canvas needs "
-                            + "before it responds at all, creating and reparenting canvas objects, text and font traps, "
-                            + "masks and stencil copies, ScrollRect sizing, button and hover states, input-field "
-                            + "behaviour including VRCUrlInputField, and showing another camera's view behind a "
-                            + "head-following HUD: the layer split between that camera and the player's own screen camera, "
-                            + "whose culling mask, field of view and aspect Udon can read and set. Use when building or "
-                            + "fixing world-space UI, a HUD over a camera view, or when a "
-                            + "control renders correctly and does nothing. Do not use for an INSPECTOR built with UI "
-                            + "Toolkit, which is conduit-inspector-examples and conduit-editors - \"UI\" names two "
-                            + "unrelated things in this project - nor for driving a control in play mode, which is "
-                            + "conduit-vrc-input.",
+                Name             = "conduit-vrchat-ui",
+                File             = "conduit-vrchat-ui.md",
+                Description      = "Use when building or fixing world-space uGUI canvases, HUDs, text, masks, ScrollRects, buttons, or VRCUrlInputField. Not UI Toolkit inspectors (conduit-editors).",
+                IndexDescription = "uGUI INSIDE A WORLD - what a player sees and touches on a canvas: the setup a canvas needs "
+                                 + "before it responds at all, creating and reparenting canvas objects, text and font traps, "
+                                 + "masks and stencil copies, ScrollRect sizing, button and hover states, input-field "
+                                 + "behaviour including VRCUrlInputField, and showing another camera's view behind a "
+                                 + "head-following HUD: the layer split between that camera and the player's own screen camera, "
+                                 + "whose culling mask, field of view and aspect Udon can read and set. Use when building or "
+                                 + "fixing world-space UI, a HUD over a camera view, or when a "
+                                 + "control renders correctly and does nothing. Do not use for an INSPECTOR built with UI "
+                                 + "Toolkit, which is conduit-inspector-examples and conduit-editors - \"UI\" names two "
+                                 + "unrelated things in this project - nor for driving a control in play mode, which is "
+                                 + "conduit-vrc-input.",
+                Splits           = new[]
+                {
+                    new ReferenceSplit
+                    {
+                        FileName   = "text-and-masks.md",
+                        WhenToRead = "Working with TMP_Text, fonts, Mask, RectMask2D, or UI materials",
+                        Headings   = new[]
+                        {
+                            "## Text",
+                            "## Masks and materials",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "controls-and-inputs.md",
+                        WhenToRead = "Building or fixing ScrollRects, Buttons, InputFields, or VRCUrlInputField",
+                        Headings   = new[]
+                        {
+                            "## ScrollRects",
+                            "## Buttons",
+                            "## Input fields",
+                        },
+                    },
+                },
             },
             new Subject
             {
-                Name        = "conduit-build-validation",
-                File        = "conduit-build-validation.md",
-                Description = "VRChat Build Panel validations, and shipping a world: the three SDK severities and "
-                            + "which of them blocks a build, why an Auto Fix button is only a callback and carries no "
-                            + "safety contract, the shipped fixes that rewrite project-wide settings or authored audio "
-                            + "and materials, the 100 MB Android ceiling and the absence of any world performance "
-                            + "ranking, and why an existing instance keeps running the old build after an upload. Use "
-                            + "when answering a Build Panel question, before pressing Auto Fix, or when uploading. Do "
-                            + "not use for runtime behaviour code.",
+                Name             = "conduit-build-validation",
+                File             = "conduit-build-validation.md",
+                Description      = "Use when answering VRChat Build Panel questions, before pressing Auto Fix, checking the 100 MB Android cap, or uploading worlds. Not runtime U# code.",
+                IndexDescription = "VRChat Build Panel validations, and shipping a world: the three SDK severities and "
+                                 + "which of them blocks a build, why an Auto Fix button is only a callback and carries no "
+                                 + "safety contract, the shipped fixes that rewrite project-wide settings or authored audio "
+                                 + "and materials, the 100 MB Android ceiling and the absence of any world performance "
+                                 + "ranking, and why an existing instance keeps running the old build after an upload. Use "
+                                 + "when answering a Build Panel question, before pressing Auto Fix, or when uploading. Do "
+                                 + "not use for runtime behaviour code.",
             },
             new Subject
             {
-                Name        = "conduit-player",
-                File        = "conduit-player.md",
-                Description = "The VRCPlayerApi surface: which identity flags are evaluated per-client and must never "
-                            + "be synced, movement setters and the matching getters that let a zone restore what it "
-                            + "found, why hand-mounted objects anchor to tracking data rather than avatar bones, "
-                            + "player tags being local-only with an unreadable bulk query, language, reaching into "
-                            + "another player's PlayerObject, the per-player events beyond join and leave, why a station "
-                            + "tells you neither WHO sits in it nor WHETHER anyone does, and the drone API a world can actually "
-                            + "drive. Use when reading a player property, changing movement or velocity, handling a "
-                            + "station or a drone, or treating players differently from one another. Do not use for voice "
-                            + "and avatar audio, which are conduit-audio, or for ownership, which is conduit-networking.",
+                Name             = "conduit-player",
+                File             = "conduit-player.md",
+                Description      = "Use when using VRCPlayerApi: identity flags, movement/velocity, tracking anchors, player tags, PlayerObject, stations, or drones. Not audio or ownership.",
+                IndexDescription = "The VRCPlayerApi surface: which identity flags are evaluated per-client and must never "
+                                 + "be synced, movement setters and the matching getters that let a zone restore what it "
+                                 + "found, why hand-mounted objects anchor to tracking data rather than avatar bones, "
+                                 + "player tags being local-only with an unreadable bulk query, language, reaching into "
+                                 + "another player's PlayerObject, the per-player events beyond join and leave, why a station "
+                                 + "tells you neither WHO sits in it nor WHETHER anyone does, and the drone API a world can actually "
+                                 + "drive. Use when reading a player property, changing movement or velocity, handling a "
+                                 + "station or a drone, or treating players differently from one another. Do not use for voice "
+                                 + "and avatar audio, which are conduit-audio, or for ownership, which is conduit-networking.",
             },
             new Subject
             {
-                Name        = "conduit-world-components",
-                File        = "conduit-world-components.md",
-                Description = "Authoring the VRC_ world components: why a non-whitelisted component silently does nothing "
-                            + "and Cloth is disabled on Android, why Maximum capacity is a hard limit while Recommended "
-                            + "only hides the instance from listings, what a pickup and a station each need beside them "
-                            + "to work at all, why a mirror costs four times the rendering in VR, portals having to sit at "
-                            + "the scene root, the camera dolly and its Collect Paths and Points step, placement zones, "
-                            + "billboards and velocity trackers, and why avatar-side "
-                            + "raycasts make your collider and layer setup a contract with other people's avatars. Use "
-                            + "when adding or configuring a VRC_ component, or before claiming a Unity component works in "
-                            + "a world. Do not use for their Udon scripting surfaces, which are conduit-udonsharp, "
-                            + "conduit-player and conduit-dynamics.",
+                Name             = "conduit-world-components",
+                File             = "conduit-world-components.md",
+                Description      = "Use when authoring VRC_ components (pickups, stations, mirrors, portals, dolly, capacity, whitelisted Unity components, avatar raycasts). Not Udon scripting.",
+                IndexDescription = "Authoring the VRC_ world components: why a non-whitelisted component silently does nothing "
+                                 + "and Cloth is disabled on Android, why Maximum capacity is a hard limit while Recommended "
+                                 + "only hides the instance from listings, what a pickup and a station each need beside them "
+                                 + "to work at all, why a mirror costs four times the rendering in VR, portals having to sit at "
+                                 + "the scene root, the camera dolly and its Collect Paths and Points step, placement zones, "
+                                 + "billboards and velocity trackers, and why avatar-side "
+                                 + "raycasts make your collider and layer setup a contract with other people's avatars. Use "
+                                 + "when adding or configuring a VRC_ component, or before claiming a Unity component works in "
+                                 + "a world. Do not use for their Udon scripting surfaces, which are conduit-udonsharp, "
+                                 + "conduit-player and conduit-dynamics.",
             },
             new Subject
             {
-                Name        = "conduit-layers",
-                File        = "conduit-layers.md",
-                Description = "Tags and layers, layer masks and the collision matrix: defining a tag or naming a layer "
-                            + "slot and why overwriting an occupied one needs an explicit confirm, which layers VRChat "
-                            + "reserves and restores at upload, why user layers 22-31 must be referenced by number rather "
-                            + "than name, and how a failed name lookup silently produces a mask pointing at layer 31. Use "
-                            + "when defining a tag or layer, assigning one, writing a layer mask, or changing collision. "
-                            + "Do not use for sizing or placing the collider itself, which is conduit-scene-geometry.",
+                Name             = "conduit-layers",
+                File             = "conduit-layers.md",
+                Description      = "Use when defining tags or layers, writing LayerMasks, checking reserved VRChat layers, user layers 22-31, or collision matrix. Not collider sizing.",
+                IndexDescription = "Tags and layers, layer masks and the collision matrix: defining a tag or naming a layer "
+                                 + "slot and why overwriting an occupied one needs an explicit confirm, which layers VRChat "
+                                 + "reserves and restores at upload, why user layers 22-31 must be referenced by number rather "
+                                 + "than name, and how a failed name lookup silently produces a mask pointing at layer 31. Use "
+                                 + "when defining a tag or layer, assigning one, writing a layer mask, or changing collision. "
+                                 + "Do not use for sizing or placing the collider itself, which is conduit-scene-geometry.",
             },
             new Subject
             {
-                Name        = "conduit-dynamics",
-                File        = "conduit-dynamics.md",
-                Description = "VRChat Dynamics in worlds: why every runtime field write needs "
-                            + "ApplyConfigurationChanges before it takes effect, Contacts having only enter and exit "
-                            + "events with CalculateProximity for held state, the silent 16-tag ceiling, PhysBone grab "
-                            + "and pose events and the absence of collider callbacks, and the six VRC Constraints with "
-                            + "their real Udon surface including the source helper methods that replace the Sources list, "
-                            + "and what Advanced Proximity Parameters and Material Contacts do and do not give Udon. Use "
-                            + "when adding a "
-                            + "Contact, PhysBone or VRC Constraint, or before concluding one cannot do something. Do not "
-                            + "use for plain Unity colliders and triggers, which are conduit-scene-geometry.",
+                Name             = "conduit-dynamics",
+                File             = "conduit-dynamics.md",
+                Description      = "Use when adding or scripting VRChat Contacts, PhysBones, or VRC Constraints (ApplyConfigurationChanges, CalculateProximity, sources). Not Unity colliders.",
+                IndexDescription = "VRChat Dynamics in worlds: why every runtime field write needs "
+                                 + "ApplyConfigurationChanges before it takes effect, Contacts having only enter and exit "
+                                 + "events with CalculateProximity for held state, the silent 16-tag ceiling, PhysBone grab "
+                                 + "and pose events and the absence of collider callbacks, and the six VRC Constraints with "
+                                 + "their real Udon surface including the source helper methods that replace the Sources list, "
+                                 + "and what Advanced Proximity Parameters and Material Contacts do and do not give Udon. Use "
+                                 + "when adding a "
+                                 + "Contact, PhysBone or VRC Constraint, or before concluding one cannot do something. Do not "
+                                 + "use for plain Unity colliders and triggers, which are conduit-scene-geometry.",
             },
             new Subject
             {
-                Name        = "conduit-scene-geometry",
-                File        = "conduit-scene-geometry.md",
-                Description = "Measuring and placing colliders, trigger volumes and bounds against model geometry: "
-                            + "reading a mesh's localAABB, applying an imported model's root rotation so local height does "
-                            + "not become world depth, and diagnosing a trigger volume that never fires. Use when sizing or "
-                            + "positioning a collider or trigger, or when a volume is not detecting what is inside it. Do not "
-                            + "use for UI RectTransform layout, which is conduit-vrchat-ui.",
+                Name             = "conduit-scene-geometry",
+                File             = "conduit-scene-geometry.md",
+                Description      = "Use when sizing or placing colliders, triggers, or bounds against mesh geometry (localAABB, imported root rotation, dead triggers). Not uGUI.",
+                IndexDescription = "Measuring and placing colliders, trigger volumes and bounds against model geometry: "
+                                 + "reading a mesh's localAABB, applying an imported model's root rotation so local height does "
+                                 + "not become world depth, and diagnosing a trigger volume that never fires. Use when sizing or "
+                                 + "positioning a collider or trigger, or when a volume is not detecting what is inside it. Do not "
+                                 + "use for UI RectTransform layout, which is conduit-vrchat-ui.",
             },
             new Subject
             {
-                Name        = "conduit-probuilder",
-                File        = "conduit-probuilder.md",
-                Description = "Modelling world geometry with ProBuilder through Conduit's probuilder-* verbs: that what "
-                            + "it authors ships as an ordinary mesh and works in a VRChat world with no export or "
-                            + "conversion, that face indexes shift after every operation that adds or removes faces, and "
-                            + "that a shape needs BOTH generated lightmap UVs and the static flags before it bakes while "
-                            + "neither failure is visible. Use when building or editing world geometry in the editor, or "
-                            + "when asked whether ProBuilder works in a world. Do not use for what a mesh costs to render, "
-                            + "which is conduit-rendering-cost, or for sizing a collider against geometry, which is "
-                            + "conduit-scene-geometry.",
+                Name             = "conduit-probuilder",
+                File             = "conduit-probuilder.md",
+                Description      = "Use when modelling or editing world meshes with Conduit's probuilder-* verbs: shifting face indices, lightmap UVs, and static flags. Not render cost.",
+                IndexDescription = "Modelling world geometry with ProBuilder through Conduit's probuilder-* verbs: that what "
+                                 + "it authors ships as an ordinary mesh and works in a VRChat world with no export or "
+                                 + "conversion, that face indexes shift after every operation that adds or removes faces, and "
+                                 + "that a shape needs BOTH generated lightmap UVs and the static flags before it bakes while "
+                                 + "neither failure is visible. Use when building or editing world geometry in the editor, or "
+                                 + "when asked whether ProBuilder works in a world. Do not use for what a mesh costs to render, "
+                                 + "which is conduit-rendering-cost, or for sizing a collider against geometry, which is "
+                                 + "conduit-scene-geometry.",
             },
             new Subject
             {
-                Name        = "conduit-navmesh",
-                File        = "conduit-navmesh.md",
-                Description = "Which NavMesh, AI and physics-query APIs Udon actually exposes: the 28 AI and NavMesh "
-                            + "types including runtime navmesh data, query filters and triangulation, every physics "
-                            + "cast family in plain, All and NonAlloc forms, and how to re-derive the list after an SDK "
-                            + "update. Use before concluding a NavMesh, agent or physics-cast API is unavailable to "
-                            + "Udon, or before hand-rolling a substitute for one. Do not use for pickup and player "
-                            + "input handling, which is conduit-vrc-input, or for collider sizing, which is "
-                            + "conduit-scene-geometry.",
+                Name             = "conduit-navmesh",
+                File             = "conduit-navmesh.md",
+                Description      = "Use before assuming a NavMesh, AI, or Physics cast API is missing in Udon: all 28 exposed AI/NavMesh types and cast families. Not collider sizing.",
+                IndexDescription = "Which NavMesh, AI and physics-query APIs Udon actually exposes: the 28 AI and NavMesh "
+                                 + "types including runtime navmesh data, query filters and triangulation, every physics "
+                                 + "cast family in plain, All and NonAlloc forms, and how to re-derive the list after an SDK "
+                                 + "update. Use before concluding a NavMesh, agent or physics-cast API is unavailable to "
+                                 + "Udon, or before hand-rolling a substitute for one. Do not use for pickup and player "
+                                 + "input handling, which is conduit-vrc-input, or for collider sizing, which is "
+                                 + "conduit-scene-geometry.",
             },
             new Subject
             {
-                Name        = "conduit-performance",
-                File        = "conduit-performance.md",
-                Description = "Udon's cost model and writing for it: why Udon runs orders of magnitude slower than "
-                            + "plain C#, how every public method taxes that behaviour's event dispatch, partial classes "
-                            + "splitting a large behaviour across files at zero runtime cost, why a disabled component "
-                            + "beats an Update that returns early, slicing heavy work across frames with Stopwatch, and "
-                            + "the string-keyed APIs that fail silently. Use before writing an Update, a cross-behaviour "
-                            + "call, or anything that processes many items. Do not use for sync bandwidth, which is "
-                            + "conduit-networking, or for what the SCENE costs to render, which is "
-                            + "conduit-rendering-cost.",
+                Name             = "conduit-performance",
+                File             = "conduit-performance.md",
+                Description      = "Use before writing Update loops, cross-behaviour calls, or batch loops in Udon: cost model, public method tax, partial classes, Stopwatch slicing.",
+                IndexDescription = "Udon's cost model and writing for it: why Udon runs orders of magnitude slower than "
+                                 + "plain C#, how every public method taxes that behaviour's event dispatch, partial classes "
+                                 + "splitting a large behaviour across files at zero runtime cost, why a disabled component "
+                                 + "beats an Update that returns early, slicing heavy work across frames with Stopwatch, and "
+                                 + "the string-keyed APIs that fail silently. Use before writing an Update, a cross-behaviour "
+                                 + "call, or anything that processes many items. Do not use for sync bandwidth, which is "
+                                 + "conduit-networking, or for what the SCENE costs to render, which is "
+                                 + "conduit-rendering-cost.",
             },
             new Subject
             {
-                Name        = "conduit-shaders",
-                File        = "conduit-shaders.md",
-                Description = "Shader authoring and what the Quest platform actually restricts: why lowering "
-                            + "#pragma target for mobile is wrong, guarding GrabPass and screen-space effects with "
-                            + "SHADER_API_MOBILE instead, and the bar for claiming a platform limitation at all. Use when "
-                            + "writing or editing a .shader, .hlsl or .cginc, choosing a shader model or blend mode, or "
-                            + "before warning that a shader feature will not work on Quest. Do not use for material asset "
-                            + "wiring, which is conduit-assets-prefabs, or for ShaderGUI layout, which is conduit-editors.",
+                Name             = "conduit-shaders",
+                File             = "conduit-shaders.md",
+                Description      = "Use when writing or editing .shader, .hlsl, or .cginc files, or checking Quest shader limits (SHADER_API_MOBILE, GrabPass, HDR bloom). Not ShaderGUI.",
+                IndexDescription = "Shader authoring and what the Quest platform actually restricts: why lowering "
+                                 + "#pragma target for mobile is wrong, guarding GrabPass and screen-space effects with "
+                                 + "SHADER_API_MOBILE instead, and the bar for claiming a platform limitation at all. Use when "
+                                 + "writing or editing a .shader, .hlsl or .cginc, choosing a shader model or blend mode, or "
+                                 + "before warning that a shader feature will not work on Quest. Do not use for material asset "
+                                 + "wiring, which is conduit-assets-prefabs, or for ShaderGUI layout, which is conduit-editors.",
             },
             new Subject
             {
-                Name        = "conduit-lighting",
-                File        = "conduit-lighting.md",
-                Description = "Baking a world's lighting and the PC versus Android split: why baked ambient occlusion is "
-                            + "the only AO a Quest world gets, the per-platform lightmap resolution, size, bounce and "
-                            + "reflection-probe settings, why every dynamic object including the players is unlit without "
-                            + "light probes and where those probes belong in three dimensions, and how to read a blurry "
-                            + "bake, a seam or a dark avatar. Use when baking, placing probes, or judging what a world's "
-                            + "lighting costs on Quest. Do not use for shader authoring, which is conduit-shaders, or for "
-                            + "the Android size ceiling, which is conduit-build-validation.",
+                Name             = "conduit-lighting",
+                File             = "conduit-lighting.md",
+                Description      = "Use when baking world lighting, placing light/reflection probes, tuning PC vs Android lightmaps, baked AO, or diagnosing dark avatars/seams. Not shaders.",
+                IndexDescription = "Baking a world's lighting and the PC versus Android split: why baked ambient occlusion is "
+                                 + "the only AO a Quest world gets, the per-platform lightmap resolution, size, bounce and "
+                                 + "reflection-probe settings, why every dynamic object including the players is unlit without "
+                                 + "light probes and where those probes belong in three dimensions, and how to read a blurry "
+                                 + "bake, a seam or a dark avatar. Use when baking, placing probes, or judging what a world's "
+                                 + "lighting costs on Quest. Do not use for shader authoring, which is conduit-shaders, or for "
+                                 + "the Android size ceiling, which is conduit-build-validation.",
             },
             new Subject
             {
-                Name        = "conduit-rendering-cost",
-                File        = "conduit-rendering-cost.md",
-                Description = "What a world costs to RENDER and how to cut it: measuring with Conduit's own profiler "
-                            + "verbs and why Deep Profile answers which call rather than how expensive, why a VRChat "
-                            + "world is Built-in pipeline so no URP or SRP Batcher advice applies at all, static "
-                            + "batching and GPU instancing and why the material is the batch boundary, occlusion "
-                            + "culling including the transparent-occluder trap and the OcclusionPortal Udon can open "
-                            + "at runtime, LOD being authoring-only because LODGroup is not exposed to Udon, and the "
-                            + "ASTC and triangle budgets for Android. Use when a world runs badly, or before changing "
-                            + "batching, culling, LOD or texture settings. Do not use for Udon's own cost, which is "
-                            + "conduit-performance, for the bake, which is conduit-lighting, or for shader cost, which "
-                            + "is conduit-shaders.",
+                Name             = "conduit-rendering-cost",
+                File             = "conduit-rendering-cost.md",
+                Description      = "Use when profiling or reducing world render cost: Built-in pipeline, batching, GPU instancing, occlusion culling, LOD, and Android budgets. Not Udon CPU.",
+                IndexDescription = "What a world costs to RENDER and how to cut it: measuring with Conduit's own profiler "
+                                 + "verbs and why Deep Profile answers which call rather than how expensive, why a VRChat "
+                                 + "world is Built-in pipeline so no URP or SRP Batcher advice applies at all, static "
+                                 + "batching and GPU instancing and why the material is the batch boundary, occlusion "
+                                 + "culling including the transparent-occluder trap and the OcclusionPortal Udon can open "
+                                 + "at runtime, LOD being authoring-only because LODGroup is not exposed to Udon, and the "
+                                 + "ASTC and triangle budgets for Android. Use when a world runs badly, or before changing "
+                                 + "batching, culling, LOD or texture settings. Do not use for Udon's own cost, which is "
+                                 + "conduit-performance, for the bake, which is conduit-lighting, or for shader cost, which "
+                                 + "is conduit-shaders.",
             },
             new Subject
             {
-                Name        = "conduit-video",
-                File        = "conduit-video.md",
-                Description = "Bundled video in a world: what Udon can and cannot do with VideoPlayer, showing many "
-                            + "animations from ONE decoder by cropping a grid video with RawImage.uvRect, why that beats a "
-                            + "sprite flipbook on size, and the VP8 and alpha rules for encoding it. Use when adding video, "
-                            + "animating a UI element, or choosing between video and a flipbook. Do not use for URL-streamed "
-                            + "video players, which are conduit-video-players.",
+                Name             = "conduit-video",
+                File             = "conduit-video.md",
+                Description      = "Use when adding bundled VideoClips, cropping grid videos with RawImage.uvRect, or encoding VP8/alpha animations. Not URL-streamed video players.",
+                IndexDescription = "Bundled video in a world: what Udon can and cannot do with VideoPlayer, showing many "
+                                 + "animations from ONE decoder by cropping a grid video with RawImage.uvRect, why that beats a "
+                                 + "sprite flipbook on size, and the VP8 and alpha rules for encoding it. Use when adding video, "
+                                 + "animating a UI element, or choosing between video and a flipbook. Do not use for URL-streamed "
+                                 + "video players, which are conduit-video-players.",
             },
             new Subject
             {
-                Name        = "conduit-video-players",
-                File        = "conduit-video-players.md",
-                Description = "URL video players: why BaseVRCVideoPlayer is the ONLY player type Udon can call so "
-                            + "resolution, autoplay and AVPro's speaker are Inspector-only, which parts of VRChat's "
-                            + "built-in resync are actually exposed, why PlayURL never propagates so every client must "
-                            + "play from synced state, why a seek before OnVideoReady is ignored, syncing a server clock "
-                            + "stamp instead of a position and why the milliseconds call wraps, which VideoError values "
-                            + "are worth retrying, and stabilising AVPro's flickering texture. Use when building or "
-                            + "fixing a player that streams a VRCUrl, or when choosing between the two players. Do not "
-                            + "use for bundled VideoClips, which are conduit-video.",
+                Name             = "conduit-video-players",
+                File             = "conduit-video-players.md",
+                Description      = "Use when building or fixing URL video players (BaseVRCVideoPlayer, AVPro, synced PlayURL, OnVideoReady seek, server clock, retries). Not bundled clips.",
+                IndexDescription = "URL video players: why BaseVRCVideoPlayer is the ONLY player type Udon can call so "
+                                 + "resolution, autoplay and AVPro's speaker are Inspector-only, which parts of VRChat's "
+                                 + "built-in resync are actually exposed, why PlayURL never propagates so every client must "
+                                 + "play from synced state, why a seek before OnVideoReady is ignored, syncing a server clock "
+                                 + "stamp instead of a position and why the milliseconds call wraps, which VideoError values "
+                                 + "are worth retrying, and stabilising AVPro's flickering texture. Use when building or "
+                                 + "fixing a player that streams a VRCUrl, or when choosing between the two players. Do not "
+                                 + "use for bundled VideoClips, which are conduit-video.",
             },
             new Subject
             {
-                Name        = "conduit-testing",
-                File        = "conduit-testing.md",
-                Description = "Verifying a world actually works: why ClientSim cannot validate networking at all and "
-                            + "where it actively lies, using Build and Test with several real clients, the Build and "
-                            + "Reload fast loop that reuses the running client, the three-client late-joiner procedure "
-                            + "that catches most sync bugs, and where the VRChat client writes its own log. Use when "
-                            + "planning how to verify a networked behaviour or before claiming one works. Do not use for "
-                            + "compiling and reading the console, which is conduit-compile-console.",
+                Name             = "conduit-testing",
+                File             = "conduit-testing.md",
+                Description      = "Use when planning how to verify networked worlds: ClientSim limits, multi-client Build and Test/Reload, 3-client late-joiner tests, client logs.",
+                IndexDescription = "Verifying a world actually works: why ClientSim cannot validate networking at all and "
+                                 + "where it actively lies, using Build and Test with several real clients, the Build and "
+                                 + "Reload fast loop that reuses the running client, the three-client late-joiner procedure "
+                                 + "that catches most sync bugs, and where the VRChat client writes its own log. Use when "
+                                 + "planning how to verify a networked behaviour or before claiming one works. Do not use for "
+                                 + "compiling and reading the console, which is conduit-compile-console.",
             },
             new Subject
             {
-                Name        = "conduit-vrc-input",
-                File        = "conduit-vrc-input.md",
-                Description = "Driving the player and handling pickups in play mode through the bridge: pickup auto-hold, "
-                            + "measuring a hold offset and computing a placement, and which ClientSim reads cannot be "
-                            + "trusted. Use when driving the player, grabbing or placing a pickup, or exercising a world "
-                            + "gimmick in play mode. Do not use for editing scenes or code outside play mode.",
+                Name             = "conduit-vrc-input",
+                File             = "conduit-vrc-input.md",
+                Description      = "Use when driving the player, grabbing or placing pickups, or testing gimmicks in Play Mode via the bridge (auto-hold, offsets, ClientSim reads).",
+                IndexDescription = "Driving the player and handling pickups in play mode through the bridge: pickup auto-hold, "
+                                 + "measuring a hold offset and computing a placement, and which ClientSim reads cannot be "
+                                 + "trusted. Use when driving the player, grabbing or placing a pickup, or exercising a world "
+                                 + "gimmick in play mode. Do not use for editing scenes or code outside play mode.",
             },
             new Subject
             {
-                Name        = "conduit-assets-prefabs",
-                File        = "conduit-assets-prefabs.md",
-                Description = "Assets, prefabs and scenes: why asset moves must go through the editor, editing prefabs in "
-                            + "Prefab Mode rather than through a scene instance, prefab linkage and unpack modes, standing "
-                            + "up a new world scene, and hand-editing a unitypackage. Use when moving, renaming or deleting "
-                            + "an asset, editing a prefab, or creating a scene. Do not use for code-only edits.",
+                Name             = "conduit-assets-prefabs",
+                File             = "conduit-assets-prefabs.md",
+                Description      = "Use when moving, renaming, or deleting assets, editing prefabs in Prefab Mode, unpacking prefabs, creating scenes, or editing unitypackages.",
+                IndexDescription = "Assets, prefabs and scenes: why asset moves must go through the editor, editing prefabs in "
+                                 + "Prefab Mode rather than through a scene instance, prefab linkage and unpack modes, standing "
+                                 + "up a new world scene, and hand-editing a unitypackage. Use when moving, renaming or deleting "
+                                 + "an asset, editing a prefab, or creating a scene. Do not use for code-only edits.",
             },
             new Subject
             {
-                Name        = "conduit-editors",
-                File        = "conduit-editors.md",
-                Description = "Custom inspectors and editor tooling for this project: the mandatory branded custom editor "
-                            + "per behaviour, editor namespaces and folders, HelpBox usage, and the ShaderGUI duplicate-header "
-                            + "rule. Use when writing or editing a custom inspector, a ShaderGUI, or any editor script. Do "
-                            + "not use for runtime behaviour code.",
+                Name             = "conduit-editors",
+                File             = "conduit-editors.md",
+                Description      = "Use when writing or editing custom inspectors, ShaderGUIs, or editor scripts: mandatory branded editors, namespaces, folders, and HelpBoxes.",
+                IndexDescription = "Custom inspectors and editor tooling for this project: the mandatory branded custom editor "
+                                 + "per behaviour, editor namespaces and folders, HelpBox usage, and the ShaderGUI duplicate-header "
+                                 + "rule. Use when writing or editing a custom inspector, a ShaderGUI, or any editor script. Do "
+                                 + "not use for runtime behaviour code.",
             },
             new Subject
             {
-                Name        = "conduit-inspector-examples",
-                File        = "conduit-inspector-examples.md",
-                Description = "The working UI Toolkit inspector framework shipped in Conduit's Examples folder and the ten "
-                            + "demo behaviours that exercise every attribute in it, with an index saying which example draws "
-                            + "which control, and the UI Toolkit traps they already solved: deferred repaint, USS tie-breaks, "
-                            + "tinting an opaque sprite, IMGUI-backed controls, loading an asset by GUID, and progress that "
-                            + "survives a panel rebuild. Use BEFORE "
-                            + "writing any inspector control, grouping, validation, picker, preview or collection UI, and "
-                            + "instead of writing one from memory. Do not use for the project's editor CONVENTIONS - namespaces, "
-                            + "folders, the mandatory editor per behaviour, ShaderGUI - which are conduit-editors.",
+                Name             = "conduit-inspector-examples",
+                File             = "conduit-inspector-examples.md",
+                Description      = "Use before writing any UI Toolkit inspector control, picker, preview, or collection UI: Conduit's shipped Examples framework and solved UI Toolkit traps.",
+                IndexDescription = "The working UI Toolkit inspector framework shipped in Conduit's Examples folder and the ten "
+                                 + "demo behaviours that exercise every attribute in it, with an index saying which example draws "
+                                 + "which control, and the UI Toolkit traps they already solved: deferred repaint, USS tie-breaks, "
+                                 + "tinting an opaque sprite, IMGUI-backed controls, loading an asset by GUID, and progress that "
+                                 + "survives a panel rebuild. Use BEFORE "
+                                 + "writing any inspector control, grouping, validation, picker, preview or collection UI, and "
+                                 + "instead of writing one from memory. Do not use for the project's editor CONVENTIONS - namespaces, "
+                                 + "folders, the mandatory editor per behaviour, ShaderGUI - which are conduit-editors.",
             },
             new Subject
             {
-                Name        = "conduit-diagnostics",
-                File        = "conduit-diagnostics.md",
-                Description = "The mandatory diagnostic and design sequences for this project, each producing named "
-                            + "checkpoints in your output. Use when diagnosing a bug whose cause you did not directly "
-                            + "observe, when a first fix failed, or before building anything non-trivial. Do not use for a "
-                            + "change whose mechanism you have already observed.",
+                Name             = "conduit-diagnostics",
+                File             = "conduit-diagnostics.md",
+                Description      = "Use when diagnosing an unobserved bug, when a first fix failed, or before non-trivial design work: mandatory diagnostic and design checkpoints.",
+                IndexDescription = "The mandatory diagnostic and design sequences for this project, each producing named "
+                                 + "checkpoints in your output. Use when diagnosing a bug whose cause you did not directly "
+                                 + "observe, when a first fix failed, or before building anything non-trivial. Do not use for a "
+                                 + "change whose mechanism you have already observed.",
             },
             new Subject
             {
-                Name        = "conduit-creator-economy",
-                File        = "conduit-creator-economy.md",
-                Description = "VRChat Creator Economy through Udon: which VRC.Economy members are actually exposed, "
-                            + "ownership and purchase callbacks, supporter boards via ListProductOwners, authoring the "
-                            + "UdonProduct asset, and the listing-id versus product-id trap. Use when touching products, "
-                            + "listings, purchases, or ownership. Do not use for general UI or networking work.",
+                Name             = "conduit-creator-economy",
+                File             = "conduit-creator-economy.md",
+                Description      = "Use when working with VRChat Creator Economy in Udon: VRC.Economy API, ownership/purchase callbacks, ListProductOwners, UdonProduct, listing IDs.",
+                IndexDescription = "VRChat Creator Economy through Udon: which VRC.Economy members are actually exposed, "
+                                 + "ownership and purchase callbacks, supporter boards via ListProductOwners, authoring the "
+                                 + "UdonProduct asset, and the listing-id versus product-id trap. Use when touching products, "
+                                 + "listings, purchases, or ownership. Do not use for general UI or networking work.",
             },
             new Subject
             {
-                Name        = "conduit-animator",
-                File        = "conduit-animator.md",
-                Description = "Authoring AnimatorControllers, AvatarMasks and AnimationClips through Conduit's native verbs "
-                            + "instead of throwaway editor scripts, and the traps their signatures cannot tell you: the "
-                            + "only full-graph read-back, why a parameter's type cannot be changed in place, float equality "
-                            + "conditions that never fire, blend-tree thresholds silently recomputed on assignment, and "
-                            + "layer and parameter arrays that come back as copies. Use when creating or editing an "
-                            + "animator, mask, or animation clip. Do not use for runtime animation code, or to look up a "
-                            + "verb's payload, which the catalogue publishes.",
+                Name             = "conduit-animator",
+                File             = "conduit-animator.md",
+                Description      = "Use when creating or editing AnimatorControllers, AvatarMasks, or AnimationClips via Conduit verbs: full-graph read-back, parameter/blend-tree traps.",
+                IndexDescription = "Authoring AnimatorControllers, AvatarMasks and AnimationClips through Conduit's native verbs "
+                                 + "instead of throwaway editor scripts, and the traps their signatures cannot tell you: the "
+                                 + "only full-graph read-back, why a parameter's type cannot be changed in place, float equality "
+                                 + "conditions that never fire, blend-tree thresholds silently recomputed on assignment, and "
+                                 + "layer and parameter arrays that come back as copies. Use when creating or editing an "
+                                 + "animator, mask, or animation clip. Do not use for runtime animation code, or to look up a "
+                                 + "verb's payload, which the catalogue publishes.",
             },
             new Subject
             {
-                Name        = "conduit-bridge-authoring",
-                File        = "conduit-bridge-authoring.md",
-                Description = "The RULES for writing Conduit's own code, and nothing describing what that code "
-                            + "currently does: the contract every command must meet, how a blocking verb answers and "
-                            + "survives a domain reload, how work outliving its own call reports back, the traps in "
-                            + "writing values and references, and how a change reaches a connected client. Use when "
-                            + "adding or changing a Conduit bridge command or the MCP server. Do not use to look up "
-                            + "what an existing verb accepts, which the catalogue publishes from the verb's own "
-                            + "signature, or how a class works, which is that class's summary.",
+                Name             = "conduit-bridge-authoring",
+                File             = "conduit-bridge-authoring.md",
+                Description      = "Use when adding or modifying Conduit bridge commands or the MCP server: command contracts, blocking verbs, domain reload survival, value/ref writing.",
+                IndexDescription = "The RULES for writing Conduit's own code, and nothing describing what that code "
+                                 + "currently does: the contract every command must meet, how a blocking verb answers and "
+                                 + "survives a domain reload, how work outliving its own call reports back, the traps in "
+                                 + "writing values and references, and how a change reaches a connected client. Use when "
+                                 + "adding or changing a Conduit bridge command or the MCP server. Do not use to look up "
+                                 + "what an existing verb accepts, which the catalogue publishes from the verb's own "
+                                 + "signature, or how a class works, which is that class's summary.",
+                Splits           = new[]
+                {
+                    new ReferenceSplit
+                    {
+                        FileName   = "async-values-and-deployment.md",
+                        WhenToRead = "Reporting async work outliving its call, writing serialized values/references, deploying a bridge change, or editor-side traps",
+                        Headings   = new[]
+                        {
+                            "## Reporting work that outlives its own call",
+                            "## Writing values and references",
+                            "## Deploying a bridge change",
+                            "## Editor-side traps",
+                        },
+                    },
+                },
             },
             new Subject
             {
-                Name        = "conduit-todo",
-                File        = "conduit-todo.md",
-                Description = "The Conduit backlog, and ONLY what is unfinished: open bridge bugs, undiagnosed "
-                            + "conditions, unanswered questions, and wanted verbs. Use when picking up work on Conduit "
-                            + "itself, or when one of the known open conditions appears while working. Do not use for "
-                            + "ordinary project work.",
+                Name             = "conduit-todo",
+                File             = "conduit-todo.md",
+                Description      = "Use when picking up work on Conduit itself or hitting a known open bridge bug, undiagnosed condition, or wanted verb. Not project work.",
+                IndexDescription = "The Conduit backlog, and ONLY what is unfinished: open bridge bugs, undiagnosed "
+                                 + "conditions, unanswered questions, and wanted verbs. Use when picking up work on Conduit "
+                                 + "itself, or when one of the known open conditions appears while working. Do not use for "
+                                 + "ordinary project work.",
             },
             new Subject
             {
-                Name        = "conduit-doc-style",
-                File        = "conduit-doc-style.md",
-                Description = "House rules for writing the Conduit convention documents themselves: what belongs in the "
-                            + "injected index versus a subject file, bullet length, keeping the discriminator and cutting "
-                            + "the narration, and deleting resolved entries. Use when adding to, editing, or reorganising "
-                            + "any conduit-*.md file. Do not use when merely reading them.",
+                Name             = "conduit-doc-style",
+                File             = "conduit-doc-style.md",
+                Description      = "Use when adding to, editing, or reorganising any conduit-*.md convention doc: index vs subject scope, bullet rules, and retiring entries.",
+                IndexDescription = "House rules for writing the Conduit convention documents themselves: what belongs in the "
+                                 + "injected index versus a subject file, bullet length, keeping the discriminator and cutting "
+                                 + "the narration, and deleting resolved entries. Use when adding to, editing, or reorganising "
+                                 + "any conduit-*.md file. Do not use when merely reading them.",
+            },
+            new Subject
+            {
+                Name             = "conduit-guide",
+                File             = "conduit-guide.md",
+                Description      = "Use when explaining how to use Conduit: opening the ItsRenji/Conduit window, connecting AI clients, skills auto-sync, hooks, and file history. Not bridge code.",
+                IndexDescription = "User and setup guide for the Conduit Unity window: opening ItsRenji/Conduit, connecting "
+                                 + "Claude Desktop, Cursor, Antigravity, Codex, and OpenCode, what each card button and "
+                                 + "status chip means, where skills and hooks live, how automatic skill/hook syncing works, "
+                                 + "and configuring the File History storage budget. Use when helping a user set up or use "
+                                 + "Conduit. Do not use for authoring Conduit bridge code, which is conduit-bridge-authoring.",
             },
         };
 
@@ -691,6 +946,17 @@ namespace ItsRenji.Conduit
                 {
                     return false;
                 }
+
+                if (subject.Splits != null)
+                {
+                    foreach (ReferenceSplit split in subject.Splits)
+                    {
+                        if (!File.Exists(Path.Combine(root, subject.Name, "references", split.FileName)))
+                        {
+                            return false;
+                        }
+                    }
+                }
             }
 
             foreach (string name in VendoredNames())
@@ -753,11 +1019,30 @@ namespace ItsRenji.Conduit
             {
                 string source = Path.Combine(DocsRoot(), subject.File);
                 string target = Path.Combine(root, subject.Name, "SKILL.md");
-                if (File.Exists(source) && File.Exists(target)
-                    && File.GetLastWriteTimeUtc(source) > File.GetLastWriteTimeUtc(target))
+                if (!File.Exists(source) || !File.Exists(target)) continue;
+
+                DateTime sourceWritten = File.GetLastWriteTimeUtc(source);
+                if (sourceWritten > File.GetLastWriteTimeUtc(target))
                 {
                     return true;
                 }
+
+                if (subject.Splits != null)
+                {
+                    foreach (ReferenceSplit split in subject.Splits)
+                    {
+                        string refTarget = Path.Combine(root, subject.Name, "references", split.FileName);
+                        if (!File.Exists(refTarget) || sourceWritten > File.GetLastWriteTimeUtc(refTarget))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            if (ConduitAntigravityGate.IsStale(client))
+            {
+                return true;
             }
 
             foreach (string name in VendoredNames())
@@ -825,33 +1110,10 @@ namespace ItsRenji.Conduit
             foreach (Subject subject in Subjects)
             {
                 builder.Append("- **`").Append(subject.File).Append("`** - ")
-                       .Append(subject.Description).Append('\n');
+                       .Append(subject.IndexDescription).Append('\n');
             }
 
             return builder.ToString().TrimEnd();
-        }
-
-        /// <summary>
-        /// Builds the compact sibling table embedded in every generated skill. A loaded skill has already
-        /// resolved its own subject, so what it needs is a sideways pointer rather than the descriptions
-        /// again.
-        /// </summary>
-        /// <returns>Markdown table of every subject document.</returns>
-        private static string BuildLookupTable()
-        {
-            var builder = new StringBuilder();
-            builder.Append("| Sibling subject | Owns |\n| --- | --- |\n");
-            foreach (Subject subject in Subjects)
-            {
-                // First sentence only: the scope clause, without the use-when and do-not-use-for triggers.
-                string description = subject.Description;
-                int stop = description.IndexOf(". ", StringComparison.Ordinal);
-                string owns = stop > 0 ? description.Substring(0, stop) : description;
-
-                builder.Append("| `").Append(subject.File).Append("` | ").Append(owns).Append(" |\n");
-            }
-
-            return builder.ToString();
         }
 
         /// <summary>
@@ -979,19 +1241,8 @@ namespace ItsRenji.Conduit
                 string folder = Path.Combine(root, subject.Name);
                 Directory.CreateDirectory(folder);
 
-                var builder = new StringBuilder();
-                builder.Append("---\n");
-                builder.Append("name: ").Append(subject.Name).Append('\n');
-                builder.Append("description: ").Append(Quote(subject.Description)).Append('\n');
-                builder.Append("---\n\n");
-                builder.Append("<!-- GENERATED by the Conduit window from ").Append(subject.File);
-                builder.Append(". Edit that document, then press Connect again to regenerate. -->\n\n");
-                builder.Append("> Where a fact does NOT belong to this subject, file it against the owner below\n");
-                builder.Append("> rather than here. Full descriptions live in `").Append(INDEX_FILE).Append("`.\n\n");
-                builder.Append(BuildLookupTable()).Append('\n');
-                builder.Append(File.ReadAllText(source).Replace("\r\n", "\n").TrimEnd()).Append('\n');
-
-                File.WriteAllText(Path.Combine(folder, "SKILL.md"), builder.ToString(), new UTF8Encoding(false));
+                string rawSource = File.ReadAllText(source).Replace("\r\n", "\n").TrimEnd();
+                WriteSubjectSkill(folder, subject, rawSource);
                 written.Add(subject.Name);
             }
 
@@ -1148,6 +1399,187 @@ namespace ItsRenji.Conduit
         #endregion
 
         #region Helpers
+
+        /// <summary>
+        /// Writes a subject skill's SKILL.md and any lossless references/*.md files sliced by exact level-2
+        /// headings, pruning stale reference files from earlier installs.
+        /// </summary>
+        /// <param name="folder">Target skill folder.</param>
+        /// <param name="subject">Subject registration entry.</param>
+        /// <param name="rawSource">LF-normalized, trimmed source document text.</param>
+        private static void WriteSubjectSkill(string folder, Subject subject, string rawSource)
+        {
+            var utf8 = new UTF8Encoding(false);
+            string refsDir = Path.Combine(folder, "references");
+
+            var builder = new StringBuilder();
+            builder.Append("---\n");
+            builder.Append("name: ").Append(subject.Name).Append('\n');
+            builder.Append("description: ").Append(Quote(subject.Description)).Append('\n');
+            builder.Append("metadata:\n");
+            builder.Append("  author: ItsRenji\n");
+            builder.Append("  tags: [unity, vrchat, conduit]\n");
+            builder.Append("---\n\n");
+            builder.Append("<!-- GENERATED by the Conduit window from ").Append(subject.File);
+            builder.Append(". Edit that document, then press Connect again to regenerate. -->\n\n");
+
+            if (subject.Splits == null || subject.Splits.Length == 0)
+            {
+                if (Directory.Exists(refsDir))
+                {
+                    Directory.Delete(refsDir, true);
+                }
+
+                builder.Append(rawSource).Append('\n');
+                File.WriteAllText(Path.Combine(folder, "SKILL.md"), builder.ToString(), utf8);
+                return;
+            }
+
+            var extractedHeadings = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ReferenceSplit split in subject.Splits)
+            {
+                foreach (string heading in split.Headings)
+                {
+                    extractedHeadings.Add(heading);
+                }
+            }
+
+            string preamble;
+            List<KeyValuePair<string, string>> sections = SplitMarkdownSections(rawSource, extractedHeadings, out preamble);
+
+            var sectionByHeading = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> pair in sections)
+            {
+                sectionByHeading[pair.Key] = pair.Value;
+            }
+
+            Directory.CreateDirectory(refsDir);
+            var writtenRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (ReferenceSplit split in subject.Splits)
+            {
+                var refBuilder = new StringBuilder();
+                foreach (string heading in split.Headings)
+                {
+                    string sectionBody;
+                    if (!sectionByHeading.TryGetValue(heading, out sectionBody))
+                    {
+                        Debug.LogError(
+                            "[ConduitSkills] Split heading '" + heading + "' not found in " + subject.File
+                            + " while generating " + subject.Name + "/references/" + split.FileName + ".");
+                        continue;
+                    }
+
+                    if (refBuilder.Length > 0) refBuilder.Append('\n');
+                    refBuilder.Append(sectionBody);
+                }
+
+                string refPath = Path.Combine(refsDir, split.FileName);
+                File.WriteAllText(refPath, refBuilder.ToString().TrimEnd() + "\n", utf8);
+                writtenRefs.Add(split.FileName);
+            }
+
+            foreach (string existing in Directory.GetFiles(refsDir, "*.md"))
+            {
+                if (!writtenRefs.Contains(Path.GetFileName(existing)))
+                {
+                    File.Delete(existing);
+                }
+            }
+
+            if (preamble.Length > 0)
+            {
+                builder.Append(preamble.TrimEnd()).Append("\n\n");
+            }
+
+            builder.Append("## Reference files\n\n");
+            builder.Append("Detailed sections from `").Append(subject.File)
+                   .Append("` are split verbatim into `references/` to stay within harness read caps (enforced by Conduit's doc-gate hook):\n\n");
+            builder.Append("| File | Read when | Sections |\n| --- | --- | --- |\n");
+            foreach (ReferenceSplit split in subject.Splits)
+            {
+                var strippedHeadings = new string[split.Headings.Length];
+                for (int i = 0; i < split.Headings.Length; i++)
+                {
+                    string h = split.Headings[i];
+                    if (h.StartsWith("### ", StringComparison.Ordinal)) strippedHeadings[i] = h.Substring(4);
+                    else if (h.StartsWith("## ", StringComparison.Ordinal)) strippedHeadings[i] = h.Substring(3);
+                    else strippedHeadings[i] = h;
+                }
+
+                builder.Append("| `references/").Append(split.FileName).Append("` | ")
+                       .Append(split.WhenToRead).Append(" | ")
+                       .Append(string.Join("; ", strippedHeadings)).Append(" |\n");
+            }
+
+            foreach (KeyValuePair<string, string> pair in sections)
+            {
+                if (extractedHeadings.Contains(pair.Key)) continue;
+                builder.Append('\n').Append(pair.Value.TrimEnd()).Append('\n');
+            }
+
+            File.WriteAllText(Path.Combine(folder, "SKILL.md"), builder.ToString().TrimEnd() + "\n", utf8);
+        }
+
+        /// <summary>
+        /// Splits a markdown document into its preamble and exact heading sections without modifying a single
+        /// character of section content. Always splits on "## " lines, and also splits on any "### " line
+        /// explicitly named in <paramref name="splitHeadings"/>.
+        /// </summary>
+        /// <param name="text">LF-normalized markdown document.</param>
+        /// <param name="splitHeadings">Set of headings targeted by ReferenceSplit rules.</param>
+        /// <param name="preamble">Receives everything before the first "## " line.</param>
+        /// <returns>Ordered list of (heading line, full verbatim section text) pairs.</returns>
+        private static List<KeyValuePair<string, string>> SplitMarkdownSections(
+            string text,
+            HashSet<string> splitHeadings,
+            out string preamble)
+        {
+            string[] lines = text.Split('\n');
+            var preambleBuilder = new StringBuilder();
+            var sections = new List<KeyValuePair<string, string>>();
+
+            string currentHeading = null;
+            var currentBody = new StringBuilder();
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                bool isBoundary = line.StartsWith("## ", StringComparison.Ordinal)
+                    || (currentHeading != null
+                        && line.StartsWith("### ", StringComparison.Ordinal)
+                        && splitHeadings != null
+                        && splitHeadings.Contains(line));
+
+                if (isBoundary)
+                {
+                    if (currentHeading != null)
+                    {
+                        sections.Add(new KeyValuePair<string, string>(currentHeading, currentBody.ToString()));
+                        currentBody.Length = 0;
+                    }
+
+                    currentHeading = line;
+                    currentBody.Append(line).Append('\n');
+                }
+                else if (currentHeading == null)
+                {
+                    preambleBuilder.Append(line).Append('\n');
+                }
+                else
+                {
+                    currentBody.Append(line).Append('\n');
+                }
+            }
+
+            if (currentHeading != null)
+            {
+                sections.Add(new KeyValuePair<string, string>(currentHeading, currentBody.ToString()));
+            }
+
+            preamble = preambleBuilder.ToString();
+            return sections;
+        }
 
         /// <summary>
         /// Emits a YAML double-quoted scalar. Descriptions are long single-line prose, and a bare scalar

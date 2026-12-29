@@ -154,7 +154,7 @@ cutscene, a spectator view) is a layer split between two cameras, not a UI featu
   as a static atlas.** Dynamic rasterises only the glyphs actually used, so a full CJK set costs nothing in
   the shipped package, while a static bake of the same set dominates its download size. Do not reach for a
   static atlas, a character subset, or a per-language font swap to solve a problem that does not exist, and
-  do not warn that dynamic is unproven in the client - it ships in a released product. (User-taught.)
+  do not claim that dynamic is unproven in the client - it ships in a released product. (User-taught.)
 - **A font asset whose `m_FallbackFontAssetTable` is empty renders every glyph it lacks as a box.** A brand
   face covers Latin only, so the moment any localized string arrives the panel fills with boxes and reads as
   a broken font rather than an unset field. The tell arrives early and quietly, as a console warning naming

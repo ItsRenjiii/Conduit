@@ -176,13 +176,13 @@
   costs one scan at load, and is the right answer for a target the Inspector cannot reach; a `Find` inside
   `Update` scans the whole scene every frame.
 - **The stronger argument against `Find` is not speed, it is silence.** It couples behaviour to a string
-  literal, so renaming the target returns `null` with no error and no warning. A serialized reference
+  literal, so renaming the target returns `null` silently with no error or console log. A serialized reference
   breaks VISIBLY in the Inspector as `Missing`, before anyone joins the world.
 
 ## Two string-keyed APIs that fail silently
 
 - **`SetProgramVariable(string, object)` on `IUdonEventReceiver` writes a field on another behaviour by
-  NAME, and a mismatched name simply does nothing.** No error, no warning - the receiver just sees the
+  NAME, and a mismatched name simply does nothing.** No error, nothing logged - the receiver just sees the
   old value, which usually reads as null. It is genuinely useful for handing a value across before a
   `SendCustomEvent`, but the field name is an unchecked contract between two files: keep the literal in a
   `const` next to the field it targets. (SDK 3.10.5)
