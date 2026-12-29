@@ -15,7 +15,7 @@ using UnityEngine.UIElements;
 namespace ItsRenji.Conduit
 {
     /// <summary>
-    /// Non-blocking branded utility window that notifies the user when a newer
+    /// Non-blocking branded editor window that notifies the user when a newer
     /// Conduit package version is published on the ItsRenji VPM listing.
     /// </summary>
     internal sealed class ConduitUpdateWindow : EditorWindow
@@ -42,23 +42,23 @@ namespace ItsRenji.Conduit
         private static Texture2D _logo;
 
         /// <summary>Installed package version displayed in the release card.</summary>
-        private string _installedVersion = string.Empty;
+        [SerializeField] private string _installedVersion = string.Empty;
 
         /// <summary>Latest published package version displayed in the release card.</summary>
-        private string _latestVersion = string.Empty;
+        [SerializeField] private string _latestVersion = string.Empty;
 
         #endregion
 
         #region Public API
 
         /// <summary>
-        /// Opens or focuses the update notification utility window with the supplied versions.
+        /// Opens or focuses the update notification editor window with the supplied versions.
         /// </summary>
         /// <param name="installedVersion">Currently installed Conduit version.</param>
         /// <param name="latestVersion">Latest published Conduit version.</param>
         internal static void ShowPopup(string installedVersion, string latestVersion)
         {
-            ConduitUpdateWindow window = GetWindow<ConduitUpdateWindow>(true, WINDOW_TITLE, true);
+            ConduitUpdateWindow window = GetWindow<ConduitUpdateWindow>(false, WINDOW_TITLE, true);
             window._installedVersion = installedVersion;
             window._latestVersion = latestVersion;
 
@@ -66,8 +66,7 @@ namespace ItsRenji.Conduit
             window.minSize = size;
             window.maxSize = size;
             window.RebuildUI();
-            window.ShowUtility();
-            window.Focus();
+            window.Show();
         }
 
         #endregion

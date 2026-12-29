@@ -16,6 +16,7 @@ using Microsoft.Win32;
 #endif
 using Newtonsoft.Json.Linq;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.Networking;
 using Debug = UnityEngine.Debug;
@@ -42,6 +43,12 @@ namespace ItsRenji.Conduit
         private const string PREF_SKIPPED_VERSION = "ItsRenji.Conduit.Update.SkippedVersion";
         private const string PREF_CACHED_ETAG = "ItsRenji.Conduit.Update.CachedETag";
         private const string SESSION_DISMISSED_VERSION = "ItsRenji.Conduit.Update.SessionDismissedVersion";
+
+        /// <summary>SessionState key holding the installed version latched while the editor was unfocused.</summary>
+        private const string SESSION_PENDING_INSTALLED_VERSION = "ItsRenji.Conduit.Update.PendingInstalledVersion";
+
+        /// <summary>SessionState key holding the latest version latched while the editor was unfocused.</summary>
+        private const string SESSION_PENDING_LATEST_VERSION = "ItsRenji.Conduit.Update.PendingLatestVersion";
 
         private const double INITIAL_DELAY_SECONDS = 8.0;       // wait for editor settle after domain reload
         private const double POLL_INTERVAL_SECONDS = 1800.0;    // 30 minutes between background checks
@@ -132,7 +139,8 @@ namespace ItsRenji.Conduit
         #region Public Helpers
 
         /// <summary>
-        /// Records a version as dismissed for the remainder of the current Unity session.
+        /// Records a version as dismissed for the remainder of the current Unity session
+        /// and clears any matching deferred update notification.
         /// </summary>
         /// <param name="version">Version string to mute until Unity restarts.</param>
         internal static void DismissForSession(string version)
@@ -144,10 +152,12 @@ namespace ItsRenji.Conduit
             }
 
             SessionState.SetString(SESSION_DISMISSED_VERSION, version);
+            ClearPendingUpdateIfMatching(version);
         }
 
         /// <summary>
-        /// Persists a version as skipped across Unity restarts.
+        /// Persists a version as skipped across Unity restarts and clears any matching
+        /// deferred update notification.
         /// </summary>
         /// <param name="version">Version string to skip permanently.</param>
         internal static void SkipVersion(string version)
@@ -160,6 +170,7 @@ namespace ItsRenji.Conduit
 
             EditorPrefs.SetString(PREF_SKIPPED_VERSION, version);
             SessionState.SetString(SESSION_DISMISSED_VERSION, version);
+            ClearPendingUpdateIfMatching(version);
         }
 
         /// <summary>
@@ -270,8 +281,8 @@ namespace ItsRenji.Conduit
         #region Update Loop & HTTP Poll
 
         /// <summary>
-        /// Polls the in-flight request or starts a scheduled background check when the
-        /// interval elapses and the editor is idle.
+        /// Polls the in-flight request, presents any deferred update notification once the
+        /// Unity Editor regains focus, or starts a scheduled background check when idle.
         /// </summary>
         private static void OnEditorUpdate()
         {
@@ -288,9 +299,74 @@ namespace ItsRenji.Conduit
             if (Application.isBatchMode) return;
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
             if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+
+            TryShowPendingUpdate();
+
             if (EditorApplication.timeSinceStartup < _nextCheckTime) return;
 
             StartVersionCheck(false);
+        }
+
+        /// <summary>
+        /// Presents a background update notification that was deferred while Unity was unfocused,
+        /// re-validating installed, skipped, and session-dismissed state before opening the window.
+        /// </summary>
+        private static void TryShowPendingUpdate()
+        {
+            if (!InternalEditorUtility.isApplicationActive) return;
+
+            string pendingLatest = SessionState.GetString(SESSION_PENDING_LATEST_VERSION, string.Empty);
+            if (string.IsNullOrEmpty(pendingLatest)) return;
+
+            string pendingInstalled = SessionState.GetString(SESSION_PENDING_INSTALLED_VERSION, string.Empty);
+            ClearPendingUpdate();
+
+            string installed = ReadInstalledVersion();
+            if (string.IsNullOrEmpty(installed))
+            {
+                if (!string.IsNullOrEmpty(pendingInstalled))
+                {
+                    Debug.LogError($"{LOG_PREFIX} Could not re-read installed Conduit version; falling back to latched version v{pendingInstalled}.");
+                    installed = pendingInstalled;
+                }
+                else
+                {
+                    Debug.LogError($"{LOG_PREFIX} Could not determine installed Conduit version while presenting deferred update v{pendingLatest}.");
+                    return;
+                }
+            }
+
+            if (CompareSemVer(pendingLatest, installed) <= 0) return;
+
+            string skipped = EditorPrefs.GetString(PREF_SKIPPED_VERSION, string.Empty);
+            if (string.Equals(skipped, pendingLatest, StringComparison.Ordinal)) return;
+
+            string sessionDismissed = SessionState.GetString(SESSION_DISMISSED_VERSION, string.Empty);
+            if (string.Equals(sessionDismissed, pendingLatest, StringComparison.Ordinal)) return;
+
+            ConduitUpdateWindow.ShowPopup(installed, pendingLatest);
+        }
+
+        /// <summary>
+        /// Clears any deferred update notification latched while the editor was unfocused.
+        /// </summary>
+        private static void ClearPendingUpdate()
+        {
+            SessionState.EraseString(SESSION_PENDING_INSTALLED_VERSION);
+            SessionState.EraseString(SESSION_PENDING_LATEST_VERSION);
+        }
+
+        /// <summary>
+        /// Clears the deferred update latch when it matches the specified version.
+        /// </summary>
+        /// <param name="version">Version string being dismissed or skipped.</param>
+        private static void ClearPendingUpdateIfMatching(string version)
+        {
+            string pendingLatest = SessionState.GetString(SESSION_PENDING_LATEST_VERSION, string.Empty);
+            if (string.Equals(pendingLatest, version, StringComparison.Ordinal))
+            {
+                ClearPendingUpdate();
+            }
         }
 
         /// <summary>
@@ -324,8 +400,8 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Processes the completed HTTP response, updates the cached ETag, and opens the
-        /// update window if a newer non-skipped version is published.
+        /// Processes the completed HTTP response, updates the cached ETag, and either opens the
+        /// update window immediately or latches the update in SessionState until Unity regains focus.
         /// </summary>
         private static void CompleteActiveRequest()
         {
@@ -404,8 +480,16 @@ namespace ItsRenji.Conduit
 
                     string sessionDismissed = SessionState.GetString(SESSION_DISMISSED_VERSION, string.Empty);
                     if (string.Equals(sessionDismissed, latest, StringComparison.Ordinal)) return;
+
+                    if (!InternalEditorUtility.isApplicationActive)
+                    {
+                        SessionState.SetString(SESSION_PENDING_INSTALLED_VERSION, installed);
+                        SessionState.SetString(SESSION_PENDING_LATEST_VERSION, latest);
+                        return;
+                    }
                 }
 
+                ClearPendingUpdate();
                 ConduitUpdateWindow.ShowPopup(installed, latest);
             }
             finally

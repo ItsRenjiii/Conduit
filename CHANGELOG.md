@@ -2,6 +2,12 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.29 - 2026-12-29
+
+### Fixed
+
+- Fixed `ConduitUpdateWindow` popping up on top of other applications while Unity was unfocused: `ConduitUpdateChecker` now defers background update notifications in `SessionState` until `InternalEditorUtility.isApplicationActive` is true (re-checking installed, skipped, and session-dismissed state on focus), and `ConduitUpdateWindow` now opens as a standard non-utility `EditorWindow` (`GetWindow(..., false, ...)` + `Show()`) with serialized version fields that survive domain reloads.
+
 ## 1.0.28 - 2026-12-29
 
 ### Fixed
