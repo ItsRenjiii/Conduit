@@ -1,0 +1,150 @@
+{
+  "skill_name": "conduit-networking",
+  "evals": [
+    {
+      "id": "manual-vs-continuous-mutual-exclusion",
+      "should_trigger": true,
+      "prompt": "A developer needs a single UdonSharpBehaviour to sync both a `string[]` scoreboard array and a smoothly interpolated `Vector3` position using `[UdonSynced(UdonSyncMode.Linear)]`. Why does this fail to compile and how should it be structured?",
+      "expected_output": "Explains that arrays sync only under `Manual` sync and interpolation (`Linear`/`Smooth`) works only under `Continuous` sync, and one behaviour cannot have both. Solves it by splitting the state across two behaviours on separate GameObjects (one Manual for arrays, one Continuous for interpolated transforms/vectors).",
+      "assertions": [
+        "Explains that arrays require Manual sync and interpolation requires Continuous sync, which are mutually exclusive on one behaviour",
+        "Splits the state across two behaviours on separate GameObjects"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "setowner-no-arbitration-and-ownership-request",
+      "should_trigger": true,
+      "prompt": "Explain why `Networking.SetOwner(localPlayer, gameObject)` does not prevent two players from stomping each other's state, and describe the exact behaviour of `OnOwnershipRequest(VRCPlayerApi requestingPlayer, VRCPlayerApi requestedOwner)`.",
+      "expected_output": "Explains that `SetOwner` arbitrates nothing by itself (any client can call it unless gated) and that `OnOwnershipRequest` runs on BOTH the requesting client and the current owner client at once, so returning false/true must be deterministic and evaluated consistently without assuming only the owner runs it.",
+      "assertions": [
+        "Explains that Networking.SetOwner performs no arbitration by itself",
+        "States that OnOwnershipRequest runs on both the requesting client and the current owner client"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "late-joiner-deserialization-side-effects",
+      "should_trigger": true,
+      "prompt": "A synced door plays a loud slam sound and spawns particles inside `OnDeserialization()` whenever `_isOpen` is true. Every late joiner hears 15 doors slam simultaneously on join. Explain why and write the clean fix.",
+      "expected_output": "Explains that late joiners receive the latest synced state snapshot in `OnDeserialization()` on join (not historical transitions), causing one-shot effects tied directly to current state to replay on join. Fixes it by tracking previous applied state / initializing baseline on first deserialization or separating visual state sync from transient effects.",
+      "assertions": [
+        "Explains that late joiners receive the current synced snapshot in OnDeserialization on join, replaying side effects",
+        "Fixes it by suppressing one-shot SFX/VFX on initial deserialization or tracking previous applied state"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "owner-does-not-receive-ondeserialization",
+      "should_trigger": true,
+      "prompt": "In a Manual-sync UdonSharpBehaviour, the owner mutates `[UdonSynced] private bool _isOn;` and calls `RequestSerialization()`, expecting `OnDeserialization()` to update the local lamp visual. Why does the lamp update for remote players but never for the owner?",
+      "expected_output": "Explains that `OnDeserialization()` never fires on the writing owner (or the first/sole player in an instance). Fixes it by calling a shared `ApplyState()` helper directly on the owner right after mutating the synced variable and calling `RequestSerialization()`, as well as inside `OnDeserialization()` for remote clients.",
+      "assertions": [
+        "Explains that OnDeserialization does not fire on the writing owner",
+        "Calls a shared ApplyState helper locally on the owner as well as inside OnDeserialization"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "network-callable-and-underscore-security",
+      "should_trigger": true,
+      "prompt": "Why is an unprefixed `public void ResetWorld()` method on an UdonSharpBehaviour a security vulnerability in VRChat, and how do you harden a remote reset endpoint so only the instance master or object owner can trigger it?",
+      "expected_output": "Explains that any unprefixed public parameterless method on an UdonBehaviour can be invoked remotely by any client via `SendCustomNetworkEvent`. Recommends prefixing local-only public methods with `_` (e.g. `_ResetLocal`) and using `[NetworkCallable]` with `NetworkCalling.InNetworkCall` and `NetworkCalling.CallingPlayer` authorization checks (verifying the caller is authorized before mutating state).",
+      "assertions": [
+        "Explains that unprefixed public parameterless methods are remotely invocable by any client",
+        "Recommends underscore-prefixing local-only public methods and validating NetworkCalling.InNetworkCall / CallingPlayer on [NetworkCallable] endpoints"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "network-callable-parameter-ceiling",
+      "should_trigger": true,
+      "prompt": "A developer wants to pass 10 parameters to a `[NetworkCallable]` method in UdonSharp. Will this work? Explain the structural limit and the clean workaround.",
+      "expected_output": "Explains that `[NetworkCallable]` has a hard ceiling of 8 parameters (matching `Event_Custom_1_Parameters` through `Event_Custom_8_Parameters` in the Udon event registry). Recommends packing related values into fewer parameters (bit-packing, compact arrays/strings, or synced state under Manual sync).",
+      "assertions": [
+        "Identifies the 8-parameter ceiling on [NetworkCallable]",
+        "Recommends packing values into fewer parameters or using Manual-synced state"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "vrcobjectpool-owner-only-silent-noop",
+      "should_trigger": true,
+      "prompt": "A non-owner player interacts with a button that calls `pool.TryToSpawn()`, and nothing happens with no exception logged. Explain why and write the proper ownership/request flow.",
+      "expected_output": "Explains that `VRCObjectPool` methods (`TryToSpawn`, `Return`, `Shuffle`) are owner-only and silently no-op for non-owners. Fixes it by either transferring ownership of the pool (`Networking.SetOwner`) before spawning or sending an authorized `[NetworkCallable]` request to `NetworkEventTarget.Owner` so the pool owner executes `TryToSpawn()`.",
+      "assertions": [
+        "Explains that VRCObjectPool methods are owner-only and silently no-op for non-owners",
+        "Transfers ownership before spawning or sends a [NetworkCallable] request to NetworkEventTarget.Owner"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "mixed-sync-modes-same-gameobject",
+      "should_trigger": true,
+      "prompt": "We placed a `Manual`-sync scoreboard behaviour (syncing a large array) on the same GameObject as a `Continuous`-sync transform behaviour, and sync suddenly broke/truncated. Why?",
+      "expected_output": "Explains that a GameObject carries only ONE sync method, so mixing different `UdonBehaviourSyncMode` values on the same GameObject forces one onto the other (dropping a Manual behaviour's ~280 KB budget down to Continuous's ~200-byte budget). Fixes it by placing behaviours with different sync modes on separate GameObjects.",
+      "assertions": [
+        "Explains that a GameObject shares one sync mode and mixing Manual with Continuous collapses the Manual byte budget",
+        "Fixes it by placing behaviours with different sync modes on separate GameObjects"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "synced-toggle-complete-pattern",
+      "should_trigger": true,
+      "prompt": "Write a complete, late-joiner-safe, Manual-sync UdonSharp toggle behaviour where any player can interact to flip a synced boolean and update a GameObject's active state.",
+      "expected_output": "Uses `[UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]`, `[UdonSynced] private bool _isOn;` (optionally with `[FieldChangeCallback]`), transfers ownership with `Networking.SetOwner(Networking.LocalPlayer, gameObject)` before mutating synced state, calls `RequestSerialization()`, renders initial state in `Start()`, and updates visuals for both the writing owner and remote/late-joining clients (either via a shared `ApplyState()` called locally and in `OnDeserialization()`, or via a `[FieldChangeCallback]` property setter assigned on the owner).",
+      "assertions": [
+        "Uses BehaviourSyncMode.Manual and a [UdonSynced] bool",
+        "Transfers ownership with Networking.SetOwner before mutating synced state and calls RequestSerialization()",
+        "Applies visual state for both the writing owner and remote/late-joining clients (via OnDeserialization + local call, or via a [FieldChangeCallback] property setter + Start defaults)"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "carrying-who-wrote-state",
+      "should_trigger": true,
+      "prompt": "How can a Manual-sync behaviour reliably tell all clients (including late joiners) WHICH player last pressed a button without relying on transient network events?",
+      "expected_output": "Stores the writer's `playerId` (e.g., `[UdonSynced] private int _lastPlayerId = -1;`) inside synced state rather than syncing a `VRCPlayerApi` reference or relying only on a transient network event, and resolves it on each client via `VRCPlayerApi.GetPlayerById(_lastPlayerId)` with `Utilities.IsValid` checks.",
+      "assertions": [
+        "Stores the writer's integer playerId in a [UdonSynced] field instead of a VRCPlayerApi reference",
+        "Resolves the player via VRCPlayerApi.GetPlayerById with Utilities.IsValid validation"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "negative-out-of-scope-udonsharp-syntax",
+      "should_trigger": false,
+      "expected_skill": null,
+      "prompt": "Does UdonSharp support `?.` null-conditional operators, jagged arrays `int[][]`, and `try/catch` blocks?",
+      "expected_output": "Handles the UdonSharp C# syntax question coherently on its own without falsely triggering or attributing language syntax rules to `conduit-networking`.",
+      "assertions": [
+        "Answers the UdonSharp syntax question coherently without falsely attributing C# language rules to conduit-networking"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "negative-out-of-scope-audio",
+      "should_trigger": false,
+      "expected_skill": null,
+      "prompt": "Why does my world's `VRC_SpatialAudioSource` sound different in Unity Play Mode compared to the live VRChat client?",
+      "expected_output": "Handles the world audio spatialization question coherently on its own without falsely triggering or attributing audio rules to `conduit-networking`.",
+      "assertions": [
+        "Answers the VRC_SpatialAudioSource Play Mode vs live client question coherently without falsely attributing audio rules to conduit-networking"
+      ],
+      "expected_tools": [],
+      "files": []
+    }
+  ]
+}

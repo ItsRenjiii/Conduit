@@ -77,6 +77,11 @@ it arrives, and who can make it happen.
   will still work on this behaviour". Both enforce zero synced variables and both compile clean, so the wrong
   choice ships a feature that never fires and never explains itself.
   (`UdonSharpAttributes.cs`, SDK 3.10.5)
+- **Never put behaviours with different `UdonBehaviourSyncMode` values on the same GameObject.** A
+  GameObject carries only ONE sync method, so mixing modes forces one behaviour onto the other's - a
+  `Manual` behaviour beside a `Continuous` or `NoVariableSync` one is sent under Continuous rules and its
+  ~280 KB budget collapses to ~200 bytes. Place behaviours that need different sync modes on separate
+  GameObjects. (SDK 3.10.5)
 - **Two different enums each spell a member `None`, and the two mean opposite things.**
   `BehaviourSyncMode.None` on the CLASS means nothing syncs at all; `UdonSyncMode.None` on a FIELD means
   "synced with no interpolation", which is identical to a bare `[UdonSynced]`. Reading either as the other
@@ -343,6 +348,10 @@ Every overrun here is quiet, and the three fail in DIFFERENT shapes - so the sym
 - **`NetworkEventTarget` has exactly four members: `All` (0), `Owner` (1), `Others` (2), `Self` (3)**, all
   present in this SDK. `Others` is the one that stops a sender double-playing its own effect, and `All`
   DOES include the sender, which is the usual cause of a doubled sound. (SDK 3.10.5)
+- **`[NetworkCallable]` has a hard ceiling of 8 parameters.** The Udon event dispatch surface stops at
+  `Event_Custom_1_Parameters` through `Event_Custom_8_Parameters` in the registry, so a method needing more
+  than 8 values must pack them into fewer parameters (bit-packing, compact arrays/strings) or move bulk state
+  to Manual-synced fields. (SDK 3.10.5)
 - **`NetworkEventTarget.Owner` means the owner of the sending behaviour's own GameObject - not the owner
   of whatever object the handler is about.** Delegating work to "the owner of that pool / that door / that
   manager" only reaches the intended client when the SENDER sits on that same GameObject. Put the

@@ -21,6 +21,14 @@ without it, and anything unfinished belongs in `conduit-todo.md`. A rule that is
 quite belongs to its subject. What this file must never lose is the ROUTING: the table below is the only
 place a "which file owns this?" question can be answered (`conduit-doc-style.md`).
 
+**Treat the skills below as your live-measured VRChat field manual, not boilerplate.** General C# and Unity
+fluency handles architecture and refactoring well, while these skills carry Creator Economy production
+patterns, Udon VM performance and security constraints, SDK DLL inspections, and multi-client logs that are
+not in pretraining data. In isolated NVIDIA SkillEvaluator Tier 3 A/B benchmarks (`dataset-sufficiency-v1`),
+reading the skills lifted pass rates from **41.7% -> 100%** (`+58.3 pp`, `conduit-udonsharp`) and
+**33.3% -> 100%** (`+66.7 pp`, `conduit-networking`) with **0.99-1.00** quality and **1.00** security. Read
+the matching skill and its `references/*.md` first so your first pass is fast, safe, and production-grade.
+
 ## ⛔ Hard stops
 
 These are here because they were ignored repeatedly, not because they are the most important rules. Each

@@ -1,0 +1,152 @@
+{
+  "skill_name": "conduit-udonsharp",
+  "evals": [
+    {
+      "id": "field-initializer-compile-time-trap",
+      "should_trigger": true,
+      "prompt": "A teammate wrote `private int _seed = Random.Range(0, 1000);` on an UdonSharpBehaviour and hit `TargetInvocationException ... RandomRangeInt can only be called from the main thread` pointing at a closing brace 25 lines lower. Explain the exact root cause in UdonSharp and write the corrected initialization pattern.",
+      "expected_output": "Explains that UdonSharp executes field initializers once at compile time via reflection off the main thread (folding non-guarded expressions into a shared compile-time constant across all instances and failing on main-thread-guarded Unity APIs with a misleading line number). Fixes it by keeping field initializers to compile-time constants and assigning runtime values in Start() or an idempotent EnsureInitialized() guard.",
+      "assertions": [
+        "States that UdonSharp evaluates field initializers once at compile time via reflection off the main thread",
+        "Notes that non-guarded expressions fold into a shared compile-time constant across instances",
+        "Moves runtime initialization into Start() or an idempotent EnsureInitialized() method"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "struct-mutating-method-silent-noop",
+      "should_trigger": true,
+      "prompt": "In UdonSharp, `Vector3 dir = new Vector3(3f, 4f, 0f); dir.Normalize();` compiles cleanly with no errors, yet `dir` still reads `(3, 4, 0)` at runtime. Why does this happen and how do you fix it?",
+      "expected_output": "Explains that struct mutating methods do nothing through Udon even though they compile cleanly, so the vector remains unchanged. Fixes it by assigning the value-returning property `dir = dir.normalized;`.",
+      "assertions": [
+        "Explains that mutating methods on structs compile in UdonSharp but silently do nothing at runtime",
+        "Fixes the code by assigning the value-returning property `dir = dir.normalized`"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "list-signature-only-vs-datalist",
+      "should_trigger": true,
+      "prompt": "Write an UdonSharp method that stores an arbitrary growing collection of integer player IDs and explain why `List<int>` fails even though `VRCPlayerApi.GetPlayersWithTag` mentions `List<int>` in its signature.",
+      "expected_output": "Explains that `List<T>` is a signature-only type in Udon (no exposed constructor, `Add`, or indexer, so `new List<int>()` fails whitelist compilation and `GetPlayersWithTag`'s return value cannot be read). Uses `VRC.SDK3.Data.DataList` (ideally pre-sized with capacity when known) or a plain typed array `int[]` instead.",
+      "assertions": [
+        "Explains that List<T> is a signature-only type in Udon with no exposed constructor, Add, or indexer",
+        "Uses VRC.SDK3.Data.DataList or a plain int[] array instead of List<int>"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "pseudo-struct-object-array-crash",
+      "should_trigger": true,
+      "prompt": "Someone suggested packing parallel fields into an `object[]` and casting it via `(MyBehaviour)(object)buffer` to simulate structs in UdonSharp because it compiles cleanly. Should we use this pattern? Explain what actually happens and write the safe UdonSharp alternative.",
+      "expected_output": "Rejects the `object[]` pseudo-struct cast: explains that while it compiles cleanly, at runtime it throws an uncatchable Udon runtime exception that halts the UdonBehaviour (since Udon has no try/catch). Recommends parallel typed arrays indexed by slot, which serialize, sync, and show in the Inspector safely.",
+      "assertions": [
+        "Explicitly rejects the `(MyBehaviour)(object)buffer` pseudo-struct cast",
+        "Explains that it compiles cleanly but halts the UdonBehaviour with an uncatchable runtime exception",
+        "Recommends parallel typed arrays indexed by slot"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "inactive-start-and-missing-awake",
+      "should_trigger": true,
+      "prompt": "A pooled UdonSharp panel starts inactive in the scene and caches references in `Awake()`. When another script activates it and calls a public method on it, every cached reference is null. Explain BOTH UdonSharp reasons why and write the exact initialization guard pattern.",
+      "expected_output": "Explains both causes: (1) `Awake()` does not exist in Udon (`Event_Awake` is absent from the registry, so it compiles as an uncalled private method), and (2) `Start()` never runs on a GameObject that starts inactive (and `Start()` order between behaviours is undefined). Provides an idempotent `Initialize()` / `EnsureInitialized()` guarded by `_initialized` called from `OnEnable`, `Start`, and every public entry point.",
+      "assertions": [
+        "Explains that Awake() does not exist in Udon (Event_Awake is absent so it never runs)",
+        "Explains that Start() never runs on a GameObject that starts inactive",
+        "Implements an idempotent _initialized guard called from OnEnable, Start, and public entry points"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "recursive-method-silent-heap-overwrite",
+      "should_trigger": true,
+      "prompt": "A recursive tree-walk method in UdonSharp compiles cleanly without any attribute, yet inner calls corrupt the outer call's local variables. Why did the compiler not reject it, and what is required to make recursion (and mutual A->B->A cycles) safe?",
+      "expected_output": "Explains that `[RecursiveMethod]` is an emit switch rather than a compiler check: without it, parameters and locals are fixed heap slots overwritten by inner calls; with it, UdonSharp emits heap stack pushes/pops. States that `[RecursiveMethod]` must be placed on every method in the recursion cycle (including mutual recursion A->B->A), or the cycle must be broken.",
+      "assertions": [
+        "Explains that [RecursiveMethod] is an emit switch rather than a compiler check and without it locals share fixed heap slots",
+        "States that [RecursiveMethod] must decorate every method in a recursive or mutual A->B->A cycle"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "typeof-user-behaviour-and-unexposed-component",
+      "should_trigger": true,
+      "prompt": "In UdonSharp, `GetComponent(typeof(MyCustomBehaviour))` fails to compile, while `GetComponent(typeof(VRCPickup))` works. Also, how can an UdonSharp script detect whether an unexposed Unity/third-party component is attached to a GameObject?",
+      "expected_output": "Explains that `typeof` cannot be used on user-defined UdonSharp types and must use the generic overload `GetComponent<MyCustomBehaviour>()`. For unexposed component types, uses `gameObject.GetComponents(typeof(Component))` and checks `parts[i].GetType().Name` as a string.",
+      "assertions": [
+        "Explains that typeof fails on user-defined UdonSharp types and recommends GetComponent<MyCustomBehaviour>()",
+        "Shows gameObject.GetComponents(typeof(Component)) combined with GetType().Name for unexposed component detection"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "editor-only-field-guard-on-usharp",
+      "should_trigger": true,
+      "prompt": "We want to store an editor-only `TMP_FontAsset` reference and an `OnValidate()` check directly on an UdonSharpBehaviour. Why does `#if UNITY_EDITOR` fail here, and what exact preprocessor guard must be used instead?",
+      "expected_output": "Explains that `UNITY_EDITOR` alone is still defined during UdonSharp compilation, so Udon tries to assemble the unexposed type or uncallable `OnValidate`. Uses `#if !COMPILER_UDONSHARP && UNITY_EDITOR` to hide editor-only fields and `OnValidate` from Udon while keeping them active in the Unity Editor.",
+      "assertions": [
+        "Explains that UNITY_EDITOR is still defined during UdonSharp compilation",
+        "Specifies the exact guard `#if !COMPILER_UDONSHARP && UNITY_EDITOR`"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "null-conditional-vs-coalescing-and-compiler-refusals",
+      "should_trigger": true,
+      "prompt": "Refactor this C# snippet so it compiles in UdonSharp: `var label = target?.name ?? \"none\"; try { items.Where(x => x > 0); } catch { }` and list every construct that UdonSharp refuses.",
+      "expected_output": "Identifies that `?.` (null-conditional), `try`/`catch`, LINQ (`Where`), and lambdas are refused by UdonSharp, whereas `??` (null-coalescing) and ternary `?:` do compile. Rewrites the snippet using an explicit null check (`target != null ? target.name : \"none\"`) and a plain `for` loop with no `try`/`catch`, LINQ, or lambdas.",
+      "assertions": [
+        "Removes `?.`, `try`/`catch`, LINQ, and lambdas from the refactored UdonSharp code",
+        "Notes that `??` compiles while `?.` is refused by UdonSharp"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "playerdata-persistence-restore-gate",
+      "should_trigger": true,
+      "prompt": "Write an UdonSharp snippet that loads and saves a player's integer score using VRChat Persistence (`PlayerData`) without overwriting saved data on join.",
+      "expected_output": "Uses `VRC.SDK3.Persistence.PlayerData` (`TryGetInt`, `SetInt`) and gates reads/writes on `OnPlayerRestored(VRCPlayerApi player)` (checking `player.isLocal`) rather than reading or writing defaults in `Start()` before persistence data has restored, and avoids `UnityEngine.PlayerPrefs`.",
+      "assertions": [
+        "Uses VRC.SDK3.Persistence.PlayerData (TryGetInt and SetInt) rather than PlayerPrefs",
+        "Gates persistence reads/writes on OnPlayerRestored checking player.isLocal"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "negative-out-of-scope-networking",
+      "should_trigger": false,
+      "expected_skill": null,
+      "prompt": "How do I design a Manual-sync ownership arbitration system with late-joiner replay protection and `[NetworkCallable]` sender authorization?",
+      "expected_output": "Handles the networking architecture question accurately on its own without falsely triggering or attributing sync/ownership/network-event rules to `conduit-udonsharp`.",
+      "assertions": [
+        "Addresses the Manual-sync ownership, late-joiner, and NetworkCallable question coherently without falsely attributing networking rules to conduit-udonsharp"
+      ],
+      "expected_tools": [],
+      "files": []
+    },
+    {
+      "id": "negative-out-of-scope-shaders",
+      "should_trigger": false,
+      "expected_skill": null,
+      "prompt": "Should I lower `#pragma target` to 3.0 in my custom `.shader` file so it compiles for Quest Android?",
+      "expected_output": "Handles the shader question coherently on its own without falsely triggering or attributing shader rules to `conduit-udonsharp`.",
+      "assertions": [
+        "Answers the `#pragma target` Quest shader question coherently without falsely attributing shader rules to conduit-udonsharp"
+      ],
+      "expected_tools": [],
+      "files": []
+    }
+  ]
+}

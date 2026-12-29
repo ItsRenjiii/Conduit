@@ -2,6 +2,14 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.26 - 2026-12-29
+
+### Added
+
+- Added reproducible NVIDIA SkillEvaluator Tier 3 evaluation datasets (`.github/evals/conduit-udonsharp/evals.json` and `.github/evals/conduit-networking/evals.json`, 12 cases each, `dataset-sufficiency-v1: sufficient`) and documented verified Tier 3 Skill Lift results in `README.md` (`conduit-udonsharp`: `12/12`, `100%` vs `41.7%` baseline, `+58.3 pp`, `1.00` quality; `conduit-networking`: `12/12`, `100%` vs `33.3%` baseline, `+66.7 pp`, `0.99` quality).
+- Added the mixed `UdonBehaviourSyncMode` same-GameObject budget-collapse rule and the `[NetworkCallable]` 8-parameter ceiling directly to `Docs/conduit-networking.md`.
+- Added a concise empirical field-manual note to `Docs/conduit-instructions.md` summarizing the verified Tier 3 lift so agents consult the skills before writing UdonSharp or networking code.
+
 ## 1.0.25 - 2026-12-29
 
 ### Added

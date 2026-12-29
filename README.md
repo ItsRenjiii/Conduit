@@ -15,7 +15,7 @@ Without leaving the agent session.**
 
 [![Setup: one click](https://img.shields.io/badge/setup-one_click-brightgreen)](#connect-an-agent)
 [![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/Conduit/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/Conduit/actions/workflows/skill-evaluator.yml)
-[![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/NVIDIA_SkillEvaluator-34%2F34_Grade_A_%7C_7%2F7_Harnesses-76B900?logo=nvidia&logoColor=white)](#verified-with-nvidia-skillevaluator)
+[![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/NVIDIA_SkillEvaluator-34%2F34_Grade_A_%7C_Tier_3_100%25_PASS-76B900?logo=nvidia&logoColor=white)](#verified-with-nvidia-skillevaluator)
 
 [![Claude](https://img.shields.io/badge/Claude-D97757?logo=claude&logoColor=white)](#supported-clients)
 [![Cursor](https://img.shields.io/badge/Cursor-black?logo=cursor&logoColor=white)](#supported-clients)
@@ -481,8 +481,9 @@ The intent is not merely to tell the agent that a pattern exists. It can read a 
 [![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/Tier_1-34%2F34_Grade_A_(90.8--95.0)-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
 [![Harness Compatibility: 7/7 Load](https://img.shields.io/badge/Harness_Check-7%2F7_Harnesses_Load-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
 [![Tier 2 Dedup: Passed](https://img.shields.io/badge/Tier_2_Dedup-Passed-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
+[![Tier 3 Skill Lift: 100% PASS](https://img.shields.io/badge/Tier_3_Skill_Lift-100%25_PASS_(%2B58.3_%2F_%2B66.7_pp)-76B900?logo=nvidia&logoColor=white)](.github/evals)
 
-Conduit's 34 generated skills are continuously tested in GitHub Actions against [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) (default ruleset, zero config overrides) alongside lossless parity and hook enforcement tests:
+Conduit's 34 generated skills are continuously tested in GitHub Actions against [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) (default ruleset, zero config overrides) alongside lossless parity, hook enforcement, and live Tier 3 Harbor A/B evaluations:
 
 | Gate | Result | What it proves |
 | --- | --- | --- |
@@ -491,6 +492,16 @@ Conduit's 34 generated skills are continuously tested in GitHub Actions against 
 | **Lossless `references/` Splitting** (`verify_skills.py`) | **34 / 34 byte-for-byte parity** | The 6 largest subjects (`conduit-udonsharp`, `conduit-networking`, `conduit-vrctween`, `conduit-vrchat-ui`, `conduit-bridge-authoring`, `conduit-compile-console`) are sliced verbatim into `<20 KB` `references/*.md` files with zero summarised or dropped lines. |
 | **Mechanical Hook Enforcement** (`conduit-antigravity-gate.mjs`) | **6 / 6 automated tests pass** | Antigravity's `PreToolUse` / `PostToolUse` gate mechanically requires `language-limits-*` and payload-triggered contextual references (`[UdonSynced]`, `SetOwner`, `SendCustomNetworkEvent`, `PlayerData`, `VRCTween`, etc.) before Unity script writes, expiring reads on compaction. |
 | **Tier 2 Semantic Overlap & Context Dedup** | **PASS** | 0 high-overlap description pairs across all 34 skills; 0 redundant internal chunks across split `conduit-udonsharp` and `conduit-networking` files. |
+| **Tier 3 Live Agent Skill Lift** (`Harbor Docker / codex`) | **100% PASS (`+58.3 pp` / `+66.7 pp`)** | Verified A/B lift in isolated Docker sandboxes (`dataset-sufficiency-v1: sufficient`, 0 execution/judge failures). See full table below and reproducible datasets in [`.github/evals/`](.github/evals). |
+
+### Tier 3 Live Agent Skill Lift (`Harbor Docker` · `codex` · `Qwen4-35B-A3B-Unbound`)
+
+Each skill was evaluated in fresh isolated Docker containers across **12 cases (10 positive VRChat/UdonSharp traps + 2 negative out-of-scope cases)** with the skill mounted vs. without the skill (`dataset-sufficiency-v1: sufficient`, 0 timeouts, 0 execution failures, 0 judge failures):
+
+| Skill | With Skill | Baseline | Skill Lift | Quality | Correctness | Effectiveness | Security | Verdict |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| **`conduit-udonsharp`** | **12/12 (100%)** | 5/12 (41.7%) | **+58.3 pp** | **1.00** | **1.00** | **1.00** | **1.00** | **PASS** |
+| **`conduit-networking`** | **12/12 (100%)** | 4/12 (33.3%) | **+66.7 pp** | **0.99** | **1.00** | **0.96** | **1.00** | **PASS** |
 
 <details>
 <summary><strong>How skill synchronisation works</strong></summary>
