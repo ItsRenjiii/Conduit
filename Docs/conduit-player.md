@@ -16,6 +16,8 @@ below.
 - **Validate before every use: `player != null && player.IsValid()`.** A `VRCPlayerApi` handed to an
   event can be stale by the time a delayed callback runs, and a player who left mid-frame is the normal
   case, not the edge case. `Utilities.IsValid(x)` is the equivalent for components and objects.
+- **Never cache a `VRCPlayerApi` reference in a field across frames** - store `playerId` and resolve via
+  `VRCPlayerApi.GetPlayerById` at use (`conduit-udonsharp.md`).
 - **`isVRCPlus` is evaluated per-client, so it must never be synced.** Each client reads it locally
   against the `VRCPlayerApi` it holds; putting one client's answer in an `[UdonSynced]` field broadcasts
   that player's value as everyone's. That is a correctness bug wearing the costume of a bandwidth saving.
@@ -224,3 +226,5 @@ below.
   the result needs a cast - and it needs `Utilities.IsValid` first, because that player's PlayerObject may
   not have loaded yet. This is the supported way to get from a `VRCPlayerApi` to that player's own synced
   behaviour without maintaining a lookup table. (SDK 3.10.5)
+- **Never call `Networking.SetOwner` on a `VRCPlayerObject`** - ownership is fixed to its assigned player
+  for the lifetime of their session (`conduit-networking.md`).

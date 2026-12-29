@@ -28,9 +28,8 @@ document, or from its filesystem watcher after a two-second debounce, logging on
 auto-synced` line per client it refreshed. It fires deterministically on every trigger, so reading that
 line or opening the installed copies after an edit spends tokens confirming what always happens; look only
 when a skill is visibly stale. The window's `Connect` button (which only switches to a skill-refresh
-label when conventions are stale) remains the manual fallback.
-fallback and the ONLY way to install a NEW client - the sync never creates a skills folder that was not
-already there.
+label when conventions are stale) remains the manual fallback and the ONLY way to install a NEW client -
+the sync never creates a skills folder that was not already there.
 
 Write accordingly:
 
@@ -197,15 +196,15 @@ Write accordingly:
 ## SkillEvaluator Tier 1, lossless parity, and hook verification
 
 - **Run `.github/scripts/verify_skills.py --run-skillevaluator` (also enforced by `.github/workflows/skill-evaluator.yml`)
-  whenever editing `Docs/conduit-*.md`, `Editor/ConduitSkills.cs`, or `Harness/**`.** All 33 skills must
-  pass keyless `skillevaluator validate --tiers 1` on the default ruleset with zero overrides, 100% lossless
-  heading and byte-for-byte line parity, and all `conduit-antigravity-gate.mjs` hook tests passing.
+  whenever editing `Docs/conduit-*.md`, `Editor/ConduitSkills.cs`, or `Harness/**`.** All registered skills
+  must pass keyless `skillevaluator validate --tiers 1` on the default ruleset with zero overrides, 100%
+  lossless heading and byte-for-byte line parity, and all `conduit-antigravity-gate.mjs` hook tests passing.
 - **Keep every generated `SKILL.md` under 5,000 estimated tokens (~20 KB) and every split `references/*.md`
   file under 20 KB** (SkillSpector's per-referenced-file scan ceiling; exceeding 20 KB triggers a blocking
   `AE1` failure). When a doc grows past ~16-20 KB, split it verbatim on `## ` or `### ` headings via
   `ReferenceSplit` in `ConduitSkills.cs` instead of summarizing or dropping domain content, and wire any
   new critical or contextual `references/*.md` file into `Harness/conduit-antigravity-gate.mjs`.
-- **Keep `Subject.Description` compact and trigger-first (~120-160 chars)** so the full 33-skill catalog
+- **Keep `Subject.Description` compact and trigger-first (~120-160 chars)** so the full skill catalog
   stays under harness list budgets; put verbose routing detail in `Subject.IndexDescription` for
   `conduit-instructions.md`. Avoid literal user-profile paths (use `%USERPROFILE%` or `~`), dead relative
   markdown links to sibling docs, and anti-refusal-looking phrasing (prefer `silently` or `nothing logged`).

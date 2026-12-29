@@ -37,8 +37,9 @@
   `ItsRenjiInspector`, and a missing control is added to the base, not to one window.
 - **Never hand-roll a brand header, and never bake a colour into an editor.** No `EditorGUI.DrawRect`,
   no `GUIStyle` carrying a `textColor`, no `Color32` literal. Colour lives in the role tokens at the top
-  of `Samples~/Examples/Inspector/Editor/ItsRenjiInspector.uss` and NOWHERE else, which is what makes a reskin an
-  edit to one block instead of a hunt through every editor in the product.
+  of the product's own copied `ItsRenjiInspector.uss` (never reference or edit `Samples~/Examples/`
+  directly; see `conduit-inspector-examples.md`) and NOWHERE else, which is what makes a reskin an edit
+  to one block instead of a hunt through every editor in the product.
 - **IMGUI is never the fallback when a control looks hard.** The framework has no IMGUI islands and a
   new one is a defect, not a shortcut. A Unity control whose own input is an IMGUIContainer cannot be
   styled from USS at all and is REPLACED rather than fought - see the colour swatch in
@@ -78,6 +79,9 @@
   the whole proxy.** In edit mode it ends at `ApplyModifiedProperties()`, since UdonSharp carries the proxy to
   the program at build. In play mode write each changed authored field with `SetProgramVariable`; Unity drops
   the edit on leaving play mode like any other. `conduit-udonsharp.md` owns why `CopyProxyToUdon` cannot do it.
+- **Editor-only fields, methods, and `OnValidate` on a U# behaviour must use `#if !COMPILER_UDONSHARP && UNITY_EDITOR`
+  and be read via a fresh `new SerializedObject(target)`** rather than the inspector's own `serializedObject`
+  (`conduit-udonsharp.md`).
 - **UdonSharp paints a violet bar down the left of EVERY U# behaviour's inspector, from OUTSIDE your
   subtree, so no stylesheet of yours can reach it.** On attach, `UdonSharpBehaviourEditor` parents an
   absolutely positioned `VisualElement` named `UdonSharpScriptBar` (width 3, `Color32(139,127,198,220)`)

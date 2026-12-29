@@ -162,7 +162,7 @@ scaffolding. Real failures this section exists to prevent:
   shim in the project changes the answer. Real case: `ClientSimMain` hooks an inert AVPro stub
   unconditionally, which reads as proof video cannot be exercised in play mode - but the hook is a
   MULTICAST delegate and the ArchiTech VideoPlayerShim package takes it over, so play mode resolves
-  through VRChat's own yt-dlp and behaves like the client (`conduit-video.md`). **SDK source proves what
+  through VRChat's own yt-dlp and behaves like the client (`conduit-video-players.md`). **SDK source proves what
   the SDK does, never what
   this project can do**, because the shims that decide it are not in the SDK. Check the project first.
 

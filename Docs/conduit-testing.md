@@ -32,8 +32,13 @@ correct in VRChat?**
   test: `DeserializationResult` carries fixed values (`conduit-networking.md`), spatial audio runs on the
   OLD backend (`conduit-audio.md`), `currentlyHeldBy` is never populated and the look-pitch limit is
   ClientSim's own (`conduit-vrc-input.md`), the duplicate EventSystem warning is ClientSim's
-  (`conduit-vrchat-ui.md`), and `GetJumpImpulse()` always reads 0 because the field it answers from is the
-  one locomotion value ClientSim never seeds (`conduit-player.md`). A play test that contradicts one of
+  (`conduit-vrchat-ui.md`), `GetJumpImpulse()` always reads 0 because the field it answers from is the
+  one locomotion value ClientSim never seeds (`conduit-player.md`), `OnDisable`/`OnDestroy` never fire on
+  play stop (`conduit-udonsharp.md`), `StateMachineBehaviour` runs in editor but is stripped on upload
+  (`conduit-animator.md`), `ClientSimAVProVideoStub` silently stubs AVPro (`conduit-video-players.md`),
+  `VRC_CameraDolly` is unpreviewed in play mode (`conduit-world-components.md`), and Creator Economy
+  `OnPurchaseConfirmed`/`OnListProductOwners` diverge from live client behaviour
+  (`conduit-creator-economy.md`). A play test that contradicts one of
   those is not evidence. **The jump case is the shape to watch for: the four values BESIDE it read
   correctly, so the wrong one arrives wearing the credibility of its neighbours.**
 - **So the honest report after a play test is "the logic runs", never "the sync works."** Saying the

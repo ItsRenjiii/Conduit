@@ -128,9 +128,10 @@ still in progress.
 ## Reading a busy editor: `/health`, never `status` and never the log
 
 `GET /health` on the transport port is answered on the listener thread, so it replies while the main thread
-is blocked. Nothing outside Unity answers the question it answers: `status` reads main-thread-only lifecycle
-properties and queues behind the work being asked about, log silence cannot separate work from a hang, the
-TCP connection table idles to zero on a live connection, and process CPU is shared with every other
+is blocked. Nothing outside Unity answers the question it answers: `status` returns only boolean lifecycle
+flags from captured state on the listener thread, whereas `/health` returns named `activity.tasks` /
+`activity.importing` progress and the `mainThread` heartbeat. Log silence cannot separate work from a hang,
+the TCP connection table idles to zero on a live connection, and process CPU is shared with every other
 application on the machine. Unity's own progress records are the only source that names the work.
 
 Port, identity and bearer come from the descriptor the editor publishes at

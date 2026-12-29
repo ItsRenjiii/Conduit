@@ -68,9 +68,11 @@ version expression at a range that cannot match, so proving it needs nothing uni
 
 - **Truthful, specific feedback - never report success for a no-op.** A command returns exactly what it
   changed (which fields, which references, resolved to what), a real error string when it could not do
-  what was asked, and a warning for inputs it ignored instead of swallowing them. **A blanket "Modified
-  component X." returned when nothing changed is the canonical bug** - the caller trusts it and moves on
-  broken. Make every response something you could act on without a follow-up read.
+  what was asked, and a warning for inputs it ignored instead of swallowing them. Every reply must report
+  state read back from Unity (before and after, flagging any disagreement) rather than echoing requested
+  input. **A blanket "Modified component X." returned when nothing changed is the canonical bug** - the
+  caller trusts it and moves on broken. Make every response something you could act on without a follow-up
+  read.
 - **EVERY verb carries a note saying what it does, even where that is one sentence.** A caller sees the
   name, the signature and the note and nothing else, so a verb without one publishes as "Unity editor
   bridge command X" and teaches a reader nothing they could not already guess. Where behaviour is not
@@ -234,6 +236,9 @@ version expression at a range that cannot match, so proving it needs nothing uni
   freshly loaded assembly, so the next call already executes the new code. **The MCP endpoint is C# inside
   the editor too**, so protocol- and transport-level changes deploy exactly the same way and nothing
   outside Unity has to be restarted.
+- **Any edit to `Editor/ConduitSkills.cs` or `Harness/**` must run
+  `.github/scripts/verify_skills.py --run-skillevaluator`** and keep `Harness/conduit-antigravity-gate.mjs`
+  in sync (`conduit-doc-style.md`).
 - **A NEW verb is callable immediately through `conduit-run`, and the server announces it unprompted**;
   typed wrappers arrive at the next reconnect. A changed catalogue also reaches a connected client without
   one, because the handshake declares `tools.listChanged: true` and a differing catalogue revision pushes

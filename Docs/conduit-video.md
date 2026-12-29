@@ -5,10 +5,9 @@
 > video and a sprite flipbook.**
 >
 > **This file owns BUNDLED video - a `VideoClip` shipped inside the world - and nothing else goes in it.**
-> A player streaming a `VRCUrl` is `conduit-video-players.md`, which draws the same line from its side.
-> The audio a video emits is `conduit-audio.md`; the `RawImage` the grid is cropped onto is
-> `conduit-vrchat-ui.md`, with only the uv arithmetic here. The shim that gets AVPro a play-mode test path
-> is recorded here because it is a package-install fact, but what AVPro DOES belongs to the other file.
+> A player streaming a `VRCUrl` (including AVPro play-mode shims) is `conduit-video-players.md`, which
+> draws the same line from its side. The audio a video emits is `conduit-audio.md`; the `RawImage` the
+> grid is cropped onto is `conduit-vrchat-ui.md`, with only the uv arithmetic here.
 
 ## The three walls - read these before designing anything
 
@@ -31,29 +30,6 @@
 - **A probe exercising five of these members proves only the first one** - the whitelist stage
   short-circuits, so the rest read as a pass and the design gets built on nothing. One member per
   compile; `conduit-compile-console.md` owns the probing technique.
-
-## Testing video in play mode
-
-- **ClientSim replaces AVPro with an INERT stub, so a `VRCAVProVideoPlayer` does nothing in play mode
-  by default.** `ClientSimAVProVideoStub` implements `LoadURL`, `PlayURL` and `Play` as empty bodies, so
-  the call issues no HTTP request and raises no callback. The result is SILENCE rather than an error,
-  which reads as a bad URL or a misconfigured component and sends diagnosis to the wrong layer entirely.
-- **A shim can take the player over so video resolves through VRChat's own yt-dlp**, making play mode
-  behave like the client and a real network measurement possible without an upload. It is
-  **ArchiTech.VideoPlayerShim**, whose own description is "enabling both UnityVideo and AVProVideo
-  playback in-editor for the VRChat SDK".
-- **It is three separate VPM packages added in VCC or ALCOM - not a UnityPackage import, and installing
-  ProTV alone does not do it.** You need the **VRChat Package Resolver Tool**, **ProTV**, and
-  **ArchiTech.VideoPlayerShim** added SEPARATELY afterwards; both managers have a package search, so
-  each is found by name rather than by package id.
-  Nothing pulls the shim in - ProTV's own dependency list names the Worlds SDK and ArchiTech's SDK and
-  NOT the shim, and nothing else depends on it either. **Miss any one and play mode silently stays on the
-  inert stub above** - no error, just the silence that reads as a bad url.
-  (`Packages/vpm-manifest.json`)
-- **`ClientSimMain` hooking that stub is NOT proof AVPro cannot work in play mode.**
-  `VRCAVProVideoPlayer.Initialize` is a MULTICAST delegate, so the hook being unconditional does not make
-  it the only handler, and a shim registered alongside it wins. Reading that one line and concluding the
-  stub is unavoidable is exactly the wrong inference, and it costs a working test path.
 
 ## Showing N animations with ONE decoder
 

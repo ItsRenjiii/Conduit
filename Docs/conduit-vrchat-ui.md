@@ -93,6 +93,8 @@ cutscene, a spectator view) is a layer split between two cameras, not a UI featu
 - **Show the player as a mirror does: keep MirrorReflection (18), drop PlayerLocal (10).** The local
   avatar is drawn twice, a head-hidden first-person copy on PlayerLocal and a whole one on
   MirrorReflection, so a world camera filming the player wants the second.
+- **Anchor head- or hand-mounted HUDs to `VRCPlayerApi.GetTrackingData` rather than avatar bones** so
+  offsets stay consistent across avatar rigs (`conduit-player.md`).
 
 ## Canvas objects: creation and reparenting
 
@@ -129,6 +131,8 @@ cutscene, a spectator view) is a layer split between two cameras, not a UI featu
   which a rounded-corner UI shader typically needs) has its data dropped before the shader ever sees it. The
   tell is a torn wedge or triangle rather than a blank quad, so it reads as a broken shader rather than a
   one-field canvas setting. Enable `TexCoord1`.
+- **Set imported PNGs to `m_TextureType: 8` (Sprite) and `m_SpriteMode: 1` via `assets-importer-modify`**
+  before assigning them to a uGUI `Image` (`conduit-assets-prefabs.md`).
 
 ## Showing and hiding a panel
 
@@ -263,6 +267,11 @@ cutscene, a spectator view) is a layer split between two cameras, not a UI featu
   a canvas element. (`UnityEngine.CanvasRenderer` members, UnityEngine.UIModule)
 - **Every `Button` must use `Navigation.Mode.None`, never `Automatic`.** Automatic navigation can create
   odd focus and raycast behaviour in VRChat.
+- **`Button.OnClick` persistent calls must target the backing `VRC.Udon.UdonBehaviour` (never the U#
+  proxy)** via `unity-event-set-string`, or clicks silently reach nothing (`conduit-udonsharp.md`).
+- **An `IsOwner` guard inside an `OnClick` handler silently makes the button dead for every non-owner** -
+  take ownership locally or forward via `SendCustomNetworkEvent(NetworkEventTarget.Owner, ...)`
+  (`conduit-networking.md`).
 - **Hover WORKS on world-space UI in VRChat - the pointer raises enter and exit, so `Highlighted` is a
   real state worth designing.** Do not assume a VR laser behaves like a touchscreen and design only the
   pressed state; a button that reacts solely on press feels dead while the user is aiming at it. Design

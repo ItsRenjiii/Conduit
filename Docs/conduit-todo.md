@@ -18,7 +18,9 @@ verbs.
 what has already been observed, and what to do next. **Delete an entry the moment it lands** - do not
 annotate it as done, do not keep a "previously listed and now BUILT" trophy shelf. Implement anything here
 to the bar in `conduit-bridge-authoring.md`: truthful specific feedback, never report success for a no-op,
-atomic validation before mutation. Reconnect the MCP and exercise the real path once before calling it done.
+atomic validation before mutation. Edits to existing verb handlers go live immediately after compile; only
+new or renamed typed wrappers require reconnecting the MCP before exercising the real path
+(`conduit-bridge-authoring.md`).
 
 **Verify an entry still reproduces before fixing it.** Entries outlive the behaviour they describe. A
 clearing pass found two already fixed, one describing a whole missing verb for a gap that had since closed -
@@ -62,8 +64,8 @@ verbs nor the shader verbs take them, so a `.uss` or `.md` change goes through t
 tools, whose checkpoint feature copies the whole file into the user's profile drive before every edit and
 never prunes it.
 
-- Observed (Claude Code, 2026-10-17): `%USERPROFILE%\.claude\file-history` held 15.66 GB, of which
-  326 copies were one scene file (`VehicleTest.unity`, about 48 MB each); the rest totalled about 100 MB.
+- Observed (Claude Code): `%USERPROFILE%\.claude\file-history` held 15.66 GB, of which
+  326 copies were a single ~48 MB `.unity` scene file; the rest totalled about 100 MB.
   The user keeps client cleanup disabled on purpose, so the client never reclaims it.
 - Next: a sibling verb on the shared batch engine (`RunBatchEdit`) with the same rules - each file read
   first, atomic all-or-nothing, version history with pruning - and a verdict fitting each kind: a `.uss`

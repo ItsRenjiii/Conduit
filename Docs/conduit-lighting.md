@@ -89,8 +89,8 @@ two platforms a VRChat world usually ships to.
 
 - **Unity frustum-culls the whole canvas and every renderer already**, so a lighting optimisation that
   duplicates culling buys nothing (`conduit-vrchat-ui.md` makes the same point for UI).
-- **`Mobile/VRChat/Lightmapped` exists and is the mobile shader to reach for on lightmapped geometry**,
-  alongside the other `Mobile/` shaders. `conduit-shaders.md` owns the rule that the shader model itself
+- **`VRChat/Mobile/Lightmapped` exists and is the mobile shader to reach for on lightmapped geometry**,
+  alongside the other `VRChat/Mobile/` shaders. `conduit-shaders.md` owns the rule that the shader model itself
   is NOT the mobile restriction, so do not lower a target on lighting grounds.
 - **Realtime and Mixed lighting are PERMITTED on Android**, not blocked. They are expensive and want
   device profiling, which is a different statement from unavailable - and

@@ -12,6 +12,8 @@
 
 ## Shader model
 
+- **VRChat worlds run strictly on the Built-in Render Pipeline** - never write URP or HDRP shaders,
+  includes, or SRP Batcher patterns (`conduit-rendering-cost.md`).
 - **Never drop `#pragma target` to 3.0 "for Quest". It is a training-data reflex from the GLES2 era and
   it is wrong.** Quest runs Vulkan / GLES3.2 on hardware that meets shader model 5.0. Lowering the target
   buys no compatibility and silently strips the features the shader was built around.

@@ -93,14 +93,16 @@
 - **`interactThruLayers` decides which layers an interact ray passes through**, so a control that cannot
   be used through a pane of glass, a railing or a UI backing panel is this mask rather than the control.
   It is an `Int32` on `VRCSceneDescriptor`, and the Inspector labels it "Interact Passthrough".
-- **`layerCollisionArr` IS the collision matrix, stored on the descriptor** as a `Boolean[]` - which is
-  why the matrix travels with the scene and why "Setup Layers for VRChat" is a scene-level action with
-  project-level consequences. `conduit-build-validation.md` covers what pressing it moves.
+- **`layerCollisionArr` stores the scene's serialized collision-matrix snapshot (`Boolean[]`)** used by
+  VRChat upload and validation, while Unity's authoritative collision matrix lives in
+  `ProjectSettings/DynamicsManager.asset`. Pressing "Setup Layers for VRChat" rewrites the project-wide
+  settings and updates the scene snapshot; `conduit-build-validation.md` covers what pressing it moves.
 
 ## Collision
 
-- **The collision matrix is project settings, not scene data**, so a layer that collides correctly in one
-  project silently does not in another that imported the same prefab.
+- **Unity's authoritative collision matrix lives in `ProjectSettings/DynamicsManager.asset`, not inside
+  prefabs**, so a layer that collides correctly in one project silently does not in another that imported
+  the same prefab (only the scene descriptor carries a `layerCollisionArr` snapshot for upload/validation).
 - **PickupNoEnvironment exists to pass through walls**, so a pickup falling through the floor is usually
   layer 14 where 13 was meant. Walkthrough still fires triggers while letting players pass.
 - **Know what the DEFAULT matrix already does before changing it.** Player collides with Environment and

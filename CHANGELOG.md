@@ -2,6 +2,13 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.28 - 2026-12-29
+
+### Fixed
+
+- Resolved cross-skill contradictions and stale references across 18 `Docs/conduit-*.md` files (reconciled `conduit-editors.md` stylesheet rule with `conduit-inspector-examples.md`, fixed `status` vs `/health` description in `conduit-compile-console.md`, reconciled `ProjectSettings/DynamicsManager.asset` vs `VRCSceneDescriptor.layerCollisionArr` in `conduit-layers.md` and `conduit-assets-prefabs.md`, moved AVPro Play Mode shim setup from `conduit-video.md` to `conduit-video-players.md`, and fixed the inverted `VRChat/Mobile/Lightmapped` shader name in `conduit-lighting.md`).
+- Added concise in-context 1-line rules with sibling pointers for high-impact traps (`Button.OnClick` backing `UdonBehaviour` and `IsOwner` guards in `conduit-vrchat-ui.md`, `VRCUrl.Empty` autoplay in `conduit-video-players.md`, `AssetPreviews.cpp` crash and Prefab Mode verb loop in `conduit-assets-prefabs.md`, Built-in RP in `conduit-shaders.md`, `CheckFogSettings` / `VRCObjectSync` / Android shader whitelist in `conduit-build-validation.md`, `#if !COMPILER_UDONSHARP && UNITY_EDITOR` in `conduit-editors.md`, and 5 additional ClientSim divergences in `conduit-testing.md`) while keeping all 34 skills Grade A (`34/34` Tier 1 PASS, `7/7` harnesses loading).
+
 ## 1.0.27 - 2026-12-29
 
 ### Added

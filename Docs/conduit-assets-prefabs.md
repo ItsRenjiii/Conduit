@@ -30,6 +30,10 @@
   pass is cheaper". **The import churn IS the editor doing the bookkeeping** - skipping it is skipping the
   work, not optimising it. Use `assets-move` per asset and per folder. A currently open scene is the worst
   case: unload it first, or move it with `assets-move` so the editor re-resolves its own open-scene path.
+- **After replacing an existing non-code asset (FBX, texture, etc.), never call `refresh`,
+  `assets-refresh`, `reimport`, or `domain-refresh`** - wait for Unity's automatic import to settle so
+  preview regeneration does not trigger a native `AssetPreviews.cpp` `previewArtifactID` crash
+  (`conduit-compile-console.md`).
 
 ## Importer settings are a separate object from the asset
 
@@ -63,10 +67,14 @@
 
 ## Edit prefabs in Prefab Mode, never through the scene instance
 
-Hard stop 2 carries the rule and the loop; what it does not carry is that Prefab Mode is also the FASTER
+Use the exact loop `assets-prefab-open` -> edit -> `assets-prefab-save` -> `assets-prefab-close`. Hard
+stop 2 carries the rule; what it does not carry is that Prefab Mode is also the FASTER
 route - the stage is the authoring surface and the save is one call - so there is no speed argument for
 the override path either. The override also quietly DIVERGES from what the prefab contains, which is why
 the two can disagree indefinitely without anything reporting it.
+
+- **UdonSharp refuses to set up newly added behaviours on connected prefab instances** - always add them to
+  the source prefab asset in Prefab Mode (`conduit-udonsharp.md`).
 
 **Do NOT re-run `assets-prefab-create` over an existing prefab path to "push" scene changes back into
 it.** That replaces the asset rather than editing it, and it is how you get hung calls (the replace path
@@ -109,6 +117,8 @@ reading the value back, rather than adding an override to the parent.
   prefab value beneath it. A bridge write can update the override's value but cannot REMOVE the override,
   so after fixing the value, tell the user which field to right-click > Revert so it follows the prefab
   again.
+- **Renaming or reparenting a persisted `VRCPlayerObject` prefab orphans player saves** because VRChat
+  keys persisted objects on hierarchy path (`conduit-udonsharp.md`).
 
 ## Scenes
 
@@ -118,6 +128,9 @@ reading the value back, rather than adding an override to the parent.
   Scenes folder under the new name and it is immediately playable. Do not rebuild those objects by hand or
   copy them object-by-object across scenes; a hand-copied descriptor drags along leftovers (udonProducts
   entries, DynamicMaterials lists) from whatever scene it came from. (User-taught.)
+- **Duplicating an existing world scene inherits `VRC_PipelineManager`'s Blueprint ID and
+  `VRCSceneDescriptor`'s content-warning flags**, so uploading the copy overwrites the original world
+  unless the Blueprint ID is cleared and flags are reviewed (`conduit-build-validation.md`).
 - **A respawn height at or above the floor is an infinite respawn loop.** The player respawns, is
   already below the threshold, and respawns again - unrecoverable, and it reads as the world being
   broken rather than as one number. Put it well under the lowest reachable surface.
@@ -125,7 +138,8 @@ reading the value back, rather than adding an override to the parent.
   write silently targets nothing: `spawns`, `spawnRadius`, `spawnOrder`, `spawnOrientation`,
   `RespawnHeightY`, `ObjectBehaviourAtRespawnHeight`, `ForbidUserPortals`, `interactThruLayers`,
   `autoSpatializeAudioSources`, `gravity` (a `Vector3` - world gravity lives HERE, not in Physics
-  settings), `layerCollisionArr` (the collision matrix, stored on the descriptor) and `DrawDistance`.
+  settings), `layerCollisionArr` (the scene's serialized collision-matrix snapshot;
+  `ProjectSettings/DynamicsManager.asset` is authoritative - see `conduit-layers.md`) and `DrawDistance`.
   **And `ReferenceCamera` is a `GameObject`, not a `Camera`** - handing it a Camera reference is the
   obvious move and the wrong type. (SDK 3.10.5)
 - **Give a world 2-3 spawn points, not one, and lift them about 0.1 m off the floor.** Simultaneous

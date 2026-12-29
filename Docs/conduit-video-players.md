@@ -12,11 +12,11 @@ technique. This file owns the other kind: `VRCUnityVideoPlayer` and `VRCAVProVid
 > ignored, that a rate-limited request can vanish with no callback, that AVPro's texture flickers between
 > decoder frames - are INHERITED and uncited, and **have not been verified in this project**. They are coherent and match how the API is shaped, which is why they are here - but
 > test them before building on one, and replace it with what you observed.
-> **They are NOT untestable, they are merely untested.** ClientSim stubs AVPro out entirely
-> (`conduit-video.md`), so play mode cannot reach them - but the real client narrates this subsystem in
-> its own log, with `[Video Playback]` url-resolution lines, `[AVProVideo]` playback-path and error lines,
-> and the resync registration below. `conduit-testing.md` has the path. Reach for that before writing
-> another bullet off a reference.
+> **They are NOT untestable, they are merely untested.** ClientSim stubs AVPro out entirely by default
+> (see `Testing video in play mode` below for the shim), so play mode cannot reach them without it - but
+> the real client narrates this subsystem in its own log, with `[Video Playback]` url-resolution lines,
+> `[AVProVideo]` playback-path and error lines, and the resync registration below. `conduit-testing.md`
+> has the path. Reach for that before writing another bullet off a reference.
 
 ## The surface both players share
 
@@ -56,8 +56,8 @@ technique. This file owns the other kind: `VRCUnityVideoPlayer` and `VRCAVProVid
   A live stream, an HLS or DASH manifest, or a url the client has to resolve wants AVPro; a direct
   `.mp4` or `.webm` plays on either. (SDK 3.10.5)
 - **And only the Unity player plays in the editor at all** - ClientSim substitutes an inert stub for
-  AVPro, so a world built on AVPro has NO play-mode video without a shim (`conduit-video.md`). That is
-  the real cost of choosing it, and the reason to keep the behaviour written against
+  AVPro, so a world built on AVPro has NO play-mode video without a shim (see `Testing video in play mode`
+  below). That is the real cost of choosing it, and the reason to keep the behaviour written against
   `BaseVRCVideoPlayer` so a Unity player can stand in while you work.
 - **Neither concrete type is exposed to Udon - they compile as field types and reject every member.**
   `_avpro.MaximumResolution`, `_avpro.UseLowLatency` and `_unity.UnityPlayer` each fail with
@@ -80,6 +80,10 @@ technique. This file owns the other kind: `VRCUnityVideoPlayer` and `VRCAVProVid
   `MaximumResolution` at all - that cap is an AVPro concept rather than a video-player one.
 
 ## Two rules that decide the whole architecture
+
+- **Never initialize a serialized `VRCUrl` field to `VRCUrl.Empty` - use `= null` and null-check at use.**
+  `VRCUrl.Empty` is a shared static that poisons every field initialized from it and causes unintended
+  world-start autoplay (`conduit-udonsharp.md`).
 
 - **`PlayURL` does not propagate - it is a purely local call.** The owner calling it starts the video
   on the owner's client only. Every other client, and every late joiner, must call `PlayURL` themselves
@@ -130,5 +134,26 @@ technique. This file owns the other kind: `VRCUnityVideoPlayer` and `VRCAVProVid
   source texture reads null, rather than blitting null over good content.
 - **Unity's own video player does not have this problem**, so the stabiliser is AVPro-only and is pure
   cost on the other one.
-- **Play mode cannot exercise AVPro at all by default** - ClientSim substitutes an inert stub.
-  `conduit-video.md` owns that, including the shim that gets a real test path.
+
+## Testing video in play mode
+
+- **ClientSim replaces AVPro with an INERT stub, so a `VRCAVProVideoPlayer` does nothing in play mode
+  by default.** `ClientSimAVProVideoStub` implements `LoadURL`, `PlayURL` and `Play` as empty bodies, so
+  the call issues no HTTP request and raises no callback. The result is SILENCE rather than an error,
+  which reads as a bad URL or a misconfigured component and sends diagnosis to the wrong layer entirely.
+- **A shim can take the player over so video resolves through VRChat's own yt-dlp**, making play mode
+  behave like the client and a real network measurement possible without an upload. It is
+  **ArchiTech.VideoPlayerShim**, whose own description is "enabling both UnityVideo and AVProVideo
+  playback in-editor for the VRChat SDK".
+- **It is three separate VPM packages added in VCC or ALCOM - not a UnityPackage import, and installing
+  ProTV alone does not do it.** You need the **VRChat Package Resolver Tool**, **ProTV**, and
+  **ArchiTech.VideoPlayerShim** added SEPARATELY afterwards; both managers have a package search, so
+  each is found by name rather than by package id.
+  Nothing pulls the shim in - ProTV's own dependency list names the Worlds SDK and ArchiTech's SDK and
+  NOT the shim, and nothing else depends on it either. **Miss any one and play mode silently stays on the
+  inert stub above** - no error, just the silence that reads as a bad url.
+  (`Packages/vpm-manifest.json`)
+- **`ClientSimMain` hooking that stub is NOT proof AVPro cannot work in play mode.**
+  `VRCAVProVideoPlayer.Initialize` is a MULTICAST delegate, so the hook being unconditional does not make
+  it the only handler, and a shim registered alongside it wins. Reading that one line and concluding the
+  stub is unavoidable is exactly the wrong inference, and it costs a working test path.

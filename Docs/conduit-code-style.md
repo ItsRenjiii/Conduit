@@ -121,7 +121,7 @@
   (e.g. `_RetryRequest`, `_DelayedInit`). VRChat callbacks use `public override`. Locals: `camelCase`.
   **That prefix is a SECURITY boundary, not a style choice: an unprefixed public method can be fired
   remotely by any client in the instance, and an exploit doing so is in circulation. See
-  `conduit-udonsharp.md`.**
+  `conduit-networking.md`.**
 
 ## 4. Layout & structure
 - **Every type goes in a namespace - never the global namespace.** C# resolves a simple type name against the

@@ -29,6 +29,8 @@
   in the scene; SDK2 and SDK3 components together; and no valid spawn point (`WORLD_SPAWN_EMPTY_ERROR`),
   which also RETURNS and so skips every later spawn check. Each is an `OnGUIError` that stops both builds,
   and only the Event Handler one offers a fix - it deletes every handler in the scene.
+- **`VRCObjectSync` sharing a GameObject with a manually synced `UdonBehaviour` or `VRCObjectPool` raises
+  a red blocking `OnGUIError` with no Auto Fix** (`conduit-networking.md`).
 - **An iOS build target errors only for an account WITHOUT iOS permission**, because the check is gated on
   `ApiUserPlatforms.CurrentUserPlatforms.SupportsiOS`. It is an entitlement message rather than a
   statement that VRChat has no iOS, so it will not reproduce on an account that has it.
@@ -56,6 +58,7 @@
 | Super-sampled UI | Substitutes `VRCSuperSampledUIMaterial.mat` where `AssetDatabase.IsMainAsset` is false, else changes a project material's shader IN PLACE under `Undo.RecordObject` | `WorldBuilder.cs:778-803` |
 | Android texture format | Sets `EditorUserBuildSettings.androidBuildSubtarget = ASTC`, triggering a full reimport | `WorldBuilder.cs:3426` |
 | Automatic lightmap generation | Sets `giWorkflowMode = OnDemand` | `ControlPanelBuilder.cs:596` |
+| Fog shader stripping (`CheckFogSettings`) | Calls `EnvConfig.SetFogSettings(FogStrippingMode.Automatic)`, stripping runtime fog variants needed by worlds that switch Fog Mode from Udon (`conduit-shaders.md`) | `WorldBuilder.cs:558-567` |
 | Layers and collision setup | Rewrites PROJECT-WIDE layer and collision configuration | `WorldBuilder.cs:2676` |
 
 - **The audio one is the quiet danger, with one exception.** On a 3D source the fix writes the SDK's own
@@ -73,6 +76,8 @@
   `Packages/com.vrchat.worlds/Editor/VRCSDK/SDK3/VRCSuperSampledUIMaterial.mat` (confirmed present).
   Assign it yourself to the uGUI `Graphic`s still on `UI/Default`, and the alert clears without the fix
   reaching a material somebody authored deliberately. (SDK 3.10.5)
+- **Android's `World uses unsupported shader` alert is a non-blocking yellow hint**, and an SDK whitelist
+  typo (`World` vs `Worlds`) triggers it even on `VRCSuperSampledUIMaterial.mat` (`conduit-shaders.md`).
 
 ## Mutations the SDK makes with NO alert at all
 

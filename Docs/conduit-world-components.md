@@ -67,7 +67,9 @@ mirror's reflect mask, and `conduit-vrchat-ui.md` owns `VRCUiShape` and canvases
   are worth setting deliberately rather than left at defaults on anything a player throws.
 - **A pickup that falls through the floor wants Rigidbody Collision Detection set to Continuous**, not a
   bigger collider. A fast small body tunnels through thin geometry under Discrete detection.
-- `conduit-udonsharp.md` owns `AutoHold`, `OutlineRenderers` and the theft rule.
+- **`AutoHold` sets grip retention (`Yes` stays held until Drop, `No` drops on release, `AutoDetect`
+  follows controller type) and `DisallowTheft` prevents another player from taking an already-held pickup**;
+  see `conduit-udonsharp.md` for their Udon scripting surfaces and `OutlineRenderers`.
 
 ## VRC_Station
 
