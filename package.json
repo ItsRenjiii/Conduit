@@ -9,9 +9,9 @@
     "url": "https://github.com/ItsRenjiii"
   },
   "license": "GPL-3.0-only",
-  "licensesUrl": "https://github.com/ItsRenjiii/Conduit/blob/main/LICENSE.md",
-  "changelogUrl": "https://github.com/ItsRenjiii/Conduit/blob/main/CHANGELOG.md",
-  "documentationUrl": "https://github.com/ItsRenjiii/Conduit#readme",
+  "licensesUrl": "https://github.com/ItsRenjiii/conduit-unity-mcp/blob/main/LICENSE.md",
+  "changelogUrl": "https://github.com/ItsRenjiii/conduit-unity-mcp/blob/main/CHANGELOG.md",
+  "documentationUrl": "https://github.com/ItsRenjiii/conduit-unity-mcp#readme",
   "keywords": ["mcp", "ai", "agent", "vrchat", "udonsharp", "editor"],
   "dependencies": {
     "com.unity.nuget.newtonsoft-json": "3.2.1"

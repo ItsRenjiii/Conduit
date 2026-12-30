@@ -38,7 +38,7 @@ namespace ItsRenji.Conduit
         private const string PACKAGE_NAME = "com.itsrenji.conduit";
         private const string PACKAGE_JSON_PATH = "Packages/com.itsrenji.conduit/package.json";
         private const string VPM_INDEX_URL = "https://itsrenjilabs.github.io/vpm/index.json";
-        private const string RELEASES_TAG_URL_PREFIX = "https://github.com/ItsRenjiii/Conduit/releases/tag/v";
+        private const string RELEASES_TAG_URL_PREFIX = "https://github.com/ItsRenjiii/conduit-unity-mcp/releases/tag/v";
 
         private const string PREF_SKIPPED_VERSION = "ItsRenji.Conduit.Update.SkippedVersion";
         private const string PREF_CACHED_ETAG = "ItsRenji.Conduit.Update.CachedETag";

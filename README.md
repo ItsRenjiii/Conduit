@@ -1,20 +1,20 @@
 <div align="center">
 
-# Conduit
+# Conduit — Native Unity & VRChat MCP Server
 
 ### Give your agent the whole Unity editor, then teach it VRChat.
 
 **Author. Inspect. Compile. Test. Validate. Build. Launch.
 Without leaving the agent session.**
 
-[![GitHub release](https://img.shields.io/github/v/release/ItsRenjiii/Conduit?display_name=tag&sort=semver)](https://github.com/ItsRenjiii/Conduit/releases/latest)
+[![GitHub release](https://img.shields.io/github/v/release/ItsRenjiii/conduit-unity-mcp?display_name=tag&sort=semver)](https://github.com/ItsRenjiii/conduit-unity-mcp/releases/latest)
 [![VPM release](https://img.shields.io/vpm/v/com.itsrenji.conduit?repository_url=https%3A%2F%2Fitsrenjilabs.github.io%2Fvpm%2Findex.json)](https://itsrenjilabs.github.io/vpm/)
 [![Unity 2022.3 + 6000.0.67f1](https://img.shields.io/badge/Unity-2022.3_%2B_6000.0.67f1-black?logo=unity&logoColor=white)](#compatibility)
 [![VRChat Worlds and Avatars](https://img.shields.io/badge/VRChat-Worlds_%26_Avatars-blue?logo=vrchat&logoColor=white)](#compatibility)
 [![MCP](https://img.shields.io/badge/MCP-native-orange)](#it-works-inside-unity)
 
 [![Setup: one click](https://img.shields.io/badge/setup-one_click-brightgreen)](#connect-an-agent)
-[![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/Conduit/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/Conduit/actions/workflows/skill-evaluator.yml)
+[![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/conduit-unity-mcp/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/conduit-unity-mcp/actions/workflows/skill-evaluator.yml)
 [![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/NVIDIA_SkillEvaluator-34%2F34_Grade_A_%7C_Tier_3_100%25_PASS-76B900?logo=nvidia&logoColor=white)](#verified-with-nvidia-skillevaluator)
 
 [![Claude](https://img.shields.io/badge/Claude-D97757?logo=claude&logoColor=white)](#supported-clients)
@@ -477,7 +477,7 @@ The intent is not merely to tell the agent that a pattern exists. It can read a 
 
 ## Verified with NVIDIA SkillEvaluator
 
-[![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/Conduit/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/Conduit/actions/workflows/skill-evaluator.yml)
+[![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/conduit-unity-mcp/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/conduit-unity-mcp/actions/workflows/skill-evaluator.yml)
 [![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/Tier_1-34%2F34_Grade_A_(90.8--95.0)-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
 [![Harness Compatibility: 7/7 Load](https://img.shields.io/badge/Harness_Check-7%2F7_Harnesses_Load-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
 [![Tier 2 Dedup: Passed](https://img.shields.io/badge/Tier_2_Dedup-Passed-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
@@ -584,9 +584,9 @@ VCC then offers each new release as an update. If the project has an older copy 
 
 1. Open **Window > Package Manager**.
 2. Press **+** and choose **Add package from git URL...**
-3. Enter `https://github.com/ItsRenjiii/Conduit.git` and press **Add**.
+3. Enter `https://github.com/ItsRenjiii/conduit-unity-mcp.git` and press **Add**.
 
-To pin a release, add its tag: `https://github.com/ItsRenjiii/Conduit.git#v1.0.5`.
+To pin a release, add its tag: `https://github.com/ItsRenjiii/conduit-unity-mcp.git#v1.1.0`.
 
 **From a local copy**
 
