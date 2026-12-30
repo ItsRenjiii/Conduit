@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest a new Unity/VRChat bridge verb, client integration, or skill improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow to automate
+      description: What Unity or VRChat task are you trying to run through Conduit?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed verb or improvement
+      description: What inputs should it take and what read-back evidence should it return?
+    validations:
+      required: true
