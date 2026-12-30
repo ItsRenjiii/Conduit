@@ -31,6 +31,10 @@ It gives AI coding agents a typed, inspectable route through Unity, the VRChat S
 
 <a href="https://itsrenjilabs.github.io/vpm/"><img src="https://img.shields.io/badge/add_to-VCC-1f6feb?logo=vrchat&logoColor=white" alt="Add to VCC" width="170"></a>
 
+<br><br>
+
+<img src=".github/assets/conduit-window.png" alt="ItsRenji Conduit Unity window showing active MCP bridge status, 304 tools (302 verbs), File History versioning, and one-click Connect cards for Claude Desktop, Cursor, Antigravity, Codex, and OpenCode" width="380">
+
 </div>
 
 ## Contents
