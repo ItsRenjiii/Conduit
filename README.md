@@ -40,6 +40,8 @@ It gives AI coding agents a typed, inspectable route through Unity, the VRChat S
 
 ## Contents
 
+* [Verified with NVIDIA SkillEvaluator](#verified-with-nvidia-skillevaluator)
+* [One request can cross the whole pipeline](#one-request-can-cross-the-whole-pipeline)
 * [Why Conduit exists](#why-conduit-exists)
 * [Built over a year, verified in the editor](#built-over-a-year-verified-in-the-editor)
 * [What makes Conduit different](#what-makes-conduit-different)
@@ -49,12 +51,39 @@ It gives AI coding agents a typed, inspectable route through Unity, the VRChat S
 * [It survives Unity being Unity](#it-survives-unity-being-unity)
 * [A broad Unity tool surface](#a-broad-unity-tool-surface)
 * [More than a tool catalogue](#more-than-a-tool-catalogue)
-* [Verified with NVIDIA SkillEvaluator](#verified-with-nvidia-skillevaluator)
 * [One button, across projects and agents](#one-button-across-projects-and-agents)
 * [Install](#install)
 * [Connect an agent](#connect-an-agent)
 * [Compatibility](#compatibility)
 * [What ships with Conduit](#what-ships-with-conduit)
+
+## Verified with NVIDIA SkillEvaluator
+
+[![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/conduit-unity-mcp/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/conduit-unity-mcp/actions/workflows/skill-evaluator.yml)
+[![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/Tier_1-34%2F34_Grade_A_(90.8--95.0)-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
+[![Harness Compatibility: 7/7 Load](https://img.shields.io/badge/Harness_Check-7%2F7_Harnesses_Load-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
+[![Tier 2 Dedup: Passed](https://img.shields.io/badge/Tier_2_Dedup-Passed-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
+[![Tier 3 Skill Lift: 100% PASS](https://img.shields.io/badge/Tier_3_Skill_Lift-100%25_PASS_(%2B58.3_%2F_%2B66.7_pp)-76B900?logo=nvidia&logoColor=white)](.github/evals)
+
+Conduit's 34 generated skills are continuously tested in GitHub Actions against [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) (default ruleset, zero config overrides) alongside lossless parity, hook enforcement, and live Tier 3 Harbor A/B evaluations:
+
+| Gate | Result | What it proves |
+| --- | --- | --- |
+| **Tier 1 Static, Security & Secrets** (`validate --tiers 1` + `gitleaks`) | **34 / 34 PASS (all Grade A: 90.8–95.0)** | Schema, SkillSpector security scan, PII, license, Unicode, dead-link integrity, and secret detection all pass cleanly on every push and PR. |
+| **Harness Compatibility** (`harness-check`) | **7 / 7 harnesses load** (`claude-code`, `codex`, `copilot-cli`, `hermes`, `openclaw`, `opencode`, `pi`) | All 34 trigger-first descriptions total **5,037 chars** (preventing context-budget eviction), and **0 / 34 skills** exceed the 5,000-token efficiency cap. |
+| **Lossless `references/` Splitting** (`verify_skills.py`) | **34 / 34 byte-for-byte parity** | The 6 largest subjects (`conduit-udonsharp`, `conduit-networking`, `conduit-vrctween`, `conduit-vrchat-ui`, `conduit-bridge-authoring`, `conduit-compile-console`) are sliced verbatim into `<20 KB` `references/*.md` files with zero summarised or dropped lines. |
+| **Mechanical Hook Enforcement** (`conduit-antigravity-gate.mjs`) | **9 / 9 automated tests pass** | Antigravity's `PreToolUse` / `PostToolUse` gate mechanically requires `language-limits-*` and payload-triggered contextual references (`[UdonSynced]`, `SetOwner`, `SendCustomNetworkEvent`, `PlayerData`, `VRCTween`, etc.) before Unity script writes (including `script-update-or-create-batch` and `conduit-run`), expiring reads on compaction. |
+| **Tier 2 Semantic Overlap & Context Dedup** | **PASS** | 0 high-overlap description pairs across all 34 skills; 0 redundant internal chunks across split `conduit-udonsharp` and `conduit-networking` files. |
+| **Tier 3 Live Agent Skill Lift** (`Harbor Docker / codex`) | **100% PASS (`+58.3 pp` / `+66.7 pp`)** | Verified A/B lift in isolated Docker sandboxes (`dataset-sufficiency-v1: sufficient`, 0 execution/judge failures). See full table below and reproducible datasets in [`.github/evals/`](.github/evals). |
+
+### Tier 3 Live Agent Skill Lift (`Harbor Docker` · `codex` · `Qwen4-35B-A3B-Unbound`)
+
+Each skill was evaluated in fresh isolated Docker containers across **12 cases (10 positive VRChat/UdonSharp traps + 2 negative out-of-scope cases)** with the skill mounted vs. without the skill (`dataset-sufficiency-v1: sufficient`, 0 timeouts, 0 execution failures, 0 judge failures):
+
+| Skill | With Skill | Baseline | Skill Lift | Quality | Correctness | Effectiveness | Security | Verdict |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| **`conduit-udonsharp`** | **12/12 (100%)** | 5/12 (41.7%) | **+58.3 pp** | **1.00** | **1.00** | **1.00** | **1.00** | **PASS** |
+| **`conduit-networking`** | **12/12 (100%)** | 4/12 (33.3%) | **+66.7 pp** | **0.99** | **1.00** | **0.96** | **1.00** | **PASS** |
 
 ## One request can cross the whole pipeline
 
@@ -479,34 +508,6 @@ Working code ships alongside the guidance:
 * interaction, movement, persistence, and contact examples
 
 The intent is not merely to tell the agent that a pattern exists. It can read a working one shipped with the project.
-
-## Verified with NVIDIA SkillEvaluator
-
-[![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/conduit-unity-mcp/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/conduit-unity-mcp/actions/workflows/skill-evaluator.yml)
-[![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/Tier_1-34%2F34_Grade_A_(90.8--95.0)-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
-[![Harness Compatibility: 7/7 Load](https://img.shields.io/badge/Harness_Check-7%2F7_Harnesses_Load-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
-[![Tier 2 Dedup: Passed](https://img.shields.io/badge/Tier_2_Dedup-Passed-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
-[![Tier 3 Skill Lift: 100% PASS](https://img.shields.io/badge/Tier_3_Skill_Lift-100%25_PASS_(%2B58.3_%2F_%2B66.7_pp)-76B900?logo=nvidia&logoColor=white)](.github/evals)
-
-Conduit's 34 generated skills are continuously tested in GitHub Actions against [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) (default ruleset, zero config overrides) alongside lossless parity, hook enforcement, and live Tier 3 Harbor A/B evaluations:
-
-| Gate | Result | What it proves |
-| --- | --- | --- |
-| **Tier 1 Static, Security & Secrets** (`validate --tiers 1` + `gitleaks`) | **34 / 34 PASS (all Grade A: 90.8–95.0)** | Schema, SkillSpector security scan, PII, license, Unicode, dead-link integrity, and secret detection all pass cleanly on every push and PR. |
-| **Harness Compatibility** (`harness-check`) | **7 / 7 harnesses load** (`claude-code`, `codex`, `copilot-cli`, `hermes`, `openclaw`, `opencode`, `pi`) | All 34 trigger-first descriptions total **5,037 chars** (preventing context-budget eviction), and **0 / 34 skills** exceed the 5,000-token efficiency cap. |
-| **Lossless `references/` Splitting** (`verify_skills.py`) | **34 / 34 byte-for-byte parity** | The 6 largest subjects (`conduit-udonsharp`, `conduit-networking`, `conduit-vrctween`, `conduit-vrchat-ui`, `conduit-bridge-authoring`, `conduit-compile-console`) are sliced verbatim into `<20 KB` `references/*.md` files with zero summarised or dropped lines. |
-| **Mechanical Hook Enforcement** (`conduit-antigravity-gate.mjs`) | **9 / 9 automated tests pass** | Antigravity's `PreToolUse` / `PostToolUse` gate mechanically requires `language-limits-*` and payload-triggered contextual references (`[UdonSynced]`, `SetOwner`, `SendCustomNetworkEvent`, `PlayerData`, `VRCTween`, etc.) before Unity script writes (including `script-update-or-create-batch` and `conduit-run`), expiring reads on compaction. |
-| **Tier 2 Semantic Overlap & Context Dedup** | **PASS** | 0 high-overlap description pairs across all 34 skills; 0 redundant internal chunks across split `conduit-udonsharp` and `conduit-networking` files. |
-| **Tier 3 Live Agent Skill Lift** (`Harbor Docker / codex`) | **100% PASS (`+58.3 pp` / `+66.7 pp`)** | Verified A/B lift in isolated Docker sandboxes (`dataset-sufficiency-v1: sufficient`, 0 execution/judge failures). See full table below and reproducible datasets in [`.github/evals/`](.github/evals). |
-
-### Tier 3 Live Agent Skill Lift (`Harbor Docker` · `codex` · `Qwen4-35B-A3B-Unbound`)
-
-Each skill was evaluated in fresh isolated Docker containers across **12 cases (10 positive VRChat/UdonSharp traps + 2 negative out-of-scope cases)** with the skill mounted vs. without the skill (`dataset-sufficiency-v1: sufficient`, 0 timeouts, 0 execution failures, 0 judge failures):
-
-| Skill | With Skill | Baseline | Skill Lift | Quality | Correctness | Effectiveness | Security | Verdict |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| **`conduit-udonsharp`** | **12/12 (100%)** | 5/12 (41.7%) | **+58.3 pp** | **1.00** | **1.00** | **1.00** | **1.00** | **PASS** |
-| **`conduit-networking`** | **12/12 (100%)** | 4/12 (33.3%) | **+66.7 pp** | **0.99** | **1.00** | **0.96** | **1.00** | **PASS** |
 
 <details>
 <summary><strong>How skill synchronisation works</strong></summary>
