@@ -12,6 +12,7 @@ Without leaving the agent session.**
 [![Unity 2022.3 + 6000.0.67f1](https://img.shields.io/badge/Unity-2022.3_%2B_6000.0.67f1-black?logo=unity&logoColor=white)](#compatibility)
 [![VRChat Worlds and Avatars](https://img.shields.io/badge/VRChat-Worlds_%26_Avatars-blue?logo=vrchat&logoColor=white)](#compatibility)
 [![MCP](https://img.shields.io/badge/MCP-native-orange)](#it-works-inside-unity)
+[![Conduit MCP server on Glama](https://glama.ai/mcp/servers/ItsRenjiii/Conduit/badges/score.svg)](https://glama.ai/mcp/servers/ItsRenjiii/Conduit)
 
 [![Setup: one click](https://img.shields.io/badge/setup-one_click-brightgreen)](#connect-an-agent)
 [![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/conduit-unity-mcp/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/conduit-unity-mcp/actions/workflows/skill-evaluator.yml)
