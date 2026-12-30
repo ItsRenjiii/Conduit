@@ -28,23 +28,25 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Builds a blend tree and assigns it as a state's motion, creating the state when it does
         /// not exist yet. The tree definition JSON supports every blend type, nested child trees,
-        /// and per-child settings; it REPLACES the state's current motion. The whole definition
+        /// and per-child settings; it replaces the state's current motion. The whole definition
         /// validates (blend parameters must exist as Floats, child clips must load) before any
         /// tree object is created, so a bad payload leaves the controller untouched.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer, state path, and tree JSON.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, statePath, and treeJson.</param>
         /// <returns>A build summary with child counts, or an error with nothing applied.</returns>
-        private static string AnimatorBlendTreeSetCommand(string args)
+        internal static string AnimatorBlendTreeSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 4)
+            if (!args.HasNonEmpty("controllerPath")
+                || !args.HasNonEmpty("layerNameOrIndex")
+                || !args.HasNonEmpty("statePath")
+                || !args.HasNonEmpty("treeJson"))
             {
-                return "Usage: animator-blendtree-set <controllerPath> | <layerNameOrIndex> | <statePath> | {\"blendType\":\"Simple1D|SimpleDirectional2D|FreeformDirectional2D|FreeformCartesian2D|Direct\",\"parameter\":\"...\",\"parameterY\":\"...\",\"useAutomaticThresholds\":bool,\"children\":[{\"clip\":\"Assets/....anim\"|\"tree\":{...},\"threshold\":n,\"position\":[x,y],\"timeScale\":1,\"mirror\":false,\"cycleOffset\":0,\"directParameter\":\"...\"},...]}";
+                return "Usage: animator-blendtree-set <controllerPath> <layerNameOrIndex> <statePath> <treeJson>";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -52,14 +54,14 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, args.GetString("layerNameOrIndex"), out layers, out layerIndex);
             if (error != null)
             {
                 return error;
             }
 
             List<KeyValuePair<string, string>> fields;
-            error = TryParsePayloadSection(sections[3], out fields);
+            error = TryParsePayloadSection(args.GetString("treeJson"), out fields);
             if (error != null)
             {
                 return error;
@@ -79,19 +81,20 @@ namespace ItsRenji.Conduit
             }
 
             // Resolve or create the target state.
+            var rawStatePath = args.GetString("statePath");
             var root = layers[layerIndex].stateMachine;
             AnimatorState state;
             AnimatorStateMachine owner;
             var created = false;
-            if (TryResolveStatePath(root, sections[2], out state, out owner) != null)
+            if (TryResolveStatePath(root, rawStatePath, out state, out owner) != null)
             {
-                var trimmed = sections[2].Trim().Trim('"');
+                var trimmed = rawStatePath.Trim().Trim('"');
                 var split = trimmed.LastIndexOf('/');
                 var smPath = split < 0 ? string.Empty : trimmed.Substring(0, split);
                 var stateName = split < 0 ? trimmed : trimmed.Substring(split + 1);
                 if (stateName.Length == 0)
                 {
-                    return "Missing state name in path: '" + sections[2] + "'.";
+                    return "Missing state name in path: '" + rawStatePath + "'.";
                 }
 
                 error = TryResolveStateMachinePath(root, smPath, out owner);

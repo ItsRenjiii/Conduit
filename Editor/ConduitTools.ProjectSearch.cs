@@ -89,75 +89,26 @@ namespace ItsRenji.Conduit
 
         #region Command entry
 
-        /// <summary>
-        /// Handles request-thread commands before they can queue behind Unity's main thread.
-        /// </summary>
-        /// <param name="verb">Effective bridge verb.</param>
-        /// <param name="command">Complete command line.</param>
-        /// <param name="result">Command result when handled.</param>
-        /// <returns>True when this method handled the verb.</returns>
-        internal static bool TryExecuteThreadFreeCommand(string verb, string command, out string result)
-        {
-            if (TryExecuteThreadFree(verb, out result))
-            {
-                return true;
-            }
-
-            if (verb == "project-search")
-            {
-                result = ProjectSearchCommand(GetCommandRemainder(command, verb));
-                return true;
-            }
-
-            if (verb == "project-files")
-            {
-                result = ProjectFilesCommand(GetCommandRemainder(command, verb));
-                return true;
-            }
-
-            result = null;
-            return false;
-        }
-
         /// <summary>Searches bounded project files without touching Unity APIs or its main thread.</summary>
-        /// <param name="args">Pattern, optionally inside one pair of quotes, then optional JSON settings after the last pipe.</param>
+        /// <param name="args">Typed arguments carrying verbatim <c>pattern</c> and optional <c>optionsJson</c>.</param>
         /// <returns>Compact JSON containing matches, measured totals, and bounded warnings.</returns>
-        private static string ProjectSearchCommand(string args)
+        internal static string ProjectSearchCommand(ConduitArgs args)
         {
-            if (string.IsNullOrWhiteSpace(args))
-            {
-                return "Usage: project-search <pattern> [| optionsJson]";
-            }
-
-            string patternText = args.Trim();
-            string optionsText = string.Empty;
-            int optionsSeparator = patternText.LastIndexOf('|');
-            if (optionsSeparator >= 0)
-            {
-                string possibleOptions = patternText.Substring(optionsSeparator + 1).Trim();
-                if (possibleOptions.StartsWith("{", StringComparison.Ordinal))
-                {
-                    optionsText = possibleOptions;
-                    patternText = patternText.Substring(0, optionsSeparator).Trim();
-                }
-            }
-
-            // One enclosing pair of quotes is framing, never part of the pattern. The typed builder always
-            // sends exactly one pair, so a pattern that itself starts or ends with a quote or with whitespace
-            // arrives intact.
-            string pattern = patternText;
-            if (pattern.Length >= 2 && pattern[0] == '"' && pattern[pattern.Length - 1] == '"')
-            {
-                pattern = pattern.Substring(1, pattern.Length - 2);
-            }
-
+            string pattern = args.GetString("pattern");
             if (pattern.Length == 0)
             {
                 return "project-search pattern cannot be empty.";
             }
 
+            JObject optionsObject;
+            string optionsJsonError;
+            if (!args.TryGetJsonObject("optionsJson", out optionsObject, out optionsJsonError))
+            {
+                return "Invalid project-search options JSON: " + optionsJsonError;
+            }
+
             ProjectSearchSettings settings;
-            string settingsError = TryParseProjectSearchSettings(optionsText, out settings);
+            string settingsError = TryParseProjectSearchSettings(optionsObject, out settings);
             if (settingsError != null)
             {
                 return settingsError;
@@ -230,18 +181,19 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Lists bounded project files without reading their contents.</summary>
-        /// <param name="args">Optional JSON settings, with or without a leading pipe.</param>
+        /// <param name="args">Typed arguments carrying optional <c>optionsJson</c>.</param>
         /// <returns>Compact JSON containing selected file paths and measured totals.</returns>
-        private static string ProjectFilesCommand(string args)
+        internal static string ProjectFilesCommand(ConduitArgs args)
         {
-            string optionsText = string.IsNullOrWhiteSpace(args) ? string.Empty : args.Trim();
-            if (optionsText.StartsWith("|", StringComparison.Ordinal))
+            JObject optionsObject;
+            string optionsJsonError;
+            if (!args.TryGetJsonObject("optionsJson", out optionsObject, out optionsJsonError))
             {
-                optionsText = optionsText.Substring(1).Trim();
+                return "Invalid project-search options JSON: " + optionsJsonError;
             }
 
             ProjectSearchSettings settings;
-            string settingsError = TryParseProjectSearchSettings(optionsText, out settings);
+            string settingsError = TryParseProjectSearchSettings(optionsObject, out settings);
             if (settingsError != null) return settingsError;
 
             settings.ListFiles = true;
@@ -391,10 +343,10 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Parses and bounds the optional project-search settings object.</summary>
-        /// <param name="raw">Raw JSON object, or blank for defaults.</param>
+        /// <param name="value">Parsed JSON options object, or null for defaults.</param>
         /// <param name="settings">Validated settings on success.</param>
         /// <returns>Null on success, or a specific refusal.</returns>
-        private static string TryParseProjectSearchSettings(string raw, out ProjectSearchSettings settings)
+        private static string TryParseProjectSearchSettings(JObject value, out ProjectSearchSettings settings)
         {
             settings = new ProjectSearchSettings
             {
@@ -427,19 +379,9 @@ namespace ItsRenji.Conduit
                 TimeoutMs = PROJECT_SEARCH_DEFAULT_TIMEOUT_MS,
             };
 
-            if (string.IsNullOrWhiteSpace(raw))
+            if (value == null)
             {
                 return null;
-            }
-
-            JObject value;
-            try
-            {
-                value = JObject.Parse(raw);
-            }
-            catch (Exception ex)
-            {
-                return "Invalid project-search options JSON: " + ex.Message;
             }
 
             var known = new HashSet<string>(

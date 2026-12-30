@@ -450,7 +450,97 @@ def run_hook_tests(gate_script: Path, docs_dir: Path, fake_home: Path, skills_ro
         )
         assert r5.get("decision") == "force_ask", r5
 
-    print("[PASS] Hook enforcement tests: 6/6 passed.")
+        # Test 6: script-update-or-create-batch is gated + triggers contextual rules
+        r6 = invoke(
+            {
+                "hookEventName": "PreToolUse",
+                "conversationId": "t1",
+                "artifactDirectoryPath": art1,
+                "stepIdx": step,
+                "toolCall": {
+                    "name": "call_mcp_tool",
+                    "args": {
+                        "ToolName": "script-update-or-create-batch",
+                        "Arguments": {
+                            "files": [
+                                {
+                                    "assetPath": "Assets/Scripts/PoolMgr.cs",
+                                    "content": "public class PoolMgr : UdonSharpBehaviour { public VRCObjectPool pool; }",
+                                }
+                            ]
+                        },
+                    },
+                },
+            }
+        )
+        assert r6.get("decision") == "deny", r6
+        assert "conduit-networking/references/ids-and-pools" in r6["reason"], r6
+
+        # Test 7: udon-batch-edit with snake_case file_path under Editor/ requires CORE_EDITOR_DOCS, not U# runtime docs
+        art3 = str(Path(tmp) / "art3")
+        s3 = 1
+        for doc_path in [
+            index_copy,
+            skills_root / "conduit-code-style" / "SKILL.md",
+            skills_root / "conduit-editors" / "SKILL.md",
+        ]:
+            read_event(doc_path, s3, "t3", art3)
+            s3 += 1
+        r7 = invoke(
+            {
+                "hookEventName": "PreToolUse",
+                "conversationId": "t3",
+                "artifactDirectoryPath": art3,
+                "stepIdx": s3,
+                "toolCall": {
+                    "name": "call_mcp_tool",
+                    "args": {
+                        "ToolName": "udon-batch-edit",
+                        "Arguments": {
+                            "edits": [
+                                {
+                                    "file_path": "Assets/Editor/DoorEditor.cs",
+                                    "old_string": "a",
+                                    "new_string": "b",
+                                }
+                            ]
+                        },
+                    },
+                },
+            }
+        )
+        assert r7.get("decision") == "force_ask", r7
+
+        # Test 8: conduit-run wrapping a gated write verb cannot bypass the doc gate
+        r8 = invoke(
+            {
+                "hookEventName": "PreToolUse",
+                "conversationId": "t3",
+                "artifactDirectoryPath": art3,
+                "stepIdx": s3,
+                "toolCall": {
+                    "name": "call_mcp_tool",
+                    "args": {
+                        "ToolName": "conduit-run",
+                        "Arguments": {
+                            "verb": "script-update-or-create-batch",
+                            "arguments": {
+                                "files": [
+                                    {
+                                        "assetPath": "Assets/Scripts/BypassAttempt.cs",
+                                        "content": "public class BypassAttempt : UdonSharpBehaviour {}",
+                                    }
+                                ]
+                            },
+                        },
+                    },
+                },
+            }
+        )
+        assert r8.get("decision") == "deny", r8
+        assert "conduit-udonsharp" in r8["reason"], r8
+
+    print("[PASS] Hook enforcement tests: 9/9 passed.")
 
 
 def run_skillevaluator(skills_root: Path, se_exe: str, workers: int) -> int:

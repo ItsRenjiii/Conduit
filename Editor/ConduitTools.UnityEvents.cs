@@ -30,32 +30,31 @@ namespace ItsRenji.Conduit
         /// component, or asset. This is the reliable way to wire references that a JSON overwrite cannot set:
         /// it assigns through SerializedProperty (so scene-local and sub-asset references serialize correctly)
         /// and then syncs the UdonSharp proxy so the edit persists on U# behaviours. Only UnityEngine.Object
-        /// fields are supported - not UnityEvents (e.g. a Button's OnClick) or value-type fields. For an ARRAY of
+        /// fields are supported - not UnityEvents (e.g. a Button's OnClick) or value-type fields. For an array of
         /// references, send the whole array through gameobject-component-modify instead; this command is scalar only.
         /// </summary>
-        /// <param name="args">Pipe-separated target, component selector, serialized field name, and a
-        /// reference spec: an asset path (Assets/... or Packages/...), a scene path / name / instance id, or
-        /// "null" to clear the field.</param>
-        /// <returns>A confirmation line, or a validation error.</returns>
-        private static string SetReferenceCommand(string args)
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>component</c>, <c>field</c>, and <c>reference</c>
+        /// (an <c>Assets/...</c> or <c>Packages/...</c> path, a scene path / name / instance id, a
+        /// <c>{"instanceID":N}</c> or <c>{"guid":"..."}</c> token, or <c>"null"</c>/<c>"none"</c>/<c>""</c> to clear).</param>
+        /// <returns>A confirmation line, a no-op note, or a validation error.</returns>
+        internal static string SetReferenceCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 4)
+            if (!args.HasNonEmpty("target") || !args.HasNonEmpty("component") || !args.Has("reference"))
             {
-                return "Usage: set-reference <target> | <component> | <field> | <reference>  (reference = Assets/... path, scene path/name/id, or null)";
+                return "Usage: set-reference <target> <component> <field> <reference>  (reference = Assets/... path, scene path/name/id, or null)";
             }
 
             Component component;
-            var error = ResolveComponentFromSections(sections, out component);
+            var error = ResolveTargetComponent(args, out component);
             if (error != null)
             {
                 return error;
             }
 
-            var fieldName = sections[2].Trim().Trim('"');
+            var fieldName = args.GetTrimmedString("field");
             if (string.IsNullOrEmpty(fieldName))
             {
-                return "Missing field name. Usage: set-reference <target> | <component> | <field> | <reference>";
+                return "Missing field name. Usage: set-reference <target> <component> <field> <reference>";
             }
 
             // Resolve the field through reflection (walking base types for inherited private [SerializeField]
@@ -64,7 +63,7 @@ namespace ItsRenji.Conduit
             var fieldType = field == null ? null : field.FieldType;
 
             // Reflection first, because a managed field also states the exact type the reference must
-            // satisfy. But a NATIVE serialized field has no C# field to find: Joint exposes connectedBody
+            // satisfy. But a native serialized field has no C# field to find: Joint exposes connectedBody
             // as an extern property, so m_ConnectedBody is invisible to reflection while being perfectly
             // settable through SerializedProperty. Without this fallback the command reported a field that
             // plainly exists as "not found".
@@ -90,13 +89,44 @@ namespace ItsRenji.Conduit
             }
 
             UnityEngine.Object reference = null;
-            var spec = sections[3].Trim().Trim('"');
+            var spec = args.GetString("reference").Trim();
             var clearing = spec.Length == 0 ||
                 string.Equals(spec, "null", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(spec, "none", StringComparison.OrdinalIgnoreCase);
             if (!clearing)
             {
-                var resolveError = ResolveObjectReference(spec, fieldType, out reference);
+                string resolveError = null;
+                int directInstanceId;
+                if (spec.StartsWith("{", StringComparison.Ordinal))
+                {
+                    resolveError = ResolveReferenceFromJsonValue(spec, fieldType, out reference);
+                }
+                else if (int.TryParse(spec, NumberStyles.Integer, CultureInfo.InvariantCulture, out directInstanceId))
+                {
+                    if (directInstanceId != 0)
+                    {
+                        var directObject = EditorUtility.InstanceIDToObject(directInstanceId);
+                        if (directObject != null)
+                        {
+                            resolveError = CoerceReference(directObject, fieldType, out reference);
+                        }
+                        else
+                        {
+                            resolveError = "No object found for instance id: " + directInstanceId + ".";
+                        }
+                    }
+                }
+                else
+                {
+                    var normalizedSpec = (spec.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) ||
+                                          spec.StartsWith("Assets\\", StringComparison.OrdinalIgnoreCase) ||
+                                          spec.StartsWith("Packages/", StringComparison.OrdinalIgnoreCase) ||
+                                          spec.StartsWith("Packages\\", StringComparison.OrdinalIgnoreCase))
+                        ? NormalizeAssetPath(spec)
+                        : spec;
+                    resolveError = ResolveObjectReference(normalizedSpec, fieldType, out reference);
+                }
+
                 if (resolveError != null)
                 {
                     return resolveError;
@@ -265,18 +295,17 @@ namespace ItsRenji.Conduit
         /// Reads a UnityEvent serialized field through Unity's live SerializedProperty API so persistent-call
         /// object references are reported truthfully.
         /// </summary>
-        /// <param name="args">Pipe-separated GameObject target, component selector, and UnityEvent field path.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>component</c>, and <c>eventField</c>.</param>
         /// <returns>A compact JSON description of the UnityEvent calls, or a validation error.</returns>
-        private static string UnityEventGetCommand(string args)
+        internal static string UnityEventGetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("target") || !args.HasNonEmpty("component") || !args.HasNonEmpty("eventField"))
             {
-                return "Usage: unity-event-get <target> | <component> | <eventField>";
+                return "Usage: unity-event-get <target> <component> <eventField>";
             }
 
             Component component;
-            var error = ResolveComponentFromSections(sections, out component);
+            var error = ResolveTargetComponent(args, out component);
             if (error != null)
             {
                 return error;
@@ -285,7 +314,7 @@ namespace ItsRenji.Conduit
             var serializedObject = new SerializedObject(component);
             SerializedProperty eventProperty;
             SerializedProperty callsProperty;
-            error = ResolveUnityEventProperty(serializedObject, sections[2], out eventProperty, out callsProperty);
+            error = ResolveUnityEventProperty(serializedObject, args.GetTrimmedString("eventField"), out eventProperty, out callsProperty);
             if (error != null)
             {
                 return error;
@@ -502,43 +531,57 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Sets one persistent string listener on a UnityEvent field, covering VRChat button hooks such as
-        /// <c>Button.m_OnClick</c> to backing <c>UdonBehaviour.SendCustomEvent("_Event")</c>.
+        /// <c>Button.m_OnClick</c> to backing <c>UdonBehaviour.SendCustomEvent("_Event")</c>. Preserves
+        /// <c>stringArg</c> verbatim (including <c>""</c>, pipes, quotes, and backslashes) and treats explicit
+        /// JSON <c>null</c> on <c>listenerComponent</c> identically to <c>"none"</c>.
         /// </summary>
-        /// <param name="args">Pipe-separated owner target, owner component, event field, operation, listener
-        /// target, listener component selector, method name, string argument, and optional call state.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>component</c>, <c>eventField</c>,
+        /// <c>mode</c>, <c>listenerTarget</c>, <c>listenerComponent</c> (or <c>null</c>), <c>methodName</c>,
+        /// <c>stringArg</c>, and optional <c>callState</c>.</param>
         /// <returns>A confirmation JSON payload describing the written call, or a validation error.</returns>
-        private static string UnityEventSetStringCommand(string args)
+        internal static string UnityEventSetStringCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 8)
+            if (!args.HasNonEmpty("target") ||
+                !args.HasNonEmpty("component") ||
+                !args.HasNonEmpty("eventField") ||
+                !args.HasNonEmpty("mode") ||
+                !args.HasNonEmpty("listenerTarget") ||
+                (!args.Has("listenerComponent") && !args.IsExplicitNull("listenerComponent")) ||
+                !args.HasNonEmpty("methodName") ||
+                !args.Has("stringArg"))
             {
-                return "Usage: unity-event-set-string <target> | <component> | <eventField> | <replace|append|index> | <listenerTarget> | <listenerComponent|none> | <methodName> | <stringArg> [| runtimeOnly|editorAndRuntime|off]";
+                return "Usage: unity-event-set-string <target> <component> <eventField> <mode:replace|append|index> <listenerTarget> <listenerComponent|null> <methodName> <stringArg> [callState:runtimeOnly|editorAndRuntime|off]";
             }
 
             Component component;
-            var error = ResolveComponentFromSections(sections, out component);
+            var error = ResolveTargetComponent(args, out component);
             if (error != null)
             {
                 return error;
             }
 
+            var eventField = args.GetTrimmedString("eventField");
             var serializedObject = new SerializedObject(component);
             SerializedProperty eventProperty;
             SerializedProperty callsProperty;
-            error = ResolveUnityEventProperty(serializedObject, sections[2], true, out eventProperty, out callsProperty);
+            error = ResolveUnityEventProperty(serializedObject, eventField, true, out eventProperty, out callsProperty);
             if (error != null)
             {
                 return error;
             }
+
+            var listenerComponentSpec = args.IsExplicitNull("listenerComponent")
+                ? "none"
+                : args.GetString("listenerComponent");
 
             UnityEngine.Object listenerTarget;
-            error = ResolveUnityEventListenerTarget(sections[4], sections[5], out listenerTarget);
+            error = ResolveUnityEventListenerTarget(args.GetString("listenerTarget"), listenerComponentSpec, out listenerTarget);
             if (error != null)
             {
                 return error;
             }
 
-            var methodName = sections[6].Trim().Trim('"');
+            var methodName = args.GetTrimmedString("methodName");
             if (string.IsNullOrEmpty(methodName))
             {
                 return "Missing listener method name.";
@@ -551,7 +594,7 @@ namespace ItsRenji.Conduit
             }
 
             UnityEventCallState callState;
-            error = ParseUnityEventCallState(sections.Length > 8 ? sections[8] : null, out callState);
+            error = ParseUnityEventCallState(args.GetTrimmedString("callState"), out callState);
             if (error != null)
             {
                 return error;
@@ -563,23 +606,20 @@ namespace ItsRenji.Conduit
             {
                 SerializedProperty beforeEvent;
                 SerializedProperty beforeCalls;
-                callsBefore = ResolveUnityEventProperty(beforeObject, sections[2], out beforeEvent, out beforeCalls) == null
+                callsBefore = ResolveUnityEventProperty(beforeObject, eventField, out beforeEvent, out beforeCalls) == null
                     ? JsonUnityEventCalls(beforeCalls)
                     : "null";
             }
 
-            RecordCompleteUndo(component, "Set UnityEvent String Listener");
-
             int callIndex;
-            var operation = sections[3].Trim().Trim('"');
+            var operation = args.GetTrimmedString("mode");
             error = PrepareUnityEventCallSlot(callsProperty, operation, out callIndex);
             if (error != null)
             {
                 return error;
             }
 
-            var stringArgument = Unquote(sections[7]);
-
+            var stringArgument = args.GetRequiredString("stringArg");
             var callProperty = callsProperty.GetArrayElementAtIndex(callIndex);
             error = SetUnityEventStringCall(callProperty, listenerTarget, methodName, stringArgument, callState);
             if (error != null)
@@ -587,6 +627,7 @@ namespace ItsRenji.Conduit
                 return error;
             }
 
+            RecordCompleteUndo(component, "Set UnityEvent String Listener");
             serializedObject.ApplyModifiedProperties();
             EditorUtility.SetDirty(component);
             MarkGameObjectSceneDirty(component.gameObject);

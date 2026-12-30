@@ -221,11 +221,11 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Creates an AnimatorController asset with its default base layer.
         /// </summary>
-        /// <param name="args">The target Assets/*.controller path.</param>
+        /// <param name="args">Validated command arguments carrying the target Assets/*.controller assetPath.</param>
         /// <returns>A confirmation line with the created asset reference, or a validation error.</returns>
-        private static string AnimatorCreateCommand(string args)
+        internal static string AnimatorCreateCommand(ConduitArgs args)
         {
-            var assetPath = NormalizeAssetPath(args);
+            var assetPath = NormalizeAssetPath(args.GetString("assetPath"));
             if (!assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) || !assetPath.EndsWith(".controller", StringComparison.OrdinalIgnoreCase))
             {
                 return "Usage: animator-create <assetPath> - path must be an Assets/*.controller path.";
@@ -252,13 +252,13 @@ namespace ItsRenji.Conduit
         /// the honest read-back companion to the animator-* write verbs: EditorJsonUtility cannot
         /// traverse this multi-object graph, so this walk is the only bridge view of it.
         /// </summary>
-        /// <param name="args">The controller asset path, GUID, or instance ID.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath (asset path, GUID, or instance ID).</param>
         /// <returns>A JSON object describing the whole controller, or a lookup error.</returns>
-        private static string AnimatorGetCommand(string args)
+        internal static string AnimatorGetCommand(ConduitArgs args)
         {
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(args, out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -637,10 +637,10 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Parses a pipe section as a flat JSON payload, peeling a stale-server quote wrapper first.
-        /// An empty/missing section parses as an empty payload so "no options" is valid.
+        /// Parses a JSON options string as a flat JSON payload, unwrapping any outer quote wrapper first.
+        /// An empty or omitted string parses as an empty payload so omitted options are valid.
         /// </summary>
-        /// <param name="section">The raw pipe section.</param>
+        /// <param name="section">Raw JSON payload string.</param>
         /// <param name="fields">The parsed key/raw-value pairs.</param>
         /// <returns>An error string for a malformed payload, otherwise null.</returns>
         private static string TryParsePayloadSection(string section, out List<KeyValuePair<string, string>> fields)
@@ -655,134 +655,6 @@ namespace ItsRenji.Conduit
             return TrySplitFlatJsonObject(payload, out fields)
                 ? null
                 : "Payload is not a flat {\"key\": value} JSON object: " + payload;
-        }
-
-        #endregion
-
-        #region Dispatch
-
-            /// <summary>
-        /// Routes the Animator verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchAnimator(string verb, string command, string[] parts)
-        {
-            if (verb == "animation-clip-create")
-            {
-                return AnimationClipCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animation-clip-get")
-            {
-                return AnimationClipGetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animation-clip-set")
-            {
-                return AnimationClipSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animation-clip-set-curve")
-            {
-                return AnimationClipSetCurveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-create")
-            {
-                return AnimatorCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-get")
-            {
-                return AnimatorGetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-parameter-set")
-            {
-                return AnimatorParameterSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-parameter-remove")
-            {
-                return AnimatorParameterRemoveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-layer-set")
-            {
-                return AnimatorLayerSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-layer-remove")
-            {
-                return AnimatorLayerRemoveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-mask-create")
-            {
-                return AnimatorMaskCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-mask-set")
-            {
-                return AnimatorMaskSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-state-set")
-            {
-                return AnimatorStateSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-state-remove")
-            {
-                return AnimatorStateRemoveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-statemachine-set")
-            {
-                return AnimatorStateMachineSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-statemachine-remove")
-            {
-                return AnimatorStateMachineRemoveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-transition-add")
-            {
-                return AnimatorTransitionAddCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-transition-set")
-            {
-                return AnimatorTransitionSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-transition-remove")
-            {
-                return AnimatorTransitionRemoveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animator-blendtree-set")
-            {
-                return AnimatorBlendTreeSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animation-clip-sample")
-            {
-                return AnimationClipSampleCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "animation-clip-sample-stop")
-            {
-                return AnimationClipSampleStopCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
         }
 
         #endregion

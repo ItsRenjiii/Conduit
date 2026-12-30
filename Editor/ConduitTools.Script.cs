@@ -7,10 +7,13 @@ https://www.gnu.org/licenses/gpl-3.0.html
 */
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
 using UnityEditor;
+using UnityEditor.Compilation;
 
 namespace ItsRenji.Conduit
 {
@@ -22,38 +25,23 @@ namespace ItsRenji.Conduit
         #region Script Commands
 
         /// <summary>
-        /// Creates or overwrites a C# script asset, retaining an existing file's exact pre-image on a
-        /// best-effort basis outside Assets before writing, then capturing the completed version as well.
-        /// Byte-identical requests are refused.
-        /// Requests a synchronous import, which is what queues
-        /// Unity's compile. The response says so explicitly because a caller that cannot see the import
-        /// happen reaches for reimport next, and that second request compiles the same change twice and
-        /// lands while the first compile is still running, which is what makes it time out.
+        /// Creates or overwrites a C# script asset (<c>script-update-or-create</c>), retaining an existing file's
+        /// exact pre-image on a best-effort basis outside Assets before writing, then capturing the completed
+        /// version as well. Byte-identical requests return without writing or compiling. Requests a synchronous
+        /// import and withholds the response until the resulting compile and domain reload settle.
         /// </summary>
-        /// <param name="args">Pipe-separated asset path and file content.</param>
-        /// <returns>A confirmation line carrying the do-not-reimport notice, or a validation error.</returns>
-        private static string ScriptUpdateOrCreateCommand(string args)
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c> and verbatim <c>content</c>.</param>
+        /// <returns>A confirmation line with post-compile report, or a validation/Play Mode refusal.</returns>
+        internal static string ScriptUpdateOrCreateCommand(ConduitArgs args)
         {
-            // Split on the FIRST pipe only: everything before it is the asset path, everything after is the
-            // file content, taken verbatim. Real C# source routinely contains '|' (logical || and bitwise
-            // operators), so the generic SplitCommandSections - which splits on EVERY pipe and would return
-            // only the text up to the first one - must NOT be used here; it truncates the file at its first '|'.
-            var pipeIndex = args.IndexOf('|');
-            if (pipeIndex < 0)
-            {
-                return "Usage: script-update-or-create <assetPath> | <content>";
-            }
+            string playModeRefusal = ScriptWriteRefusedInPlayMode("script-update-or-create");
+            if (playModeRefusal != null) return playModeRefusal;
 
-            var assetPath = NormalizeAssetPath(args.Substring(0, pipeIndex));
-
-            // Leading whitespace is the separator after the pipe and goes, and so do trailing spaces and
-            // tabs, but NOT a trailing newline: a plain Trim() took it off, so a file written here ended '}'
-            // while every hand-authored source ends '}' and a newline. udon-batch-edit preserves whatever it
-            // finds, so it then carried that difference forward as a whole-file change in the next diff.
-            var content = args.Substring(pipeIndex + 1).TrimStart().TrimEnd(' ', '\t');
-            if (content.Length == 0)
+            string assetPath = NormalizeAssetPath(args.GetString("assetPath"));
+            string content = args.GetString("content");
+            if (string.IsNullOrEmpty(assetPath) || string.IsNullOrWhiteSpace(content))
             {
-                return "Usage: script-update-or-create <assetPath> | <content>";
+                return "Usage: script-update-or-create <assetPath> <content>";
             }
 
             if (IsShaderSourceFile(assetPath))
@@ -190,14 +178,444 @@ namespace ItsRenji.Conduit
             // reload settle and the summary rides across with them. Returning early left the caller no verdict
             // at all, and the obvious next call - a console read - either queued behind the very compile it was
             // waiting on, or answered from before it and reported a failed build as a clean one.
-            if (TryDeferUntilReload("__deferred-note " + summary))
+            if (TryDeferWithReloadNote(summary))
             {
                 AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty;
             }
 
             AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
             return summary + Environment.NewLine + FormatEditorStatus();
+        }
+
+        /// <summary>One validated file plan for <c>script-update-or-create-batch</c>.</summary>
+        private sealed class BatchScriptWritePlan
+        {
+            /// <summary>One-based position in the caller's files array.</summary>
+            public int Index;
+
+            /// <summary>Normalized writable project path ending in .cs.</summary>
+            public string AssetPath;
+
+            /// <summary>Complete C# source text to write verbatim.</summary>
+            public string Content;
+
+            /// <summary>True when the target file did not exist before the batch.</summary>
+            public bool IsNewFile;
+
+            /// <summary>True when an existing file starts with a UTF-8 byte order mark.</summary>
+            public bool HadBom;
+
+            /// <summary>Existing file bytes read during validation, or null for a new file.</summary>
+            public byte[] OriginalBytes;
+
+            /// <summary>True when an existing file already holds the exact requested bytes.</summary>
+            public bool Unchanged;
+        }
+
+        /// <summary>
+        /// Creates or overwrites N C# script assets atomically in one call (<c>script-update-or-create-batch</c>),
+        /// capturing pre-write and after-write versions in <c>.conduit/history</c>, suppressing UdonSharp's
+        /// auto-compile watcher across the writes, importing inside one <see cref="AssetDatabase"/> batch scope,
+        /// and requesting a single script compile.
+        /// </summary>
+        /// <param name="args">Validated command arguments carrying required <c>files</c> and optional <c>report</c> (<c>full</c> or <c>summary</c>).</param>
+        /// <returns>Per-file evidence and the post-compile report, or an all-or-nothing refusal.</returns>
+        internal static string ScriptUpdateOrCreateBatchCommand(ConduitArgs args)
+        {
+            return RunScriptUpdateOrCreateBatch(
+                args.GetToken("files"),
+                args.GetNonEmptyString("report", BATCH_REPORT_FULL));
+        }
+
+        /// <summary>
+        /// Executes <c>script-update-or-create-batch</c> from a parsed JSON array or project <c>.json</c> path token.
+        /// </summary>
+        /// <param name="filesToken">JSON array of <c>{assetPath, content}</c> objects or string path to a project <c>.json</c> file.</param>
+        /// <param name="report">Report verbosity (<c>"full"</c> or <c>"summary"</c>).</param>
+        /// <returns>Per-file evidence and the post-compile report, or an all-or-nothing refusal.</returns>
+        private static string RunScriptUpdateOrCreateBatch(JToken filesToken, string report)
+        {
+            string playModeRefusal = ScriptWriteRefusedInPlayMode("script-update-or-create-batch");
+            if (playModeRefusal != null) return playModeRefusal;
+
+            if (string.IsNullOrEmpty(report))
+            {
+                report = BATCH_REPORT_FULL;
+            }
+            else if (report != BATCH_REPORT_FULL && report != BATCH_REPORT_SUMMARY)
+            {
+                return "Unknown report '" + report + "': use full or summary. Nothing was written.";
+            }
+
+            List<BatchScriptWritePlan> plans;
+            try
+            {
+                JArray array;
+                if (filesToken is JArray directArray)
+                {
+                    array = directArray;
+                }
+                else if (filesToken != null && filesToken.Type == JTokenType.String)
+                {
+                    array = JArray.Parse(ReadBatchEditPayload((string)filesToken));
+                }
+                else
+                {
+                    return "Invalid files: expected a non-empty array of {assetPath, content} objects or a project .json file path. Nothing was written.";
+                }
+
+                plans = ParseBatchScriptWritePayload(array);
+            }
+            catch (Exception ex)
+            {
+                return "Invalid files: " + ex.Message + " Nothing was written.";
+            }
+
+            var dirtyPlans = new List<BatchScriptWritePlan>(plans.Count);
+            var existingOriginals = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (BatchScriptWritePlan plan in plans)
+            {
+                if (plan.Unchanged)
+                {
+                    RecordScriptReadHash(plan.AssetPath);
+                    continue;
+                }
+
+                dirtyPlans.Add(plan);
+                if (!plan.IsNewFile && plan.OriginalBytes != null)
+                {
+                    existingOriginals[plan.AssetPath] = plan.OriginalBytes;
+                }
+            }
+
+            if (dirtyPlans.Count == 0)
+            {
+                return "No change: all " + plans.Count + " file(s) already contain these exact bytes. No write, history capture or compile occurred.";
+            }
+
+            if (existingOriginals.Count == 0)
+            {
+                return ApplyBatchScriptWritePlans(plans, dirtyPlans, report, "History: all written file(s) are new; no prior versions existed.");
+            }
+
+            return WithFileHistory(existingOriginals, "script-update-or-create-batch", history =>
+            {
+                if (EditorApplication.isPlayingOrWillChangePlaymode)
+                {
+                    return "Refused: editor entered Play Mode during history preparation. Nothing was written." + Environment.NewLine + history;
+                }
+
+                foreach (BatchScriptWritePlan plan in dirtyPlans)
+                {
+                    if (!plan.IsNewFile && !FileHistoryCurrentMatches(plan.AssetPath, plan.OriginalBytes))
+                    {
+                        return "Refused: " + plan.AssetPath + " changed during history preparation. Nothing was written." + Environment.NewLine + history;
+                    }
+                }
+
+                return ApplyBatchScriptWritePlans(plans, dirtyPlans, report, history);
+            });
+        }
+
+        /// <summary>
+        /// Parses and strictly validates every item of a <c>script-update-or-create-batch</c> payload before touching disk.
+        /// </summary>
+        /// <param name="array">Parsed array of <c>{assetPath, content}</c> entries.</param>
+        /// <returns>Validated file plans in payload order.</returns>
+        private static List<BatchScriptWritePlan> ParseBatchScriptWritePayload(JArray array)
+        {
+            if (array == null || array.Count == 0)
+            {
+                throw new InvalidOperationException("the files array is empty.");
+            }
+
+            var plans = new List<BatchScriptWritePlan>(array.Count);
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < array.Count; i++)
+            {
+                int index = i + 1;
+                if (!(array[i] is JObject item))
+                {
+                    throw new InvalidOperationException("file " + index + " is not an object.");
+                }
+
+                foreach (JProperty property in item.Properties())
+                {
+                    if (property.Name != "assetPath" && property.Name != "content")
+                    {
+                        throw new InvalidOperationException(
+                            "file " + index + " has unknown key '" + property.Name + "'. Allowed keys: assetPath, content.");
+                    }
+                }
+
+                JToken pathToken = item["assetPath"];
+                string rawPath = pathToken != null && pathToken.Type == JTokenType.String ? (string)pathToken : null;
+                if (string.IsNullOrWhiteSpace(rawPath))
+                {
+                    throw new InvalidOperationException("file " + index + " is missing non-empty string 'assetPath'.");
+                }
+
+                string assetPath = NormalizeAssetPath(rawPath);
+                if (IsShaderSourceFile(assetPath))
+                {
+                    throw new InvalidOperationException(
+                        "file " + index + ": shader sources are written with shader-update-or-create, which returns the shader compiler's verdict and works in Play Mode. Got '" + assetPath + "'.");
+                }
+
+                if (!assetPath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("file " + index + ": script path must end in .cs. Got '" + assetPath + "'.");
+                }
+
+                string pathError;
+                if (!TryValidateWritableScriptAssetPath(assetPath, out pathError))
+                {
+                    throw new InvalidOperationException("file " + index + ": " + pathError + " Got '" + assetPath + "'.");
+                }
+
+                if (!seenPaths.Add(assetPath))
+                {
+                    throw new InvalidOperationException("file " + index + ": duplicate assetPath '" + assetPath + "' in the same batch.");
+                }
+
+                JToken contentToken = item["content"];
+                string content = contentToken != null && contentToken.Type == JTokenType.String ? (string)contentToken : null;
+                if (string.IsNullOrEmpty(content) || content.Trim().Length == 0)
+                {
+                    throw new InvalidOperationException("file " + index + " ('" + assetPath + "') has empty 'content'.");
+                }
+
+                bool isNewFile = !File.Exists(assetPath);
+                if (IsWorldsProject && isNewFile && DeclaresUdonSharpBehaviour(content))
+                {
+                    throw new InvalidOperationException(
+                        "file " + index + " ('" + assetPath + "') declares a new UdonSharpBehaviour. Run create-usharp-batch (or create-usharp) first to create and link its UdonSharpProgramAsset, then overwrite its body.");
+                }
+
+                bool hadBom = false;
+                byte[] originalBytes = null;
+                if (!isNewFile)
+                {
+                    originalBytes = File.ReadAllBytes(assetPath);
+                    hadBom = originalBytes.Length >= 3
+                        && originalBytes[0] == 0xEF
+                        && originalBytes[1] == 0xBB
+                        && originalBytes[2] == 0xBF;
+                }
+
+                bool unchanged = !isNewFile && FileHistoryUtf8Matches(originalBytes, content, hadBom);
+                plans.Add(new BatchScriptWritePlan
+                {
+                    Index = index,
+                    AssetPath = assetPath,
+                    Content = content,
+                    IsNewFile = isNewFile,
+                    HadBom = hadBom,
+                    OriginalBytes = originalBytes,
+                    Unchanged = unchanged,
+                });
+            }
+
+            return plans;
+        }
+
+        /// <summary>
+        /// Writes all dirty files for <c>script-update-or-create-batch</c> with UdonSharp auto-compile suppressed,
+        /// rolls back on any I/O failure, records post-write <c>.conduit/history</c> snapshots, and imports once.
+        /// </summary>
+        /// <param name="allPlans">Every plan in payload order, including unchanged entries.</param>
+        /// <param name="dirtyPlans">Subset of plans whose bytes differ from disk.</param>
+        /// <param name="report">Report verbosity (<c>"full"</c> or <c>"summary"</c>).</param>
+        /// <param name="history">Pre-write history capture evidence.</param>
+        /// <returns>Batch result or withheld post-compile response.</returns>
+        private static string ApplyBatchScriptWritePlans(
+            List<BatchScriptWritePlan> allPlans,
+            List<BatchScriptWritePlan> dirtyPlans,
+            string report,
+            string history)
+        {
+            bool suppressed = SuppressAutoCompileForBatch();
+            var written = new List<BatchScriptWritePlan>(dirtyPlans.Count);
+            Action releaseHistoryWrite = HoldFileHistoryWrite();
+
+            try
+            {
+                foreach (BatchScriptWritePlan plan in dirtyPlans)
+                {
+                    try
+                    {
+                        string directory = Path.GetDirectoryName(plan.AssetPath);
+                        if (plan.AssetPath.StartsWith("Packages/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                        }
+                        else
+                        {
+                            EnsureAssetFolder(directory);
+                        }
+
+                        File.WriteAllText(plan.AssetPath, plan.Content, new UTF8Encoding(plan.HadBom));
+                        written.Add(plan);
+                    }
+                    catch (Exception ex)
+                    {
+                        string rollback = RollBackBatchScriptWrites(written);
+                        if (suppressed)
+                        {
+                            RestoreAutoCompileFromStash("batch script write failure");
+                        }
+
+                        releaseHistoryWrite();
+                        return "I/O failure writing " + plan.AssetPath + ": " + ex.Message + ". " + rollback + Environment.NewLine + history;
+                    }
+                }
+
+                var completed = new Dictionary<string, byte[]>(written.Count, StringComparer.OrdinalIgnoreCase);
+                foreach (BatchScriptWritePlan plan in written)
+                {
+                    completed[plan.AssetPath] = FileHistoryWrittenBytes(plan.Content, plan.HadBom);
+                }
+
+                return WithFileHistory(completed, "script-update-or-create-batch", after =>
+                    ImportBatchScriptWritePlans(allPlans, written, report, history + Environment.NewLine + after, suppressed),
+                    "after-write", releaseHistoryWrite);
+            }
+            catch
+            {
+                releaseHistoryWrite();
+                if (suppressed) RestoreAutoCompileFromStash("batch script post-write preparation failed");
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Defer-arms the job ledger first, then imports all written scripts and requests a single compile,
+        /// matching <c>udon-batch-edit</c>'s exact proven reload-deferral sequence.
+        /// </summary>
+        /// <param name="allPlans">All requested plans in payload order.</param>
+        /// <param name="written">Plans written to disk.</param>
+        /// <param name="report">Report mode (<c>"full"</c> or <c>"summary"</c>).</param>
+        /// <param name="history">Combined pre-write and after-write history evidence.</param>
+        /// <param name="suppressed">Whether UdonSharp auto-compile suppression must arm its restore fallback.</param>
+        /// <returns>Batch summary or withheld post-compile response.</returns>
+        private static string ImportBatchScriptWritePlans(
+            List<BatchScriptWritePlan> allPlans,
+            List<BatchScriptWritePlan> written,
+            string report,
+            string history,
+            bool suppressed)
+        {
+            int createdCount = 0;
+            int updatedCount = 0;
+            int unchangedCount = allPlans.Count - written.Count;
+            var strippedPaths = new List<string>();
+            foreach (BatchScriptWritePlan plan in written)
+            {
+                RecordScriptReadHash(plan.AssetPath);
+                if (plan.IsNewFile)
+                {
+                    createdCount++;
+                    bool shipsAsUdon = DeclaresUdonSharpBehaviour(plan.Content);
+                    bool isEditorScript = plan.AssetPath.IndexOf("/Editor/", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (IsVrchatProject && !shipsAsUdon && !isEditorScript)
+                    {
+                        strippedPaths.Add(plan.AssetPath);
+                    }
+                }
+                else
+                {
+                    updatedCount++;
+                }
+            }
+
+            string suppressionNote = suppressed
+                ? " UdonSharp auto-compile was suppressed for the batch and restores after the reload."
+                : string.Empty;
+            string strippedNote = strippedPaths.Count > 0
+                ? " Note: new plain-C# runtime script(s) (" + string.Join(", ", strippedPaths) + ") run in the editor but are stripped from VRChat world uploads - use create-usharp-batch for runtime Udon logic."
+                : string.Empty;
+
+            var summaryBuilder = new StringBuilder();
+            summaryBuilder.Append("Batch-wrote ").Append(written.Count).Append(" script(s) (")
+                .Append(createdCount).Append(" created, ").Append(updatedCount).Append(" overwritten");
+            if (unchangedCount > 0)
+            {
+                summaryBuilder.Append(", ").Append(unchangedCount).Append(" unchanged");
+            }
+
+            summaryBuilder.Append(") and requested one compile. The post-compile report below IS this batch's verdict - do not reimport and do not poll status.")
+                .Append(suppressionNote)
+                .Append(strippedNote);
+
+            if (report == BATCH_REPORT_FULL)
+            {
+                foreach (BatchScriptWritePlan plan in allPlans)
+                {
+                    int lineCount = CountBatchChar(plan.Content, '\n') + 1;
+                    string statusLabel = plan.Unchanged ? "unchanged" : (plan.IsNewFile ? "created" : "overwritten");
+                    summaryBuilder.Append(Environment.NewLine)
+                        .Append("file ").Append(plan.Index).Append(": ").Append(plan.AssetPath)
+                        .Append(" (").Append(statusLabel).Append(", ").Append(lineCount).Append(" lines)");
+                }
+            }
+
+            summaryBuilder.Append(Environment.NewLine).Append(history);
+            string summary = summaryBuilder.ToString();
+
+            if (suppressed)
+            {
+                ArmAutoCompileRestoreFallback();
+            }
+
+            bool deferred = TryDeferWithReloadNote(summary);
+            foreach (BatchScriptWritePlan plan in written)
+            {
+                AssetDatabase.ImportAsset(plan.AssetPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            }
+
+            CompilationPipeline.RequestScriptCompilation();
+            return deferred
+                ? string.Empty
+                : summary + Environment.NewLine + FormatEditorStatus();
+        }
+
+        /// <summary>
+        /// Restores or deletes every file already written during a mid-batch I/O failure so the project stays clean.
+        /// </summary>
+        /// <param name="written">Plans written before the failure occurred.</param>
+        /// <returns>Truthful rollback outcome description.</returns>
+        private static string RollBackBatchScriptWrites(List<BatchScriptWritePlan> written)
+        {
+            if (written == null || written.Count == 0)
+            {
+                return "Nothing had been written yet, so no rollback was needed.";
+            }
+
+            var failures = new List<string>();
+            foreach (BatchScriptWritePlan plan in written)
+            {
+                try
+                {
+                    if (plan.IsNewFile)
+                    {
+                        if (File.Exists(plan.AssetPath)) File.Delete(plan.AssetPath);
+                    }
+                    else if (plan.OriginalBytes != null)
+                    {
+                        File.WriteAllBytes(plan.AssetPath, plan.OriginalBytes);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(plan.AssetPath + " (" + ex.Message + ")");
+                }
+            }
+
+            return failures.Count == 0
+                ? "Rolled back " + written.Count + " already-written file(s)."
+                : "Rollback incomplete - could not restore: " + string.Join(", ", failures) + ". Inspect file-history and restore affected pre-batch revisions.";
         }
 
         /// <summary>
@@ -301,41 +719,39 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Reads a script file or a one-based line slice from it.
+        /// Reads a script or shader file in full, or a one-based line-numbered slice from it (<c>script-read</c>).
         /// </summary>
-        /// <param name="args">Script path plus optional start line and count.</param>
-        /// <returns>The requested script content.</returns>
-        private static string ScriptReadCommand(string args)
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c> and optional <c>startLine</c> and <c>count</c>.</param>
+        /// <returns>The requested file text or line-numbered slice, or a not-found/usage error.</returns>
+        internal static string ScriptReadCommand(ConduitArgs args)
         {
-            var tokens = SplitCommandTokens(args);
-            if (tokens.Length == 0)
+            string assetPath = NormalizeAssetPath(args.GetString("assetPath"));
+            if (string.IsNullOrEmpty(assetPath))
             {
                 return "Usage: script-read <assetPath> [startLine] [count]";
             }
 
-            var assetPath = NormalizeAssetPath(tokens[0]);
             if (!File.Exists(assetPath))
             {
                 return "Script not found: " + assetPath;
             }
 
-            // Record the file's current hash so udon-batch-edit can enforce read-before-edit: an edit is
-            // only accepted while the file still matches what the caller last saw through the bridge. A
-            // line-slice read still records the FULL file's hash, because the gate is per-file.
+            // Record the file's current hash so udon-batch-edit and shader-batch-edit can enforce read-before-edit:
+            // an edit is only accepted while the file still matches what the caller last saw through the bridge.
+            // A line-slice read still records the full file's hash, because the gate is per-file.
             RecordScriptReadHash(assetPath);
 
-            var lines = File.ReadAllLines(assetPath, Encoding.UTF8);
-            if (tokens.Length == 1)
+            string[] lines = File.ReadAllLines(assetPath, Encoding.UTF8);
+            if (!args.HasNonEmpty("startLine") && !args.HasNonEmpty("count"))
             {
                 return string.Join(Environment.NewLine, lines);
             }
 
-            // The start line takes NO ceiling: it is an OFFSET into the file, not a quantity. Bounding it
-            // returned line 500 for every file longer than that, silently and with the right line labels.
-            var start = ParsePositiveInt(tokens[1], 1);
-            var count = tokens.Length > 2 ? ParsePositiveInt(tokens[2], 80, MAX_SCRIPT_READ_LINES) : 80;
+            // The start line takes no ceiling: it is an offset into the file, not a quantity.
+            int start = args.GetPositiveInt("startLine", 1);
+            int count = args.GetPositiveInt("count", 80, MAX_SCRIPT_READ_LINES);
             var builder = new StringBuilder();
-            for (var i = start - 1; i < lines.Length && i < start - 1 + count; i++)
+            for (int i = start - 1; i < lines.Length && i < start - 1 + count; i++)
             {
                 builder.Append(i + 1).Append(": ").AppendLine(lines[i]);
             }
@@ -344,13 +760,16 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Deletes a C# script asset through AssetDatabase.
+        /// Deletes a C# script asset through AssetDatabase and waits for the resulting compile (<c>script-delete</c>).
         /// </summary>
-        /// <param name="args">The script asset path to delete.</param>
-        /// <returns>A confirmation line or validation error.</returns>
-        private static string ScriptDeleteCommand(string args)
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c>.</param>
+        /// <returns>A confirmation line with post-compile report, or a validation/Play Mode refusal.</returns>
+        internal static string ScriptDeleteCommand(ConduitArgs args)
         {
-            var assetPath = NormalizeAssetPath(args);
+            string playModeRefusal = ScriptWriteRefusedInPlayMode("script-delete");
+            if (playModeRefusal != null) return playModeRefusal;
+
+            string assetPath = NormalizeAssetPath(args.GetString("assetPath"));
             if (string.IsNullOrEmpty(assetPath) || !assetPath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
                 return "Usage: script-delete <Assets/path.cs | Packages/embedded.id/path.cs>";
@@ -370,14 +789,15 @@ namespace ItsRenji.Conduit
             // The guard above admits only a .cs, so removing it always rebuilds the script assemblies and
             // UdonSharp rebuilds every U# program with them. Arm the deferral before the import so the
             // caller receives the post-compile report rather than a reply the editor cannot follow.
-            if (TryDeferUntilReload("__deferred-note Deleted script " + assetPath + "."))
+            string deletedSummary = "Deleted script " + assetPath + ".";
+            if (TryDeferWithReloadNote(deletedSummary))
             {
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty;
             }
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-            return "Deleted script " + assetPath + ".";
+            return deletedSummary;
         }
 
         /// <summary>
@@ -398,68 +818,6 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-            /// <summary>
-        /// Routes the Script verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchScript(string verb, string command, string[] parts)
-        {
-            if (verb == "script-update-or-create")
-            {
-                // Verbatim, because the tail of this one is a file's content and its last byte is part of
-                // the file. Every other verb here parses tokens and wants both ends trimmed.
-                return ScriptWriteRefusedInPlayMode(verb) ?? ScriptUpdateOrCreateCommand(GetVerbatimCommandRemainder(command, parts[0]));
-            }
 
-            if (verb == "file-history")
-            {
-                return FileHistoryCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "file-restore")
-            {
-                // The Play Mode refusal depends on the file kind, so the command applies it once the path is known.
-                return FileRestoreCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "shader-update-or-create")
-            {
-                // Verbatim like script-update-or-create, because the tail is the file's content. Shaders are not
-                // refused in Play Mode: they compile on import and hot-reload into the running scene.
-                return ShaderUpdateOrCreateCommand(GetVerbatimCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "shader-batch-edit")
-            {
-                return ShaderBatchEditCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "script-read")
-            {
-                return ScriptReadCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "script-delete")
-            {
-                return ScriptWriteRefusedInPlayMode(verb) ?? ScriptDeleteCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "udon-batch-edit")
-            {
-                return UdonBatchEditCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "create-usharp-batch" || verb == "create-udonsharp-batch" || verb == "usharp-create-batch")
-            {
-                return ScriptWriteRefusedInPlayMode(verb) ?? CreateUdonSharpBatchCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
-        }
     }
 }

@@ -48,14 +48,11 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Usage line for the single-program command.
         ///
-        /// The first token is ONE placeholder naming the kinds it accepts, never a pipe-separated list of
-        /// them. The schema generator reads an angle-bracket group as a choice list, correctly, because five
-        /// other verbs use that form for real literal values; spelling two argument KINDS the same way
-        /// published an enum of the words "sceneObject" and "assetPath" and rejected every real target
-        /// before the verb ran.
+        /// The first token is one placeholder naming the kinds it accepts, never a pipe-separated list of
+        /// them, so callers and signatures distinguish open target kinds from closed literal enums.
         /// </summary>
         private const string UdonProgramUsage =
-            "Usage: udon-program <targetOrAssetPath> [| summary|exports|methods|externs|symbols|raw]";
+            "Usage: udon-program <targetOrAssetPath> [section:summary|exports|methods|externs|symbols|raw]";
 
         /// <summary>Entry points that cost a behaviour something on every frame.</summary>
         private static readonly string[] UdonPerFrameEntryPoints = { "_update", "_lateUpdate", "_fixedUpdate", "_postLateUpdate" };
@@ -70,17 +67,17 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Reports what one UdonSharp program compiled to.
         /// </summary>
-        /// <param name="args">Target, then an optional section after a pipe.</param>
+        /// <param name="args">Typed arguments carrying <c>targetOrAssetPath</c> and optional <c>section</c>.</param>
         /// <returns>A readable report, or an error naming what could not be resolved.</returns>
-        private static string UdonProgramCommand(string args)
+        internal static string UdonProgramCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length == 0 || string.IsNullOrWhiteSpace(sections[0]))
+            var target = args.GetTrimmedString("targetOrAssetPath");
+            if (target.Length == 0)
             {
                 return UdonProgramUsage;
             }
 
-            var section = sections.Length > 1 ? sections[1].Trim().ToLowerInvariant() : "summary";
+            var section = args.GetTrimmedString("section").ToLowerInvariant();
             if (section.Length == 0)
             {
                 section = "summary";
@@ -93,7 +90,7 @@ namespace ItsRenji.Conduit
             }
 
             string resolveError;
-            var programs = ResolveUdonPrograms(sections[0].Trim(), out resolveError);
+            var programs = ResolveUdonPrograms(target, out resolveError);
             if (resolveError != null)
             {
                 return resolveError;
@@ -116,19 +113,18 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Reports every UdonSharp program used by one scene, one line each.
         /// </summary>
-        /// <param name="args">The required scene, then an optional case-insensitive filter on the behaviour type name.</param>
+        /// <param name="args">Typed arguments carrying <c>scene</c> and optional <c>typeNameFilter</c>.</param>
         /// <returns>A readable report, or a statement that the scene holds none.</returns>
-        private static string UdonProgramAuditCommand(string args)
+        internal static string UdonProgramAuditCommand(ConduitArgs args)
         {
-            var tokens = SplitCommandTokens(args ?? string.Empty, false);
             Scene scene;
-            var sceneError = TryResolveRequiredScene(tokens.Length > 0 ? tokens[0] : string.Empty, out scene);
+            var sceneError = TryResolveRequiredScene(args.GetTrimmedString("scene"), out scene);
             if (sceneError != null)
             {
                 return sceneError;
             }
 
-            var filter = tokens.Length > 1 ? string.Join(" ", tokens, 1, tokens.Length - 1).Trim() : string.Empty;
+            var filter = args.GetTrimmedString("typeNameFilter");
 
             string cacheError;
             if (!UdonAssemblyReaderAvailable(out cacheError))
@@ -214,43 +210,46 @@ namespace ItsRenji.Conduit
         /// </para>
         /// <para>
         /// A fragment search only finds what the caller already suspected exists, so the registry is
-        /// also enumerable: the types section renders the whole surface as an overview, the dump
-        /// section writes every definition name to a sorted baseline file, and the diff section
-        /// compares the live registry against such a baseline and reports what changed - so an SDK
-        /// update announces its own new surface, with no keyword guessed and no shell tooling. An
-        /// empty fragment covers the whole registry.
+        /// also enumerable: <c>mode: "types"</c> renders the whole surface as an overview,
+        /// <c>mode: "dump"</c> writes every definition name to a sorted baseline <c>path</c>, and
+        /// <c>mode: "diff"</c> compares the live registry against such a baseline and reports what
+        /// changed - so an SDK update announces its own new surface, with no keyword guessed and no
+        /// shell tooling. An omitted <c>nameFragment</c> with a mode covers the whole registry.
         /// </para>
         /// </summary>
-        /// <param name="args">Fragment (may be empty for types/dump), then an optional section after a pipe.</param>
-        /// <returns>Matching definition names, an overview, a dump confirmation, or a plain no-match statement.</returns>
-        private static string UdonExposureCommand(string args)
+        /// <param name="args">Typed arguments carrying optional <c>nameFragment</c>, optional <c>mode</c>
+        /// (<c>types</c>, <c>dump</c>, or <c>diff</c>), and optional <c>path</c> (required for <c>dump</c>/<c>diff</c>).</param>
+        /// <returns>Matching definition names, an overview, a dump/diff report, or a validation refusal.</returns>
+        internal static string UdonExposureCommand(ConduitArgs args)
         {
-            const string usage = "Usage: udon-exposure <nameFragment> [| types | dump <path> | diff <path>] - an empty fragment with a section covers the whole registry";
+            const string usage = "Usage: udon-exposure [nameFragment] [mode:types|dump|diff] [path] - supply nameFragment, mode, or both; path is required for dump/diff and forbidden otherwise.";
 
-            var sections = SplitCommandSections(args);
-            var fragment = sections.Length > 0 ? sections[0].Trim().Trim('"') : string.Empty;
-            var modeSection = sections.Length > 1 ? sections[1].Trim() : string.Empty;
+            var fragment = args.GetTrimmedString("nameFragment");
+            var rawMode = args.GetTrimmedString("mode");
+            var sectionPath = args.GetTrimmedString("path");
 
             var mode = "list";
-            var sectionPath = string.Empty;
-            if (modeSection.Length > 0)
+            if (rawMode.Length > 0)
             {
-                var modeTokens = SplitCommandTokens(modeSection);
-                if (modeTokens.Length == 1 && modeTokens[0].Equals("types", StringComparison.OrdinalIgnoreCase))
+                var lowerMode = rawMode.ToLowerInvariant();
+                if (lowerMode != "types" && lowerMode != "dump" && lowerMode != "diff")
                 {
-                    mode = "types";
+                    return "Unknown udon-exposure mode '" + rawMode + "'. " + usage;
                 }
-                else if (modeTokens.Length == 2
-                    && (modeTokens[0].Equals("dump", StringComparison.OrdinalIgnoreCase)
-                        || modeTokens[0].Equals("diff", StringComparison.OrdinalIgnoreCase)))
+
+                mode = lowerMode;
+            }
+
+            if (mode == "dump" || mode == "diff")
+            {
+                if (sectionPath.Length == 0)
                 {
-                    mode = modeTokens[0].ToLowerInvariant();
-                    sectionPath = modeTokens[1].Trim('"');
+                    return "udon-exposure mode '" + mode + "' requires a 'path' argument. " + usage;
                 }
-                else
-                {
-                    return usage;
-                }
+            }
+            else if (sectionPath.Length > 0)
+            {
+                return "udon-exposure 'path' is only valid when mode is 'dump' or 'diff'. " + usage;
             }
 
             // A bare full listing would be tens of thousands of response lines, so enumerating the
@@ -328,14 +327,14 @@ namespace ItsRenji.Conduit
 
             if (suppressed > 0)
             {
-                builder.Append("  ... and ").Append(suppressed).AppendLine(" more; narrow the fragment, or write the full set with | dump <path>.");
+                builder.Append("  ... and ").Append(suppressed).AppendLine(" more; narrow the fragment, or write the full set with mode \"dump\" and a path.");
             }
 
             return builder.ToString().TrimEnd();
         }
 
         /// <summary>
-        /// Writes definition names to a sorted text file, the baseline the diff section compares a
+        /// Writes definition names to a sorted text file, the baseline the diff mode compares a
         /// later registry against.
         /// </summary>
         /// <param name="matches">Definition names to write.</param>
@@ -358,7 +357,7 @@ namespace ItsRenji.Conduit
 
             var size = new FileInfo(path).Length;
             return "Wrote " + sorted.Count + (fragment.Length == 0 ? " of " + total : " match(es) of " + total)
-                 + " definition names to " + path + " (" + (size / 1024) + " KB); compare a later SDK's registry against it with udon-exposure | diff <path>.";
+                 + " definition names to " + path + " (" + (size / 1024) + " KB); compare a later SDK's registry against it with udon-exposure mode \"diff\".";
         }
 
         /// <summary>
@@ -390,7 +389,7 @@ namespace ItsRenji.Conduit
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return "No baseline file at " + (string.IsNullOrEmpty(path) ? "that path" : path)
-                     + ". Write one first with udon-exposure | dump <path>.";
+                     + ". Write one first with udon-exposure mode \"dump\".";
             }
 
             var baseline = new HashSet<string>(StringComparer.Ordinal);
@@ -552,7 +551,7 @@ namespace ItsRenji.Conduit
 
             if (specials > 0)
             {
-                builder.Append(specials).Append(" further type and variable definitions (Type_, Variable_, ...) are in the full list; write it with | dump <path>.");
+                builder.Append(specials).Append(" further type and variable definitions (Type_, Variable_, ...) are in the full list; write it with mode \"dump\" and a path.");
             }
 
             return builder.ToString().TrimEnd();
@@ -1208,48 +1207,5 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-            /// <summary>
-        /// Routes the Udon verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchUdon(string verb, string command, string[] parts)
-        {
-            if (verb == "reflection-method-find")
-            {
-                return ReflectionMethodFindCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "type-get-json-schema")
-            {
-                return TypeGetJsonSchemaCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "type-find")
-            {
-                return TypeFindCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "udon-program")
-            {
-                return UdonProgramCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "udon-program-audit")
-            {
-                return UdonProgramAuditCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "udon-exposure")
-            {
-                return UdonExposureCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
-        }
     }
 }

@@ -28,14 +28,14 @@ namespace ItsRenji.Conduit
         #region Editor Focus Commands
 
         /// <summary>
-        /// front records the window holding the foreground and brings the editor in front of it; restore gives the
-        /// foreground back to that window. Both report the foreground window before and after, as read back.
+        /// <c>front</c> records the window holding the foreground and brings the editor in front of it; <c>restore</c>
+        /// gives the foreground back to that window. Both report the foreground window before and after, as read back.
         /// </summary>
-        /// <param name="args">"front" or "restore".</param>
+        /// <param name="args">Validated command arguments carrying required <c>action</c> (<c>front</c> or <c>restore</c>).</param>
         /// <returns>What the foreground was and is now, or why nothing changed.</returns>
-        private static string EditorFocusCommand(string args)
+        internal static string EditorFocusCommand(ConduitArgs args)
         {
-            string action = (args ?? string.Empty).Trim().ToLowerInvariant();
+            string action = args.GetTrimmedString("action").ToLowerInvariant();
             if (action != "front" && action != "restore") return "Usage: editor-focus front|restore. Nothing changed.";
             if (!EditorForeground.Supported)
             {
@@ -72,20 +72,6 @@ namespace ItsRenji.Conduit
                 + (now == target ? ", the window recorded by editor-focus front." : "; the recorded window " + target + " did not take it, and stays recorded (it may have closed).");
         }
 
-        /// <summary>Routes the editor focus verb.</summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchEditorFocus(string verb, string command, string[] parts)
-        {
-            if (verb == "editor-focus")
-            {
-                return EditorFocusCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            return null;
-        }
 
         #endregion
 

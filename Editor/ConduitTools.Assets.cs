@@ -13,6 +13,7 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using UnityEditor;
+using UnityEditor.Compilation;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
@@ -28,18 +29,17 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Copies an asset to a new project-relative path; returns a confirmation line or a validation error.
         /// </summary>
-        /// <param name="args">Pipe-separated source path and destination path.</param>
+        /// <param name="args">Typed arguments carrying <c>sourcePath</c> and <c>destinationPath</c>.</param>
         /// <returns>A confirmation line or a clear validation error.</returns>
-        private static string AssetsCopyCommand(string args)
+        internal static string AssetsCopyCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            var sourcePath = NormalizeAssetPath(args.GetString("sourcePath"));
+            var destinationPath = NormalizeAssetPath(args.GetString("destinationPath"));
+            if (string.IsNullOrEmpty(sourcePath) || string.IsNullOrEmpty(destinationPath))
             {
-                return "Usage: assets-copy <sourcePath> | <destinationPath>";
+                return "Usage: assets-copy <sourcePath> <destinationPath>";
             }
 
-            var sourcePath = NormalizeAssetPath(sections[0]);
-            var destinationPath = NormalizeAssetPath(sections[1]);
             if (AssetDatabase.LoadMainAssetAtPath(sourcePath) == null)
             {
                 return "Asset not found: " + sourcePath;
@@ -55,10 +55,10 @@ namespace ItsRenji.Conduit
             // here hands the caller a reply the editor is about to be too busy to follow. Arm the deferral
             // before the import, as assets-delete does.
             if (PathTriggersScriptCompile(destinationPath) &&
-                TryDeferUntilReload("__deferred-note Copied asset to " + destinationPath + "."))
+                TryDeferWithReloadNote("Copied asset to " + destinationPath + "."))
             {
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty; // withheld; the post-reload job completion writes the real result
             }
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -71,18 +71,17 @@ namespace ItsRenji.Conduit
         /// ignoring case ("Players" beside "PlayerSeat.cs" lands as "PlayerS"), so a name that differs only
         /// in case is corrected through a temporary name and the correction is reported.
         /// </summary>
-        /// <param name="args">Pipe-separated parent folder and child folder name.</param>
+        /// <param name="args">Typed arguments carrying <c>parentFolder</c> and <c>name</c>.</param>
         /// <returns>A JSON result containing the created folder GUID and path, plus the mis-cased name when one was corrected.</returns>
-        private static string AssetsCreateFolderCommand(string args)
+        internal static string AssetsCreateFolderCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.Has("parentFolder") || !args.Has("name"))
             {
-                return "Usage: assets-create-folder <parentFolder> | <name>";
+                return "Usage: assets-create-folder <parentFolder> <name>";
             }
 
-            var parentFolder = NormalizeAssetPath(sections[0]);
-            var folderName = sections[1].Trim().Trim('"');
+            var parentFolder = NormalizeAssetPath(args.GetString("parentFolder"));
+            var folderName = args.GetTrimmedString("name").Trim('"');
             if (!AssetDatabase.IsValidFolder(parentFolder))
             {
                 return "Parent folder does not exist: " + parentFolder;
@@ -134,13 +133,13 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Deletes a project asset through AssetDatabase so meta files and imports stay coherent.
         /// </summary>
-        /// <param name="args">The asset path, GUID, or instance ID to delete.</param>
+        /// <param name="args">Typed arguments carrying <c>assetPath</c> (path, GUID, or instance ID).</param>
         /// <returns>A confirmation line or an AssetDatabase error.</returns>
-        private static string AssetsDeleteCommand(string args)
+        internal static string AssetsDeleteCommand(ConduitArgs args)
         {
             UnityEngine.Object asset;
             string assetPath;
-            var error = TryFindAssetObject(args, out asset, out assetPath);
+            var error = TryFindAssetObject(args.GetString("assetPath"), out asset, out assetPath);
             if (error != null)
             {
                 return error;
@@ -176,10 +175,10 @@ namespace ItsRenji.Conduit
             // script change, so the editor is busy afterwards and cannot serve the caller's next command.
             // Withhold the response until that settles. Other asset types import synchronously and answer
             // immediately, so they keep the cheap path.
-            if (triggersCompile && TryDeferUntilReload("__deferred-note Deleted asset " + assetPath + "."))
+            if (triggersCompile && TryDeferWithReloadNote("Deleted asset " + assetPath + "."))
             {
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty; // withheld; the post-reload job completion writes the real result
             }
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -189,18 +188,17 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Moves or renames an asset through AssetDatabase.
         /// </summary>
-        /// <param name="args">Pipe-separated source path and destination path.</param>
+        /// <param name="args">Typed arguments carrying <c>sourcePath</c> and <c>destinationPath</c>.</param>
         /// <returns>A confirmation line or AssetDatabase move error.</returns>
-        private static string AssetsMoveCommand(string args)
+        internal static string AssetsMoveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            var sourcePath = NormalizeAssetPath(args.GetString("sourcePath"));
+            var destinationPath = NormalizeAssetPath(args.GetString("destinationPath"));
+            if (string.IsNullOrEmpty(sourcePath) || string.IsNullOrEmpty(destinationPath))
             {
-                return "Usage: assets-move <sourcePath> | <destinationPath>";
+                return "Usage: assets-move <sourcePath> <destinationPath>";
             }
 
-            var sourcePath = NormalizeAssetPath(sections[0]);
-            var destinationPath = NormalizeAssetPath(sections[1]);
             var error = AssetDatabase.MoveAsset(sourcePath, destinationPath);
             if (!string.IsNullOrEmpty(error))
             {
@@ -211,10 +209,10 @@ namespace ItsRenji.Conduit
             // compilation set and the destination joins it, and a rename between those extensions does both.
             // That rebuild is scheduled rather than run by the Refresh below, so arm the deferral first.
             if ((PathTriggersScriptCompile(sourcePath) || PathTriggersScriptCompile(destinationPath)) &&
-                TryDeferUntilReload("__deferred-note Moved asset to " + destinationPath + "."))
+                TryDeferWithReloadNote("Moved asset to " + destinationPath + "."))
             {
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty; // withheld; the post-reload job completion writes the real result
             }
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -224,13 +222,13 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Reads a Unity asset's reference metadata and serialized editor JSON where Unity supports it.
         /// </summary>
-        /// <param name="args">The asset path, GUID, or instance ID to inspect.</param>
+        /// <param name="args">Typed arguments carrying <c>assetPath</c> (path, GUID, or instance ID).</param>
         /// <returns>A compact JSON object with asset metadata and serialized data.</returns>
-        private static string AssetsGetDataCommand(string args)
+        internal static string AssetsGetDataCommand(ConduitArgs args)
         {
             UnityEngine.Object asset;
             string assetPath;
-            var error = TryFindAssetObject(args, out asset, out assetPath);
+            var error = TryFindAssetObject(args.GetString("assetPath"), out asset, out assetPath);
             if (error != null)
             {
                 return error;
@@ -241,6 +239,29 @@ namespace ItsRenji.Conduit
             return "{\"asset\":" + JsonObjectRef(asset) +
                 ",\"guid\":" + JsonQuote(guid) +
                 ",\"serialized\":" + JsonQuote(json) + "}";
+        }
+
+        /// <summary>
+        /// Requests an AssetDatabase refresh and script compilation outside Play Mode, withholding the
+        /// response until any resulting compile and domain reload settle.
+        /// </summary>
+        /// <param name="args">Typed command arguments (unused; <c>assets-refresh</c> takes no parameters).</param>
+        /// <returns>A post-compile report, a confirmation line with editor status, or a Play Mode refusal.</returns>
+        internal static string AssetsRefreshCommand(ConduitArgs args)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                return "Refusing to refresh AssetDatabase while Play Mode is active or changing." + Environment.NewLine + FormatEditorStatus();
+            }
+
+            var deferred = TryDeferPostCompile();
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+            CompilationPipeline.RequestScriptCompilation();
+
+            return deferred
+                ? string.Empty
+                : "Requested AssetDatabase refresh and script compilation." + Environment.NewLine + FormatEditorStatus();
         }
 
 
@@ -298,31 +319,40 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Finds assets with Unity's filter syntax and optional folder scope.
         /// </summary>
-        /// <param name="args">Optional filter text and optional pipe-separated folder list.</param>
+        /// <param name="args">Typed arguments carrying optional <c>filter</c> and optional <c>folder</c>.</param>
         /// <returns>A compact JSON array of matching assets.</returns>
-        private static string AssetsFindCommand(string args)
+        internal static string AssetsFindCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            var filter = sections.Length > 0 && !string.IsNullOrWhiteSpace(sections[0]) ? sections[0].Trim() : string.Empty;
-            var folders = new string[0];
-            if (sections.Length > 1 && !string.IsNullOrWhiteSpace(sections[1]))
+            var filter = args.GetTrimmedString("filter");
+            var rawFolder = args.GetTrimmedString("folder").Trim('"');
+            var folders = Array.Empty<string>();
+            if (rawFolder.Length > 0)
             {
-                // The MCP server sends pipe sections unquoted, so a single folder containing a space would
-                // otherwise split into two folders that do not exist ("Assets/My Project" becomes
-                // "Assets/My" and "Project") and scope the search to nothing while reporting zero matches as
-                // if that were the answer. Prefer the whole section whenever it names a real folder.
-                var wholeSection = NormalizeAssetPath(sections[1].Trim());
-                if (AssetDatabase.IsValidFolder(wholeSection))
+                // Prefer the whole value whenever it names an existing folder so a single folder path
+                // containing spaces or commas stays intact; otherwise allow a comma-separated folder list.
+                var wholeFolder = NormalizeAssetPath(rawFolder);
+                if (AssetDatabase.IsValidFolder(wholeFolder))
                 {
-                    folders = new[] { wholeSection };
+                    folders = new[] { wholeFolder };
+                }
+                else if (rawFolder.IndexOf(',') >= 0)
+                {
+                    var split = rawFolder.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    var normalizedList = new List<string>(split.Length);
+                    for (var i = 0; i < split.Length; i++)
+                    {
+                        var candidate = NormalizeAssetPath(split[i]);
+                        if (candidate.Length > 0)
+                        {
+                            normalizedList.Add(candidate);
+                        }
+                    }
+
+                    folders = normalizedList.ToArray();
                 }
                 else
                 {
-                    folders = SplitCommandTokens(sections[1]);
-                    for (var i = 0; i < folders.Length; i++)
-                    {
-                        folders[i] = NormalizeAssetPath(folders[i]);
-                    }
+                    folders = new[] { wholeFolder };
                 }
             }
 
@@ -352,11 +382,11 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Finds loaded built-in/editor resources by name or type when Unity exposes them through Resources.
         /// </summary>
-        /// <param name="args">Optional case-insensitive text filter.</param>
+        /// <param name="args">Typed arguments carrying optional case-insensitive <c>filter</c>.</param>
         /// <returns>A compact JSON array of matching built-in objects.</returns>
-        private static string AssetsFindBuiltInCommand(string args)
+        internal static string AssetsFindBuiltInCommand(ConduitArgs args)
         {
-            var filter = (args ?? string.Empty).Trim().Trim('"');
+            var filter = args.GetTrimmedString("filter").Trim('"');
             var objects = Resources.FindObjectsOfTypeAll<UnityEngine.Object>();
             var builder = new StringBuilder();
             var count = 0;
@@ -405,26 +435,25 @@ namespace ItsRenji.Conduit
         /// field. The asset's sub-assets (e.g. a texture's Sprite) count as the same target, so a reference
         /// to any representation of the asset is reported.
         /// </summary>
-        /// <param name="args">The scene, then the target asset path, GUID, or instance ID to find references to.</param>
+        /// <param name="args">Typed arguments carrying <c>scene</c> and <c>assetPath</c> (path, GUID, or instance ID).</param>
         /// <returns>A compact JSON object with the resolved target, the scanned context, and the hits.</returns>
-        private static string AssetsFindReferencesCommand(string args)
+        internal static string AssetsFindReferencesCommand(ConduitArgs args)
         {
-            var tokens = SplitCommandTokens(args ?? string.Empty, false);
             UnityEngine.SceneManagement.Scene scene;
-            var sceneError = TryResolveRequiredScene(tokens.Length > 0 ? tokens[0] : string.Empty, out scene);
+            var sceneError = TryResolveRequiredScene(args.GetString("scene"), out scene);
             if (sceneError != null)
             {
                 return sceneError;
             }
 
-            if (tokens.Length < 2)
+            if (!args.HasNonEmpty("assetPath"))
             {
                 return "Usage: assets-find-references <scene> <assetPath>";
             }
 
             UnityEngine.Object target;
             string targetPath;
-            var error = TryFindAssetObject(string.Join(" ", tokens, 1, tokens.Length - 1), out target, out targetPath);
+            var error = TryFindAssetObject(args.GetString("assetPath"), out target, out targetPath);
             if (error != null)
             {
                 return error;
@@ -516,26 +545,25 @@ namespace ItsRenji.Conduit
         /// swap would leave the scene half-referencing an asset the caller is about to retire.
         /// </para>
         /// </summary>
-        /// <param name="args">Pipe-separated scene, old asset and new asset, each asset a path, GUID, or instance ID.</param>
+        /// <param name="args">Typed arguments carrying <c>scene</c>, <c>oldAsset</c>, and <c>newAsset</c> (each asset a path, GUID, or instance ID).</param>
         /// <returns>An evidence-based report naming what changed, or a validation error.</returns>
-        private static string AssetsReplaceReferencesCommand(string args)
+        internal static string AssetsReplaceReferencesCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
             UnityEngine.SceneManagement.Scene scene;
-            var sceneError = TryResolveRequiredScene(sections.Length > 0 ? sections[0] : string.Empty, out scene);
+            var sceneError = TryResolveRequiredScene(args.GetString("scene"), out scene);
             if (sceneError != null)
             {
                 return sceneError;
             }
 
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("oldAsset") || !args.HasNonEmpty("newAsset"))
             {
-                return "Usage: assets-replace-references <scene> | <oldAsset> | <newAsset>";
+                return "Usage: assets-replace-references <scene> <oldAsset> <newAsset>";
             }
 
             UnityEngine.Object oldAsset;
             string oldPath;
-            var oldError = TryFindAssetObject(sections[1], out oldAsset, out oldPath);
+            var oldError = TryFindAssetObject(args.GetString("oldAsset"), out oldAsset, out oldPath);
             if (oldError != null)
             {
                 return "Old asset: " + oldError;
@@ -543,7 +571,7 @@ namespace ItsRenji.Conduit
 
             UnityEngine.Object newAsset;
             string newPath;
-            var newError = TryFindAssetObject(sections[2], out newAsset, out newPath);
+            var newError = TryFindAssetObject(args.GetString("newAsset"), out newAsset, out newPath);
             if (newError != null)
             {
                 return "New asset: " + newError;
@@ -811,23 +839,23 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Reports assets under a folder that nothing in the scanned tree references by GUID, so a cleanup
-        /// pass has a list to review. REPORT ONLY - it never deletes and never says an asset is safe to
+        /// pass has a list to review. Report only - it never deletes and never says an asset is safe to
         /// delete. Unreferenced is not unwanted: work in progress legitimately sits unassigned, and a GUID
         /// scan cannot see a Resources load or a path built at runtime, so those are listed out of scope.
         /// </summary>
-        /// <param name="args">The folder to examine, and an optional folder limiting the reference scan.</param>
+        /// <param name="args">Typed arguments carrying <c>folder</c> and optional <c>scanRoot</c>.</param>
         /// <returns>A JSON report naming what was scanned, the unreferenced candidates, and what was skipped.</returns>
-        private static string AssetsOrphansCommand(string args)
+        internal static string AssetsOrphansCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            var folder = NormalizeAssetPath(sections.Length > 0 ? sections[0] : string.Empty);
+            var folder = NormalizeAssetPath(args.GetString("folder"));
             if (string.IsNullOrEmpty(folder) || !AssetDatabase.IsValidFolder(folder))
             {
-                return "Usage: assets-orphans <folder> [| <scanRoot>]. Folder not found: " + folder;
+                return "Usage: assets-orphans <folder> [scanRoot]. Folder not found: " + folder;
             }
 
-            var scanRoot = sections.Length > 1 && !string.IsNullOrWhiteSpace(sections[1])
-                ? NormalizeAssetPath(sections[1])
+            var rawScanRoot = args.GetTrimmedString("scanRoot");
+            var scanRoot = rawScanRoot.Length > 0
+                ? NormalizeAssetPath(rawScanRoot)
                 : "Assets";
             if (!AssetDatabase.IsValidFolder(scanRoot))
             {
@@ -946,149 +974,6 @@ namespace ItsRenji.Conduit
             }
 
             return assetPath.IndexOf("/Resources/", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
-        #endregion
-
-        #region Dispatch
-
-            /// <summary>
-        /// Routes the Assets verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchAssets(string verb, string command, string[] parts)
-        {
-            if (verb == "assets-copy")
-            {
-                return AssetsCopyCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-create-folder")
-            {
-                return AssetsCreateFolderCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-delete")
-            {
-                return AssetsDeleteCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-find")
-            {
-                return AssetsFindCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-find-built-in")
-            {
-                return AssetsFindBuiltInCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-find-references")
-            {
-                return AssetsFindReferencesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-orphans")
-            {
-                return AssetsOrphansCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-get-data")
-            {
-                return AssetsGetDataCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-material-create")
-            {
-                return AssetsMaterialCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-material-set-shader")
-            {
-                return AssetsMaterialSetShaderCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-material-set-texture")
-            {
-                return AssetsMaterialSetTextureCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-modify")
-            {
-                return AssetsModifyCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-importer-get")
-            {
-                return AssetImporterGetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-importer-modify")
-            {
-                return AssetImporterModifyCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-move")
-            {
-                return AssetsMoveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-prefab-close")
-            {
-                return AssetsPrefabCloseCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-prefab-create")
-            {
-                return AssetsPrefabCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-prefab-instantiate")
-            {
-                return AssetsPrefabInstantiateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-prefab-open")
-            {
-                return AssetsPrefabOpenCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-prefab-unpack")
-            {
-                return AssetsPrefabUnpackCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-prefab-save")
-            {
-                return AssetsPrefabSaveCommand();
-            }
-
-            if (verb == "assets-refresh")
-            {
-                return RefreshAssetDatabase();
-            }
-
-            if (verb == "assets-replace-references")
-            {
-                return AssetsReplaceReferencesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-shader-get-data")
-            {
-                return AssetsShaderGetDataCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "assets-shader-list-all")
-            {
-                return AssetsShaderListAllCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
         }
 
         #endregion

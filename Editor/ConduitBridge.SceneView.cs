@@ -28,8 +28,9 @@ namespace ItsRenji.Conduit
     internal static partial class ConduitBridge
     {
         /// <summary>Formats the currently available SceneView state.</summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>SceneView state text or an availability error.</returns>
-        private static string FormatSceneViewState()
+        internal static string SceneViewStateCommand(ConduitArgs args)
         {
             var sceneView = GetSceneView();
             if (sceneView == null)
@@ -41,12 +42,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Sets the SceneView pivot to a world-space position.</summary>
-        /// <param name="args">World x/y/z pivot position.</param>
+        /// <param name="args">Validated command arguments carrying world x, y, and z coordinates.</param>
         /// <returns>A confirmation line with SceneView state, or a validation error.</returns>
-        private static string SetSceneViewPivot(string args)
+        internal static string SceneViewPivotCommand(ConduitArgs args)
         {
-            Vector3 pivot;
-            if (!TryParseVector3(args, out pivot))
+            float x;
+            float y;
+            float z;
+            if (!args.TryGetFloat("x", out x) || !args.TryGetFloat("y", out y) || !args.TryGetFloat("z", out z))
             {
                 return "Usage: scene-view-pivot <x> <y> <z>";
             }
@@ -57,18 +60,21 @@ namespace ItsRenji.Conduit
                 return "No SceneView is available.";
             }
 
+            var pivot = new Vector3(x, y, z);
             var before = FormatSceneViewState(sceneView);
             ApplySceneView(sceneView, pivot, sceneView.rotation, sceneView.size, sceneView.orthographic);
             return SceneViewChangeReport("SceneView pivot set.", before, sceneView);
         }
 
         /// <summary>Sets the SceneView rotation from Euler angles.</summary>
-        /// <param name="args">Euler x/y/z rotation values in degrees.</param>
+        /// <param name="args">Validated command arguments carrying Euler x, y, and z angles in degrees.</param>
         /// <returns>A confirmation line with SceneView state, or a validation error.</returns>
-        private static string SetSceneViewRotation(string args)
+        internal static string SceneViewRotationCommand(ConduitArgs args)
         {
-            Vector3 euler;
-            if (!TryParseVector3(args, out euler))
+            float x;
+            float y;
+            float z;
+            if (!args.TryGetFloat("x", out x) || !args.TryGetFloat("y", out y) || !args.TryGetFloat("z", out z))
             {
                 return "Usage: scene-view-rotation <x> <y> <z>";
             }
@@ -79,18 +85,19 @@ namespace ItsRenji.Conduit
                 return "No SceneView is available.";
             }
 
+            var euler = new Vector3(x, y, z);
             var before = FormatSceneViewState(sceneView);
             ApplySceneView(sceneView, sceneView.pivot, Quaternion.Euler(euler), sceneView.size, sceneView.orthographic);
             return SceneViewChangeReport("SceneView rotation set.", before, sceneView);
         }
 
         /// <summary>Sets the SceneView size to a positive value.</summary>
-        /// <param name="args">Positive size value.</param>
+        /// <param name="args">Validated command arguments carrying a positive size value.</param>
         /// <returns>A confirmation line with SceneView state, or a validation error.</returns>
-        private static string SetSceneViewSize(string args)
+        internal static string SceneViewSizeCommand(ConduitArgs args)
         {
             float size;
-            if (!TryParseFloat(args, out size) || size <= 0f)
+            if (!args.TryGetFloat("size", out size) || size <= 0f)
             {
                 return "Usage: scene-view-size <positiveSize>";
             }
@@ -107,12 +114,13 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Pans the SceneView pivot along the view's right and up axes.</summary>
-        /// <param name="args">Right and up movement multipliers.</param>
+        /// <param name="args">Validated command arguments carrying right and up movement multipliers.</param>
         /// <returns>A confirmation line with SceneView state, or a validation error.</returns>
-        private static string PanSceneView(string args)
+        internal static string SceneViewPanCommand(ConduitArgs args)
         {
-            var values = ParseFloatList(args);
-            if (values.Length != 2)
+            float rightDelta;
+            float upDelta;
+            if (!args.TryGetFloat("right", out rightDelta) || !args.TryGetFloat("up", out upDelta))
             {
                 return "Usage: scene-view-pan <right> <up>";
             }
@@ -126,21 +134,22 @@ namespace ItsRenji.Conduit
             var right = sceneView.rotation * Vector3.right;
             var up = sceneView.rotation * Vector3.up;
             var scale = Mathf.Max(0.01f, sceneView.size);
-            var pivot = sceneView.pivot + (right * values[0] * scale) + (up * values[1] * scale);
+            var pivot = sceneView.pivot + (right * rightDelta * scale) + (up * upDelta * scale);
             var before = FormatSceneViewState(sceneView);
             ApplySceneView(sceneView, pivot, sceneView.rotation, sceneView.size, sceneView.orthographic);
             return SceneViewChangeReport("SceneView panned.", before, sceneView);
         }
 
         /// <summary>Orbits the SceneView rotation by yaw and pitch deltas.</summary>
-        /// <param name="args">Yaw and pitch deltas in degrees.</param>
+        /// <param name="args">Validated command arguments carrying yaw and pitch deltas in degrees.</param>
         /// <returns>A confirmation line with SceneView state, or a validation error.</returns>
-        private static string OrbitSceneView(string args)
+        internal static string SceneViewOrbitCommand(ConduitArgs args)
         {
-            var values = ParseFloatList(args);
-            if (values.Length != 2)
+            float yawDegrees;
+            float pitchDegrees;
+            if (!args.TryGetFloat("yaw", out yawDegrees) || !args.TryGetFloat("pitch", out pitchDegrees))
             {
-                return "Usage: scene-view-orbit <yawDegrees> <pitchDegrees>";
+                return "Usage: scene-view-orbit <yaw> <pitch>";
             }
 
             var sceneView = GetSceneView();
@@ -149,8 +158,8 @@ namespace ItsRenji.Conduit
                 return "No SceneView is available.";
             }
 
-            var yaw = Quaternion.AngleAxis(values[0], Vector3.up);
-            var pitch = Quaternion.AngleAxis(values[1], sceneView.rotation * Vector3.right);
+            var yaw = Quaternion.AngleAxis(yawDegrees, Vector3.up);
+            var pitch = Quaternion.AngleAxis(pitchDegrees, sceneView.rotation * Vector3.right);
             var rotation = yaw * pitch * sceneView.rotation;
             var before = FormatSceneViewState(sceneView);
             ApplySceneView(sceneView, sceneView.pivot, rotation, sceneView.size, sceneView.orthographic);
@@ -158,12 +167,12 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Scales the SceneView size by a positive zoom factor.</summary>
-        /// <param name="args">Positive zoom factor; below one zooms in, above one zooms out.</param>
+        /// <param name="args">Validated command arguments carrying a positive zoom factor (below one zooms in, above one zooms out).</param>
         /// <returns>A confirmation line with SceneView state, or a validation error.</returns>
-        private static string ZoomSceneView(string args)
+        internal static string SceneViewZoomCommand(ConduitArgs args)
         {
             float factor;
-            if (!TryParseFloat(args, out factor) || factor <= 0f)
+            if (!args.TryGetFloat("factor", out factor) || factor <= 0f)
             {
                 return "Usage: scene-view-zoom <positiveFactor>. Values below 1 zoom in; values above 1 zoom out.";
             }
@@ -180,12 +189,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Moves the SceneView pivot along the view's right, up, and forward axes.</summary>
-        /// <param name="args">Right, up, and forward movement values.</param>
+        /// <param name="args">Validated command arguments carrying right, up, and forward movement values.</param>
         /// <returns>A confirmation line with SceneView state, or a validation error.</returns>
-        private static string MoveSceneView(string args)
+        internal static string SceneViewMoveCommand(ConduitArgs args)
         {
-            var values = ParseFloatList(args);
-            if (values.Length != 3)
+            float moveRight;
+            float moveUp;
+            float moveForward;
+            if (!args.TryGetFloat("right", out moveRight) || !args.TryGetFloat("up", out moveUp) || !args.TryGetFloat("forward", out moveForward))
             {
                 return "Usage: scene-view-move <right> <up> <forward>";
             }
@@ -199,7 +210,7 @@ namespace ItsRenji.Conduit
             var right = sceneView.rotation * Vector3.right;
             var up = sceneView.rotation * Vector3.up;
             var forward = sceneView.rotation * Vector3.forward;
-            var pivot = sceneView.pivot + (right * values[0]) + (up * values[1]) + (forward * values[2]);
+            var pivot = sceneView.pivot + (right * moveRight) + (up * moveUp) + (forward * moveForward);
             var before = FormatSceneViewState(sceneView);
             ApplySceneView(sceneView, pivot, sceneView.rotation, sceneView.size, sceneView.orthographic);
             return SceneViewChangeReport("SceneView moved.", before, sceneView);
@@ -209,12 +220,12 @@ namespace ItsRenji.Conduit
         /// Frames a resolved GameObject in the SceneView the way pressing F does: SceneView.Frame fits the bounds of
         /// what the object draws (see GetGameObjectBounds) to the view, at the current rotation and projection.
         /// </summary>
-        /// <param name="target">Scene path, name, or instance id to frame.</param>
+        /// <param name="args">Validated command arguments carrying objectPathOrId.</param>
         /// <returns>A confirmation line with the bounds framed and the SceneView state, or a lookup error.</returns>
-        private static string FrameSceneView(string target)
+        internal static string SceneViewFrameCommand(ConduitArgs args)
         {
             GameObject gameObject;
-            var error = TryFindGameObject(target, out gameObject);
+            var error = TryFindGameObject(args.GetString("objectPathOrId"), out gameObject);
             if (error != null)
             {
                 return error;
@@ -236,25 +247,31 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Casts a ray through a scene-view pixel and reports the nearest thing it hits.</summary>
-        /// <param name="args">Pixel x and y (top-left origin), then the image size they came from when it is not the live view's.</param>
+        /// <param name="args">Validated command arguments carrying pixel x and y (top-left origin) and optional imageWidth and imageHeight.</param>
         /// <returns>The nearest collider or render-mesh hit with its scene path, or a miss statement carrying the ray.</returns>
-        private static string PickSceneView(string args)
+        internal static string SceneViewPickCommand(ConduitArgs args)
         {
-            const string usage = "Usage: scene-view-pick <x> <y> [imageWidth imageHeight]";
+            const string usage = "Usage: scene-view-pick <x> <y> [imageWidth] [imageHeight]";
             const float pickRange = 10000f;
 
-            var tokens = SplitCommandTokens(args);
-            if (tokens.Length != 2 && tokens.Length != 4)
+            float pixelX;
+            float pixelY;
+            if (!args.TryGetFloat("x", out pixelX) || !args.TryGetFloat("y", out pixelY))
             {
                 return usage;
             }
 
-            float pixelX;
-            float pixelY;
+            bool hasWidth = args.HasNonEmpty("imageWidth");
+            bool hasHeight = args.HasNonEmpty("imageHeight");
+            if (hasWidth != hasHeight)
+            {
+                return usage;
+            }
+
             var imageWidth = 0f;
             var imageHeight = 0f;
-            if (!TryParseFloat(tokens[0], out pixelX) || !TryParseFloat(tokens[1], out pixelY)
-                || (tokens.Length == 4 && (!TryParseFloat(tokens[2], out imageWidth) || !TryParseFloat(tokens[3], out imageHeight))))
+            if (hasWidth && (!TryParseFloat(args.GetString("imageWidth"), out imageWidth)
+                || !TryParseFloat(args.GetString("imageHeight"), out imageHeight)))
             {
                 return "Coordinates must be numbers. " + usage;
             }
@@ -272,10 +289,14 @@ namespace ItsRenji.Conduit
                 imageHeight = camera.pixelHeight;
             }
 
+            string pixelXText = pixelX.ToString("0.###", CultureInfo.InvariantCulture);
+            string pixelYText = pixelY.ToString("0.###", CultureInfo.InvariantCulture);
             if (pixelX < 0f || pixelX > imageWidth || pixelY < 0f || pixelY > imageHeight)
             {
-                return "Pixel (" + tokens[0] + ", " + tokens[1] + ") is outside the " + imageWidth.ToString("0.#") + "x"
-                     + imageHeight.ToString("0.#") + " image; pass the size of the image the coordinates came from.";
+                return "Pixel (" + pixelXText + ", " + pixelYText + ") is outside the "
+                     + imageWidth.ToString("0.#", CultureInfo.InvariantCulture) + "x"
+                     + imageHeight.ToString("0.#", CultureInfo.InvariantCulture)
+                     + " image; pass the size of the image the coordinates came from.";
             }
 
             // Image pixels have a top-left origin while viewport space is bottom-up, so y flips here
@@ -349,7 +370,9 @@ namespace ItsRenji.Conduit
 
             var builder = new StringBuilder();
             var rayLine = "ray " + ray.origin.ToString("F3") + " -> " + ray.direction.ToString("F3")
-                        + "  through pixel (" + tokens[0] + ", " + tokens[1] + ") of " + imageWidth.ToString("0.#") + "x" + imageHeight.ToString("0.#");
+                        + "  through pixel (" + pixelXText + ", " + pixelYText + ") of "
+                        + imageWidth.ToString("0.#", CultureInfo.InvariantCulture) + "x"
+                        + imageHeight.ToString("0.#", CultureInfo.InvariantCulture);
 
             if (!colliderFound && !meshFound)
             {
@@ -400,11 +423,11 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Aligns the SceneView rotation to a named orthographic-style direction.</summary>
-        /// <param name="direction">front, back, left, right, top, bottom, or iso.</param>
+        /// <param name="args">Validated command arguments carrying view (front, back, left, right, top, bottom, or iso).</param>
         /// <returns>A confirmation line with SceneView state, or a validation error.</returns>
-        private static string AlignSceneView(string direction)
+        internal static string SceneViewAlignCommand(ConduitArgs args)
         {
-            direction = (direction ?? string.Empty).Trim().Trim('"').ToLowerInvariant();
+            string direction = args.GetTrimmedString("view").Trim('"').ToLowerInvariant();
             if (string.IsNullOrEmpty(direction))
             {
                 return "Usage: scene-view-align <front|back|left|right|top|bottom|iso>";
@@ -514,74 +537,6 @@ namespace ItsRenji.Conduit
             }
 
             return builder.ToString().TrimEnd();
-        }
-            /// <summary>
-        /// Routes the SceneView verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchSceneView(string verb, string command, string[] parts)
-        {
-            if (verb == "scene-view-state" || verb == "viewport-state")
-            {
-                return FormatSceneViewState();
-            }
-
-            if (verb == "scene-view-pivot" || verb == "viewport-pivot")
-            {
-                return SetSceneViewPivot(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-rotation" || verb == "viewport-rotation")
-            {
-                return SetSceneViewRotation(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-size" || verb == "viewport-size")
-            {
-                return SetSceneViewSize(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-pan" || verb == "viewport-pan")
-            {
-                return PanSceneView(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-orbit" || verb == "viewport-orbit")
-            {
-                return OrbitSceneView(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-zoom" || verb == "viewport-zoom")
-            {
-                return ZoomSceneView(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-move" || verb == "viewport-move")
-            {
-                return MoveSceneView(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-frame" || verb == "viewport-frame")
-            {
-                return FrameSceneView(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-pick" || verb == "viewport-pick")
-            {
-                return PickSceneView(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-view-align" || verb == "viewport-align")
-            {
-                return AlignSceneView(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
         }
     }
 }

@@ -29,9 +29,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Closes the active prefab editing stage after explicitly saving or discarding its changes.
         /// </summary>
-        /// <param name="args">Optional true/false save flag. An omitted flag safely defaults to save.</param>
+        /// <param name="args">Typed arguments carrying optional <c>save</c> flag (defaults to true when omitted).</param>
         /// <returns>A confirmation line, validation error, or save/discard failure.</returns>
-        private static string AssetsPrefabCloseCommand(string args)
+        internal static string AssetsPrefabCloseCommand(ConduitArgs args)
         {
             var stage = PrefabStageUtility.GetCurrentPrefabStage();
             if (stage == null)
@@ -40,7 +40,8 @@ namespace ItsRenji.Conduit
             }
 
             bool save = true;
-            if (!string.IsNullOrWhiteSpace(args) && !TryParseBoolLoose(args, out save))
+            var rawSave = args.GetTrimmedString("save");
+            if (rawSave.Length > 0 && !TryParseBoolLoose(rawSave, out save))
             {
                 return "Usage: assets-prefab-close [true|false]";
             }
@@ -68,24 +69,23 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Creates a prefab asset from a scene object.
         /// </summary>
-        /// <param name="args">Pipe-separated GameObject target and prefab asset path.</param>
+        /// <param name="args">Typed arguments carrying GameObject <c>target</c> and prefab <c>assetPath</c>.</param>
         /// <returns>A confirmation line or a validation error.</returns>
-        private static string AssetsPrefabCreateCommand(string args)
+        internal static string AssetsPrefabCreateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("target") || !args.HasNonEmpty("assetPath"))
             {
-                return "Usage: assets-prefab-create <target> | <assetPath>";
+                return "Usage: assets-prefab-create <target> <assetPath>";
             }
 
             GameObject gameObject;
-            var error = TryFindGameObject(sections[0], out gameObject);
+            var error = TryFindGameObject(args.GetString("target"), out gameObject);
             if (error != null)
             {
                 return error;
             }
 
-            var assetPath = NormalizeAssetPath(sections[1]);
+            var assetPath = NormalizeAssetPath(args.GetString("assetPath"));
             if (!assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) || !assetPath.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
             {
                 return "Prefab path must be an Assets/*.prefab path.";
@@ -102,17 +102,17 @@ namespace ItsRenji.Conduit
         /// deriving a new variant from an existing prefab, so the restructure is direct editing rather than
         /// a pile of instance overrides.
         /// </summary>
-        /// <param name="args">Target, then an optional mode section: outermost (default) or completely.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>mode</c> (<c>outermost</c> or <c>completely</c>).</param>
         /// <returns>A confirmation carrying the object, source prefab, mode and nested-instance count, or a refusal.</returns>
-        private static string AssetsPrefabUnpackCommand(string args)
+        internal static string AssetsPrefabUnpackCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length == 0 || string.IsNullOrWhiteSpace(sections[0]))
+            var target = args.GetTrimmedString("target");
+            if (target.Length == 0)
             {
-                return "Usage: assets-prefab-unpack <target> [| outermost|completely]";
+                return "Usage: assets-prefab-unpack <target> [mode:outermost|completely]";
             }
 
-            // Unpacking targets a prefab INSTANCE in a scene. Inside a stage you are editing the asset
+            // Unpacking targets a prefab instance in a scene. Inside a stage you are editing the asset
             // itself, where the operation has no meaning, so refuse rather than do something surprising.
             if (PrefabStageUtility.GetCurrentPrefabStage() != null)
             {
@@ -120,27 +120,28 @@ namespace ItsRenji.Conduit
             }
 
             var mode = PrefabUnpackMode.OutermostRoot;
-            if (sections.Length >= 2 && !string.IsNullOrWhiteSpace(sections[1]))
+            var requestedMode = args.GetTrimmedString("mode");
+            if (requestedMode.Length > 0)
             {
-                var requested = sections[1].Trim().ToLowerInvariant();
+                var requested = requestedMode.ToLowerInvariant();
                 if (requested == "completely")
                 {
                     mode = PrefabUnpackMode.Completely;
                 }
                 else if (requested != "outermost")
                 {
-                    return "Unknown unpack mode: " + sections[1].Trim() + ". Use 'outermost' (default) or 'completely'.";
+                    return "Unknown unpack mode: " + requestedMode + ". Use 'outermost' (default) or 'completely'.";
                 }
             }
 
             GameObject gameObject;
-            var error = TryFindGameObject(sections[0], out gameObject);
+            var error = TryFindGameObject(target, out gameObject);
             if (error != null)
             {
                 return error;
             }
 
-            // Resolving to the instance root means passing a CHILD of an instance still unpacks the right
+            // Resolving to the instance root means passing a child of an instance still unpacks the right
             // object instead of erroring, which is the common case when targeting by name.
             var root = PrefabUtility.GetOutermostPrefabInstanceRoot(gameObject);
             if (root == null)
@@ -174,24 +175,24 @@ namespace ItsRenji.Conduit
         /// Instantiates a prefab into the scene named by the required scene argument, with an optional parent
         /// that must be in that same scene and an optional world position.
         /// </summary>
-        /// <param name="args">Scene, prefab path, then optional parent and position sections.</param>
+        /// <param name="args">Typed arguments carrying <c>scene</c>, <c>prefabPath</c>, and optional <c>parent</c> and world <c>position</c>.</param>
         /// <returns>A JSON GameObject reference for the new instance, or a validation error that created nothing.</returns>
-        private static string AssetsPrefabInstantiateCommand(string args)
+        internal static string AssetsPrefabInstantiateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
             UnityEngine.SceneManagement.Scene scene;
-            var sceneError = TryResolveRequiredScene(sections.Length > 0 ? sections[0] : string.Empty, out scene);
+            var sceneError = TryResolveRequiredScene(args.GetString("scene"), out scene);
             if (sceneError != null)
             {
                 return sceneError;
             }
 
-            if (sections.Length < 2 || string.IsNullOrWhiteSpace(sections[1]))
+            var rawPrefabPath = args.GetTrimmedString("prefabPath");
+            if (rawPrefabPath.Length == 0)
             {
-                return "Usage: assets-prefab-instantiate <scene> | <prefabPath> [| parent] [| x y z]";
+                return "Usage: assets-prefab-instantiate <scene> <prefabPath> [parent] [position]";
             }
 
-            var prefabPath = NormalizeAssetPath(sections[1]);
+            var prefabPath = NormalizeAssetPath(rawPrefabPath);
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
             if (prefab == null)
             {
@@ -199,9 +200,10 @@ namespace ItsRenji.Conduit
             }
 
             GameObject parent = null;
-            if (sections.Length > 2 && !IsRootTarget(sections[2]))
+            var rawParent = args.GetTrimmedString("parent");
+            if (!IsRootTarget(rawParent))
             {
-                var parentError = TryFindGameObject(sections[2], out parent);
+                var parentError = TryFindGameObject(rawParent, out parent);
                 if (parentError == null)
                 {
                     parentError = CheckParentInScene(parent, scene);
@@ -210,6 +212,31 @@ namespace ItsRenji.Conduit
                 if (parentError != null)
                 {
                     return parentError;
+                }
+            }
+
+            var hasPosition = false;
+            var position = Vector3.zero;
+            var rawPosition = args.GetTrimmedString("position");
+            if (rawPosition.Length > 0)
+            {
+                float px, py, pz;
+                if (TryParseVector3(rawPosition, out position))
+                {
+                    hasPosition = true;
+                }
+                else if (rawPosition[0] == '{' &&
+                    TryReadJsonFloat(rawPosition, "x", out px) &&
+                    TryReadJsonFloat(rawPosition, "y", out py) &&
+                    TryReadJsonFloat(rawPosition, "z", out pz))
+                {
+                    position = new Vector3(px, py, pz);
+                    hasPosition = true;
+                }
+                else
+                {
+                    return "Invalid position '" + rawPosition +
+                        "'. Expected three numbers 'x y z' or {\"x\":...,\"y\":...,\"z\":...} in world coordinates. Nothing was created.";
                 }
             }
 
@@ -224,8 +251,7 @@ namespace ItsRenji.Conduit
                 instanceObject.transform.SetParent(parent.transform, false);
             }
 
-            Vector3 position;
-            if (sections.Length > 3 && TryParseVector3(sections[3], out position))
+            if (hasPosition)
             {
                 instanceObject.transform.position = position;
             }
@@ -238,20 +264,21 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Opens a prefab asset or the prefab source of a scene instance in prefab mode.
         /// </summary>
-        /// <param name="args">A prefab asset path or scene GameObject target.</param>
+        /// <param name="args">Typed arguments carrying <c>targetOrPath</c> (prefab asset path or scene GameObject target).</param>
         /// <returns>A confirmation line with the opened prefab path.</returns>
-        private static string AssetsPrefabOpenCommand(string args)
+        internal static string AssetsPrefabOpenCommand(ConduitArgs args)
         {
-            if (string.IsNullOrWhiteSpace(args))
+            var targetOrPath = args.GetTrimmedString("targetOrPath");
+            if (targetOrPath.Length == 0)
             {
                 return "Usage: assets-prefab-open <targetOrPath>";
             }
 
-            var assetPath = NormalizeAssetPath(args);
+            var assetPath = NormalizeAssetPath(targetOrPath);
             if (AssetDatabase.LoadAssetAtPath<GameObject>(assetPath) == null)
             {
                 GameObject gameObject;
-                var error = TryFindGameObject(args, out gameObject);
+                var error = TryFindGameObject(targetOrPath, out gameObject);
                 if (error != null)
                 {
                     return error;
@@ -265,15 +292,22 @@ namespace ItsRenji.Conduit
                 return "Target is not a prefab asset or prefab instance.";
             }
 
-            AssetDatabase.OpenAsset(AssetDatabase.LoadAssetAtPath<GameObject>(assetPath));
+            var prefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (prefabAsset == null)
+            {
+                return "Prefab asset could not be loaded at " + assetPath + ".";
+            }
+
+            AssetDatabase.OpenAsset(prefabAsset);
             return "Opened prefab " + assetPath + ".";
         }
 
         /// <summary>
         /// Saves the current prefab editing stage.
         /// </summary>
+        /// <param name="args">Typed command arguments (unused; <c>assets-prefab-save</c> takes no parameters).</param>
         /// <returns>A confirmation line or a missing-stage error.</returns>
-        private static string AssetsPrefabSaveCommand()
+        internal static string AssetsPrefabSaveCommand(ConduitArgs args)
         {
             var stage = PrefabStageUtility.GetCurrentPrefabStage();
             if (stage == null)

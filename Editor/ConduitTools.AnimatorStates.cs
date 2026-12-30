@@ -32,19 +32,18 @@ namespace ItsRenji.Conduit
         /// writeDefaultValues, ikOnFeet, tag, position ([x,y]), and makeDefault. Parameter-driven
         /// modifiers validate against the controller's parameter list before anything applies.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer, state path, and options JSON.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, statePath, and optional optionsJson.</param>
         /// <returns>A per-property evidence report, or an error with nothing applied.</returns>
-        private static string AnimatorStateSetCommand(string args)
+        internal static string AnimatorStateSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("controllerPath") || !args.HasNonEmpty("layerNameOrIndex") || !args.HasNonEmpty("statePath"))
             {
-                return "Usage: animator-state-set <controllerPath> | <layerNameOrIndex> | <statePath> [| {\"motion\":\"Assets/....anim\"|null,\"speed\":1,\"speedParameter\":\"...\"|null,\"mirror\":false,\"mirrorParameter\":...,\"cycleOffset\":0,\"cycleOffsetParameter\":...,\"timeParameter\":...,\"writeDefaultValues\":true,\"ikOnFeet\":false,\"tag\":\"...\",\"position\":[x,y],\"makeDefault\":true}]";
+                return "Usage: animator-state-set <controllerPath> <layerNameOrIndex> <statePath> [optionsJson]";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -52,34 +51,35 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, args.GetString("layerNameOrIndex"), out layers, out layerIndex);
             if (error != null)
             {
                 return error;
             }
 
             List<KeyValuePair<string, string>> fields;
-            error = TryParsePayloadSection(sections.Length > 3 ? sections[3] : string.Empty, out fields);
+            error = TryParsePayloadSection(args.GetString("optionsJson"), out fields);
             if (error != null)
             {
                 return error;
             }
 
+            var rawStatePath = args.GetString("statePath");
             var root = layers[layerIndex].stateMachine;
             AnimatorState state;
             AnimatorStateMachine owner;
             var created = false;
-            if (TryResolveStatePath(root, sections[2], out state, out owner) != null)
+            if (TryResolveStatePath(root, rawStatePath, out state, out owner) != null)
             {
                 // The state does not exist yet: its owning state machine must, so the final path
                 // segment becomes the new state's name.
-                var trimmed = sections[2].Trim().Trim('"');
+                var trimmed = rawStatePath.Trim().Trim('"');
                 var split = trimmed.LastIndexOf('/');
                 var smPath = split < 0 ? string.Empty : trimmed.Substring(0, split);
                 var stateName = split < 0 ? trimmed : trimmed.Substring(split + 1);
                 if (stateName.Length == 0)
                 {
-                    return "Missing state name in path: '" + sections[2] + "'.";
+                    return "Missing state name in path: '" + rawStatePath + "'.";
                 }
 
                 error = TryResolveStateMachinePath(root, smPath, out owner);
@@ -398,19 +398,18 @@ namespace ItsRenji.Conduit
         /// Removes a state by path. Every transition pointing at the state (from other states,
         /// any-state, or entry) is detached by Unity along with it; the report says so.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer, and state path.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, and statePath.</param>
         /// <returns>A confirmation naming the removed state, or an error.</returns>
-        private static string AnimatorStateRemoveCommand(string args)
+        internal static string AnimatorStateRemoveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("controllerPath") || !args.HasNonEmpty("layerNameOrIndex") || !args.HasNonEmpty("statePath"))
             {
-                return "Usage: animator-state-remove <controllerPath> | <layerNameOrIndex> | <statePath>";
+                return "Usage: animator-state-remove <controllerPath> <layerNameOrIndex> <statePath>";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -418,7 +417,7 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, args.GetString("layerNameOrIndex"), out layers, out layerIndex);
             if (error != null)
             {
                 return error;
@@ -426,7 +425,7 @@ namespace ItsRenji.Conduit
 
             AnimatorState state;
             AnimatorStateMachine owner;
-            error = TryResolveStatePath(layers[layerIndex].stateMachine, sections[2], out state, out owner);
+            error = TryResolveStatePath(layers[layerIndex].stateMachine, args.GetString("statePath"), out state, out owner);
             if (error != null)
             {
                 return error;
@@ -437,7 +436,7 @@ namespace ItsRenji.Conduit
             owner.RemoveState(state);
             PersistAnimationAssetEdit(controller);
             return "Removed state '" + name + "' from state machine '" + owner.name + "' in layer '" + layers[layerIndex].name + "' on " + assetPath +
-                ". Transitions targeting it were removed with it." + (wasDefault ? " It was the DEFAULT state - set a new default with animator-state-set makeDefault." : string.Empty);
+                ". Transitions targeting it were removed with it." + (wasDefault ? " It was the default state - set a new default with animator-state-set makeDefault." : string.Empty);
         }
 
 
@@ -447,19 +446,18 @@ namespace ItsRenji.Conduit
         /// existing one's layout anchors from a flat JSON payload: entryPosition, exitPosition,
         /// anyStatePosition, parentStateMachinePosition - each a [x, y] array.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer, state-machine path, and options JSON.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, smPath, and optional optionsJson.</param>
         /// <returns>A per-property evidence report, or an error with nothing applied.</returns>
-        private static string AnimatorStateMachineSetCommand(string args)
+        internal static string AnimatorStateMachineSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("controllerPath") || !args.HasNonEmpty("layerNameOrIndex") || !args.Has("smPath"))
             {
-                return "Usage: animator-statemachine-set <controllerPath> | <layerNameOrIndex> | <smPath> [| {\"entryPosition\":[x,y],\"exitPosition\":[x,y],\"anyStatePosition\":[x,y],\"parentStateMachinePosition\":[x,y]}]";
+                return "Usage: animator-statemachine-set <controllerPath> <layerNameOrIndex> <smPath> [optionsJson]";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -467,32 +465,33 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, args.GetString("layerNameOrIndex"), out layers, out layerIndex);
             if (error != null)
             {
                 return error;
             }
 
             List<KeyValuePair<string, string>> fields;
-            error = TryParsePayloadSection(sections.Length > 3 ? sections[3] : string.Empty, out fields);
+            error = TryParsePayloadSection(args.GetString("optionsJson"), out fields);
             if (error != null)
             {
                 return error;
             }
 
+            var rawSmPath = args.GetString("smPath");
             var root = layers[layerIndex].stateMachine;
             AnimatorStateMachine target;
             var created = false;
-            if (TryResolveStateMachinePath(root, sections[2], out target) != null)
+            if (TryResolveStateMachinePath(root, rawSmPath, out target) != null)
             {
                 // The path's parent chain must exist; the final segment becomes the new sub-SM.
-                var trimmed = sections[2].Trim().Trim('"');
+                var trimmed = rawSmPath.Trim().Trim('"');
                 var split = trimmed.LastIndexOf('/');
                 var parentPath = split < 0 ? string.Empty : trimmed.Substring(0, split);
                 var smName = split < 0 ? trimmed : trimmed.Substring(split + 1);
                 if (smName.Length == 0)
                 {
-                    return "Missing state machine name in path: '" + sections[2] + "'.";
+                    return "Missing state machine name in path: '" + rawSmPath + "'.";
                 }
 
                 AnimatorStateMachine parent;
@@ -560,19 +559,18 @@ namespace ItsRenji.Conduit
         /// Removes a sub-state machine by path, including every state and transition inside it.
         /// The layer root cannot be removed (remove the layer instead).
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer, and state-machine path.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, and smPath.</param>
         /// <returns>A confirmation naming the removed state machine, or an error.</returns>
-        private static string AnimatorStateMachineRemoveCommand(string args)
+        internal static string AnimatorStateMachineRemoveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("controllerPath") || !args.HasNonEmpty("layerNameOrIndex") || !args.Has("smPath"))
             {
-                return "Usage: animator-statemachine-remove <controllerPath> | <layerNameOrIndex> | <smPath>";
+                return "Usage: animator-statemachine-remove <controllerPath> <layerNameOrIndex> <smPath>";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -580,14 +578,14 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, args.GetString("layerNameOrIndex"), out layers, out layerIndex);
             if (error != null)
             {
                 return error;
             }
 
             var root = layers[layerIndex].stateMachine;
-            var trimmed = sections[2].Trim().Trim('"');
+            var trimmed = args.GetString("smPath").Trim().Trim('"');
             if (trimmed.Length == 0)
             {
                 return "Cannot remove the layer's root state machine - remove the layer itself with animator-layer-remove.";

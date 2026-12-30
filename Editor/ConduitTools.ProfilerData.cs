@@ -9,6 +9,7 @@ https://www.gnu.org/licenses/gpl-3.0.html
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using Newtonsoft.Json.Linq;
@@ -494,11 +495,11 @@ namespace ItsRenji.Conduit
         /// Labels the newest buffered profiler frame, so ranges can be written as label..label instead of frame numbers
         /// read off a previous reply. A label already in use moves to the new frame and the reply says so.
         /// </summary>
-        /// <param name="args">The label: letters, digits, dot, underscore and hyphen.</param>
+        /// <param name="args">Validated command arguments carrying label (letters, digits, dot, underscore and hyphen).</param>
         /// <returns>JSON naming the frame labelled, or an error.</returns>
-        private static string ProfilerMarkCommand(string args)
+        internal static string ProfilerMarkCommand(ConduitArgs args)
         {
-            string label = (args ?? string.Empty).Trim();
+            string label = args.GetTrimmedString("label");
             string labelError = ProfilerLabelError(label);
             if (labelError != null) return "{\"error\":" + JsonQuote(labelError + " Nothing was labelled.") + "}";
 
@@ -524,12 +525,11 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Lists the frame labels with whether each frame is still buffered, or clears them all.</summary>
-        /// <param name="args">"list" (default) or "clear".</param>
+        /// <param name="args">Validated command arguments carrying optional action ("list", default, or "clear").</param>
         /// <returns>JSON of the labels, or of how many were cleared.</returns>
-        private static string ProfilerMarksCommand(string args)
+        internal static string ProfilerMarksCommand(ConduitArgs args)
         {
-            string action = (args ?? string.Empty).Trim().ToLowerInvariant();
-            if (action.Length == 0) action = "list";
+            string action = args.GetNonEmptyString("action", "list").Trim().ToLowerInvariant();
             Dictionary<string, int> marks = LoadProfilerMarks();
             if (action == "clear")
             {
@@ -659,15 +659,14 @@ namespace ItsRenji.Conduit
         /// with their indices, and every group with its thread count and its names collapsed, numbered workers counted
         /// under one name. With a name or group fragment it lists the matching threads with their indices; "*" lists all.
         /// </summary>
-        /// <param name="args">"[frame] [| filter]".</param>
+        /// <param name="args">Validated command arguments carrying optional frame and filter.</param>
         /// <returns>JSON of the overview or the threads, or an error.</returns>
-        private static string ProfilerThreadsCommand(string args)
+        internal static string ProfilerThreadsCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
             int frame;
-            string error = ResolveProfilerReadFrame(sections.Length > 0 ? sections[0] : string.Empty, out frame);
+            string error = ResolveProfilerReadFrame(args.GetTrimmedString("frame"), out frame);
             if (error != null) return "{\"error\":" + JsonQuote(error) + "}";
-            string filter = sections.Length > 1 ? sections[1].Trim() : string.Empty;
+            string filter = args.GetTrimmedString("filter");
             bool overview = filter.Length == 0;
             bool all = filter == "*";
 
@@ -756,15 +755,14 @@ namespace ItsRenji.Conduit
         /// Lists the counters a buffered frame carries. Without a filter it gives an overview by category with counts; a
         /// name or category fragment lists the matching counters with their values, and "*" lists every counter.
         /// </summary>
-        /// <param name="args">"[frame] [| filter]".</param>
+        /// <param name="args">Validated command arguments carrying optional frame and filter.</param>
         /// <returns>JSON of the counters, or an error.</returns>
-        private static string ProfilerCountersCommand(string args)
+        internal static string ProfilerCountersCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
             int frame;
-            string error = ResolveProfilerReadFrame(sections.Length > 0 ? sections[0] : string.Empty, out frame);
+            string error = ResolveProfilerReadFrame(args.GetTrimmedString("frame"), out frame);
             if (error != null) return "{\"error\":" + JsonQuote(error) + "}";
-            string filter = sections.Length > 1 ? sections[1].Trim() : string.Empty;
+            string filter = args.GetTrimmedString("filter");
 
             using (RawFrameDataView view = ProfilerRawFrame(frame, 0))
             {
@@ -1064,19 +1062,30 @@ namespace ItsRenji.Conduit
         /// Reads per-frame figures from the profiler's buffered frames, with the mean, median, standard deviation and
         /// sample count of each, and one row per frame unless rows is "none".
         /// </summary>
-        /// <param name="args">"[count] [from] [rows] [| counters] [| threads]"; from may be a label.</param>
+        /// <param name="args">Validated command arguments carrying optional count, from (frame number or label), rows, counters, and threads.</param>
         /// <returns>JSON of the summary and rows, or an error.</returns>
-        private static string ProfilerFramesCommand(string args)
+        internal static string ProfilerFramesCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
-            string[] tokens = SplitCommandTokens(sections.Length > 0 ? sections[0] : string.Empty);
-            int count = tokens.Length >= 1 ? ParsePositiveInt(tokens[0], 30, PROFILER_FRAMES_MAX) : 30;
-            bool includeRows = true;
-            if (tokens.Length >= 3)
+            int count = 30;
+            if (args.HasNonEmpty("count"))
             {
-                string rowsMode = tokens[2].ToLowerInvariant();
+                string countText = args.GetTrimmedString("count");
+                int parsedCount;
+                if (!int.TryParse(countText, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedCount) || parsedCount < 1)
+                {
+                    return "{\"error\":" + JsonQuote("count must be a positive whole number; '" + countText + "' is not.") + "}";
+                }
+
+                count = Math.Min(parsedCount, PROFILER_FRAMES_MAX);
+            }
+
+            bool includeRows = true;
+            if (args.HasNonEmpty("rows"))
+            {
+                string rawRows = args.GetTrimmedString("rows");
+                string rowsMode = rawRows.ToLowerInvariant();
                 if (rowsMode == "none") includeRows = false;
-                else if (rowsMode != "all") return "{\"error\":" + JsonQuote("rows must be all or none; '" + tokens[2] + "' is neither.") + "}";
+                else if (rowsMode != "all") return "{\"error\":" + JsonQuote("rows must be all or none; '" + rawRows + "' is neither.") + "}";
             }
 
             int first = ProfilerFirstFrame();
@@ -1088,10 +1097,11 @@ namespace ItsRenji.Conduit
 
             // The newest frame can still be collecting, so the default range ends one before it.
             int newestComplete = last > first ? last - 1 : last;
+            string fromToken = args.GetTrimmedString("from");
             int from;
-            if (tokens.Length >= 2 && tokens[1] != "-")
+            if (fromToken.Length > 0 && fromToken != "-")
             {
-                string fromError = ResolveProfilerFrameToken(tokens[1], out from);
+                string fromError = ResolveProfilerFrameToken(fromToken, out from);
                 if (fromError != null) return "{\"error\":" + JsonQuote(fromError) + "}";
                 if (from < first || from > last) return "{\"error\":" + JsonQuote("Frame " + from + " is not buffered; buffered frames are " + first + " to " + last + ".") + "}";
             }
@@ -1101,7 +1111,7 @@ namespace ItsRenji.Conduit
             }
 
             var range = new ProfilerFrameRange { From = from, To = Math.Min(last, from + count - 1) };
-            List<ProfilerColumnSpec> columns = BuildProfilerColumns(sections.Length > 1 ? sections[1] : string.Empty, sections.Length > 2 ? sections[2] : string.Empty);
+            List<ProfilerColumnSpec> columns = BuildProfilerColumns(args.GetTrimmedString("counters"), args.GetTrimmedString("threads"));
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var rows = includeRows ? new StringBuilder() : null;
             int read;
@@ -1181,26 +1191,38 @@ namespace ItsRenji.Conduit
         /// and wait markers are left out and their combined time reported separately. Scope editor lists the editor's
         /// own markers by name instead, which the profiler records only while profileEditor is on.
         /// </summary>
-        /// <param name="args">"&lt;range&gt; [topN] [sort] [| thread] [| filter] [| scope]".</param>
+        /// <param name="args">Validated command arguments carrying range and optional topN, sort, thread, filter, and scope.</param>
         /// <returns>JSON of the markers, or an error.</returns>
-        private static string ProfilerMarkersCommand(string args)
+        internal static string ProfilerMarkersCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
-            string[] tokens = SplitCommandTokens(sections.Length > 0 ? sections[0] : string.Empty);
-            if (tokens.Length < 1) return "{\"error\":\"Usage: profiler-markers <range> [topN] [sort] [| thread] [| filter].\"}";
+            string rangeToken = args.GetTrimmedString("range");
+            if (rangeToken.Length == 0) return "{\"error\":\"Usage: profiler-markers <range> [topN=30] [sort=self] [thread] [filter] [scope:game|editor].\"}";
             ProfilerFrameRange range;
-            string error = ParseProfilerRange(tokens[0], out range);
+            string error = ParseProfilerRange(rangeToken, out range);
             if (error != null) return "{\"error\":" + JsonQuote(error) + "}";
-            int topN = tokens.Length >= 2 ? ParsePositiveInt(tokens[1], 30, 1000) : 30;
-            string sort = tokens.Length >= 3 ? tokens[2].ToLowerInvariant() : "self";
+
+            int topN = 30;
+            if (args.HasNonEmpty("topN"))
+            {
+                string topText = args.GetTrimmedString("topN");
+                int parsedTop;
+                if (!int.TryParse(topText, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedTop) || parsedTop < 1)
+                {
+                    return "{\"error\":" + JsonQuote("topN must be a positive whole number; '" + topText + "' is not.") + "}";
+                }
+
+                topN = Math.Min(parsedTop, 1000);
+            }
+
+            string sort = args.GetNonEmptyString("sort", "self").Trim().ToLowerInvariant();
             if (Array.IndexOf(new[] { "self", "total", "gpu", "gc", "calls", "draws", "max" }, sort) < 0)
             {
                 return "{\"error\":" + JsonQuote("sort must be self, total, gpu, gc, calls, draws or max; '" + sort + "' is none of them.") + "}";
             }
 
-            string threadName = sections.Length > 1 && sections[1].Trim().Length > 0 ? sections[1].Trim() : PROFILER_MAIN_THREAD_NAME;
-            string filter = sections.Length > 2 ? sections[2].Trim() : string.Empty;
-            string scope = sections.Length > 3 && sections[3].Trim().Length > 0 ? sections[3].Trim().ToLowerInvariant() : "game";
+            string threadName = args.GetNonEmptyString("thread", PROFILER_MAIN_THREAD_NAME).Trim();
+            string filter = args.GetTrimmedString("filter");
+            string scope = args.GetNonEmptyString("scope", "game").Trim().ToLowerInvariant();
             if (scope != "game" && scope != "editor") return "{\"error\":" + JsonQuote("scope must be game or editor; '" + scope + "' is neither.") + "}";
             bool editorScope = scope == "editor";
             var totals = new Dictionary<string, double[]>(StringComparer.Ordinal);    // self, total, gpuSelf, gpuTotal, gc, calls, draws, maxSelf, framesPresent, totalGc
@@ -1294,18 +1316,18 @@ namespace ItsRenji.Conduit
         /// frame), and by default only the <see cref="PROFILER_TIMELINE_WORST"/> worst frames by self time and by garbage,
         /// with the gaps between the heaviest garbage frames to show a period. "all" lists every frame; "none" lists none.
         /// </summary>
-        /// <param name="args">"&lt;range&gt; | &lt;marker&gt; [| thread] [| rows]".</param>
+        /// <param name="args">Validated command arguments carrying range, marker, and optional thread and rows.</param>
         /// <returns>JSON of the summary and the chosen frames, or an error.</returns>
-        private static string ProfilerMarkerTimelineCommand(string args)
+        internal static string ProfilerMarkerTimelineCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2 || sections[1].Trim().Length == 0) return "{\"error\":\"Usage: profiler-marker-timeline <range> | <marker> [| thread] [| rows].\"}";
+            string rangeToken = args.GetTrimmedString("range");
+            string marker = args.GetTrimmedString("marker");
+            if (rangeToken.Length == 0 || marker.Length == 0) return "{\"error\":\"Usage: profiler-marker-timeline <range> <marker> [thread] [rows:worst|all|none].\"}";
             ProfilerFrameRange range;
-            string error = ParseProfilerRange(sections[0], out range);
+            string error = ParseProfilerRange(rangeToken, out range);
             if (error != null) return "{\"error\":" + JsonQuote(error) + "}";
-            string marker = sections[1].Trim();
-            string threadName = sections.Length > 2 && sections[2].Trim().Length > 0 ? sections[2].Trim() : PROFILER_MAIN_THREAD_NAME;
-            string rowsMode = sections.Length > 3 && sections[3].Trim().Length > 0 ? sections[3].Trim().ToLowerInvariant() : "worst";
+            string threadName = args.GetNonEmptyString("thread", PROFILER_MAIN_THREAD_NAME).Trim();
+            string rowsMode = args.GetNonEmptyString("rows", "worst").Trim().ToLowerInvariant();
             if (rowsMode != "worst" && rowsMode != "all" && rowsMode != "none") return "{\"error\":" + JsonQuote("rows must be worst, all or none; '" + rowsMode + "' is none of them.") + "}";
 
             var frameRows = new List<double[]>();
@@ -1455,32 +1477,42 @@ namespace ItsRenji.Conduit
         /// Compares two ranges of frames, A and B, and says whether each difference is real: on the figures
         /// <c>profiler-frames</c> reads, on markers, or both.
         /// </summary>
-        /// <param name="args">"&lt;rangesA&gt; &lt;rangesB&gt; [blockFrames] [| what] [| counters] [| threads]"; each side is one range or several joined by plus signs.</param>
+        /// <param name="args">Validated command arguments carrying rangesA, rangesB, and optional blockFrames, what, counters, and threads.</param>
         /// <returns>JSON of the comparison, or an error.</returns>
-        private static string ProfilerCompareCommand(string args)
+        internal static string ProfilerCompareCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
-            string[] tokens = SplitCommandTokens(sections.Length > 0 ? sections[0] : string.Empty);
-            if (tokens.Length < 2) return "{\"error\":\"Usage: profiler-compare <rangesA> <rangesB> [blockFrames] [| what] [| counters] [| threads]; a range is start..end, each a frame number or a profiler-mark label, and a side may join several ranges with plus signs.\"}";
+            string rawA = args.GetTrimmedString("rangesA");
+            string rawB = args.GetTrimmedString("rangesB");
+            if (rawA.Length == 0 || rawB.Length == 0)
+            {
+                return "{\"error\":\"Usage: profiler-compare <rangesA> <rangesB> [blockFrames=10] [what:figures|markers|all] [counters] [threads]; a range is start..end, each a frame number or a profiler-mark label, and a side may join several ranges with plus signs.\"}";
+            }
+
             List<ProfilerFrameRange> rangesA;
             List<ProfilerFrameRange> rangesB = null;
-            string error = ParseProfilerRangeList(tokens[0], "A", out rangesA) ?? ParseProfilerRangeList(tokens[1], "B", out rangesB);
+            string error = ParseProfilerRangeList(rawA, "A", out rangesA) ?? ParseProfilerRangeList(rawB, "B", out rangesB);
             if (error != null) return "{\"error\":" + JsonQuote(error) + "}";
             error = ProfilerRangesOverlap(rangesA, rangesB, "A", "B");
             if (error != null) return "{\"error\":" + JsonQuote(error) + "}";
+
             int blockFrames = PROFILER_COMPARE_BLOCK_FRAMES;
-            if (tokens.Length >= 3 && (!int.TryParse(tokens[2], out blockFrames) || blockFrames < 2))
+            if (args.HasNonEmpty("blockFrames"))
             {
-                return "{\"error\":" + JsonQuote("blockFrames must be a whole number of 2 or more; '" + tokens[2] + "' is not.") + "}";
+                string blockText = args.GetTrimmedString("blockFrames");
+                if (!int.TryParse(blockText, NumberStyles.Integer, CultureInfo.InvariantCulture, out blockFrames) || blockFrames < 2)
+                {
+                    return "{\"error\":" + JsonQuote("blockFrames must be a whole number of 2 or more; '" + blockText + "' is not.") + "}";
+                }
             }
-            string what = sections.Length > 1 && sections[1].Trim().Length > 0 ? sections[1].Trim().ToLowerInvariant() : "figures";
+
+            string what = args.GetNonEmptyString("what", "figures").Trim().ToLowerInvariant();
             if (what != "figures" && what != "markers" && what != "all") return "{\"error\":" + JsonQuote("what must be figures, markers or all; '" + what + "' is none of them.") + "}";
 
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var sb = new StringBuilder();
             sb.Append('{');
             AppendProfilerComparison(sb, rangesA, rangesB, blockFrames, what != "markers", what != "figures",
-                sections.Length > 2 ? sections[2] : string.Empty, sections.Length > 3 ? sections[3] : string.Empty);
+                args.GetTrimmedString("counters"), args.GetTrimmedString("threads"));
             sb.Append(",\"readMs\":").Append(stopwatch.ElapsedMilliseconds).Append('}');
             return sb.ToString();
         }
@@ -1845,24 +1877,19 @@ namespace ItsRenji.Conduit
         /// profileEditor (records the editor's own work broken down instead of as one EditorLoop sample).
         /// Every write is validated before any is applied, and each is read back.
         /// </summary>
-        /// <param name="args">Empty to read, or "| {json}" to write.</param>
+        /// <param name="args">Validated command arguments carrying optional settingsJson.</param>
         /// <returns>JSON of the settings before and after, or an error.</returns>
-        private static string ProfilerSettingsCommand(string args)
+        internal static string ProfilerSettingsCommand(ConduitArgs args)
         {
-            string text = (args ?? string.Empty).Trim();
-            if (text.StartsWith("|", StringComparison.Ordinal)) text = text.Substring(1).Trim();
             string before = ProfilerSettingsJson();
-            if (text.Length == 0) return "{\"settings\":" + before + "}";
-
             JObject payload;
-            try
+            string parseError;
+            if (!args.TryGetJsonObject("settingsJson", out payload, out parseError))
             {
-                payload = JObject.Parse(text);
+                return "{\"error\":" + JsonQuote("The settings are not a JSON object: " + parseError + " Nothing changed.") + "}";
             }
-            catch (Exception ex)
-            {
-                return "{\"error\":" + JsonQuote("The settings are not a JSON object: " + ex.Message + " Nothing changed.") + "}";
-            }
+
+            if (payload == null) return "{\"settings\":" + before + "}";
 
             PropertyInfo frameCountProperty = ProfilerFrameCountProperty();
             int? frameCount = null;
@@ -1956,25 +1983,49 @@ namespace ItsRenji.Conduit
         /// one without), records each phase, puts it back exactly as found, then compares the phases on the frame figures
         /// and on markers. The work runs over many frames, so the command reports when it finishes.
         /// </summary>
-        /// <param name="args">"&lt;target&gt; [| what] [| componentType] [| cycles] [| phaseFrames]".</param>
+        /// <param name="args">Validated command arguments carrying target and optional what, componentType, cycles, phaseFrames, and gpu.</param>
         /// <returns>An empty withheld response, or a refusal.</returns>
-        private static string ProfilerIsolateCommand(string args)
+        internal static string ProfilerIsolateCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
             CommandExecutionContext context = _commandContext;
             if (context == null || string.IsNullOrEmpty(context.JobId) || context.CompletingDeferred) return "profiler-isolate needs a durable command (a typed tool call or conduit-run) to report back on. Nothing changed.";
             if (!EditorApplication.isPlaying) return "profiler-isolate measures play mode; enter play mode first. Nothing changed.";
             if (_profilerIsolateRun != null) return "profiler-isolate is already running for " + _profilerIsolateRun.TargetPath + "; one at a time, because each would disturb the other's measurement. Nothing changed.";
 
             GameObject target;
-            string findError = TryFindGameObject(sections.Length > 0 ? sections[0] : string.Empty, out target);
+            string findError = TryFindGameObject(args.GetString("target"), out target);
             if (findError != null) return findError + " Nothing changed.";
-            string what = sections.Length > 1 && sections[1].Trim().Length > 0 ? sections[1].Trim().ToLowerInvariant() : "object";
+            string what = args.GetNonEmptyString("what", "object").Trim().ToLowerInvariant();
             if (what != "object" && what != "renderers" && what != "component") return "what must be object, renderers or component; '" + what + "' is none of them. Nothing changed.";
-            int cycles = sections.Length > 3 && sections[3].Trim().Length > 0 ? ParsePositiveInt(sections[3].Trim(), PROFILER_ISOLATE_DEFAULT_CYCLES, 20) : PROFILER_ISOLATE_DEFAULT_CYCLES;
-            int phaseFrames = sections.Length > 4 && sections[4].Trim().Length > 0 ? ParsePositiveInt(sections[4].Trim(), PROFILER_ISOLATE_DEFAULT_PHASE_FRAMES, PROFILER_FRAMES_MAX) : PROFILER_ISOLATE_DEFAULT_PHASE_FRAMES;
+
+            int cycles = PROFILER_ISOLATE_DEFAULT_CYCLES;
+            if (args.HasNonEmpty("cycles"))
+            {
+                string cyclesText = args.GetTrimmedString("cycles");
+                int parsedCycles;
+                if (!int.TryParse(cyclesText, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedCycles) || parsedCycles < 1)
+                {
+                    return "cycles must be a positive whole number; '" + cyclesText + "' is not. Nothing changed.";
+                }
+
+                cycles = Math.Min(parsedCycles, 20);
+            }
+
+            int phaseFrames = PROFILER_ISOLATE_DEFAULT_PHASE_FRAMES;
+            if (args.HasNonEmpty("phaseFrames"))
+            {
+                string framesText = args.GetTrimmedString("phaseFrames");
+                int parsedFrames;
+                if (!int.TryParse(framesText, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedFrames) || parsedFrames < 1)
+                {
+                    return "phaseFrames must be a positive whole number; '" + framesText + "' is not. Nothing changed.";
+                }
+
+                phaseFrames = Math.Min(parsedFrames, PROFILER_FRAMES_MAX);
+            }
+
             if (phaseFrames < 2 * PROFILER_COMPARE_BLOCK_FRAMES) return "phaseFrames must be at least " + (2 * PROFILER_COMPARE_BLOCK_FRAMES) + " so every phase holds two blocks. Nothing changed.";
-            string gpu = sections.Length > 5 ? sections[5].Trim().ToLowerInvariant() : string.Empty;
+            string gpu = args.GetTrimmedString("gpu").ToLowerInvariant();
             if (gpu.Length > 0 && gpu != "on" && gpu != "off") return "gpu must be on or off; '" + gpu + "' is neither. Nothing changed.";
 
             var run = new ProfilerIsolateRun
@@ -1994,8 +2045,8 @@ namespace ItsRenji.Conduit
 
             if (what == "component")
             {
-                string typeName = sections.Length > 2 ? sections[2].Trim() : string.Empty;
-                if (typeName.Length == 0) return "what component needs a component type in the next section, such as Light or ReflectionProbe. Nothing changed.";
+                string typeName = args.GetTrimmedString("componentType");
+                if (typeName.Length == 0) return "what component needs a componentType, such as Light or ReflectionProbe. Nothing changed.";
                 Component component = null;
                 foreach (Component candidate in target.GetComponents<Component>())
                 {
@@ -2033,7 +2084,7 @@ namespace ItsRenji.Conduit
                 run.GpuModuleWas = gpuWas;
                 if (!gpuWas)
                 {
-                    ProfilerEnableModuleCommand(PROFILER_GPU_MODULE_NAME + " | true");
+                    SetProfilerModuleEnabled(PROFILER_GPU_MODULE_NAME, true);
                     bool gpuNow;
                     moduleError = ProfilerModuleActiveByName(PROFILER_GPU_MODULE_NAME, out gpuNow, out opened);
                     if (moduleError != null || !gpuNow) return "The " + PROFILER_GPU_MODULE_NAME + " module did not switch on (" + (moduleError ?? "it reads back off") + "), so GPU time cannot be measured. Nothing else changed.";
@@ -2267,7 +2318,7 @@ namespace ItsRenji.Conduit
         {
             if (!run.WantGpu) return "not used";
             if (run.GpuModuleWas) return "was already on, left on";
-            ProfilerEnableModuleCommand(PROFILER_GPU_MODULE_NAME + " | false");
+            SetProfilerModuleEnabled(PROFILER_GPU_MODULE_NAME, false);
             bool now;
             bool opened;
             string error = ProfilerModuleActiveByName(PROFILER_GPU_MODULE_NAME, out now, out opened);
@@ -2482,17 +2533,17 @@ namespace ItsRenji.Conduit
         /// reports how long that took and the frame it settled at, or that it was still trending when the time ran out.
         /// Recording must already be on; nothing is changed.
         /// </summary>
-        /// <param name="args">"[maxSeconds]": seconds to wait, default <see cref="PROFILER_SETTLE_DEFAULT_SECONDS"/>.</param>
+        /// <param name="args">Validated command arguments carrying optional maxSeconds (default <see cref="PROFILER_SETTLE_DEFAULT_SECONDS"/>).</param>
         /// <returns>An empty withheld response, or a refusal.</returns>
-        private static string ProfilerWaitSettledCommand(string args)
+        internal static string ProfilerWaitSettledCommand(ConduitArgs args)
         {
             CommandExecutionContext context = _commandContext;
             if (context == null || string.IsNullOrEmpty(context.JobId) || context.CompletingDeferred) return "profiler-wait-settled needs a durable command (a typed tool call or conduit-run) to report back on. Nothing changed.";
             if (!ProfilerDriver.enabled) return "The profiler is not recording, so no new frames arrive to judge; start recording first (profiler-record-start). Nothing changed.";
             if (_profilerSettleRun != null) return "profiler-wait-settled is already waiting; one at a time. Nothing changed.";
-            string token = (args ?? string.Empty).Trim();
+            string token = args.GetTrimmedString("maxSeconds");
             int maxSeconds = PROFILER_SETTLE_DEFAULT_SECONDS;
-            if (token.Length > 0 && (!int.TryParse(token, out maxSeconds) || maxSeconds < 1 || maxSeconds > PROFILER_SETTLE_MAX_SECONDS))
+            if (token.Length > 0 && (!int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out maxSeconds) || maxSeconds < 1 || maxSeconds > PROFILER_SETTLE_MAX_SECONDS))
             {
                 return "maxSeconds must be a whole number from 1 to " + PROFILER_SETTLE_MAX_SECONDS + "; '" + token + "' is not. Nothing changed.";
             }
@@ -2569,14 +2620,25 @@ namespace ItsRenji.Conduit
         /// Sums the memory every loaded object of the given types takes, per type, and lists the largest, each marked as a
         /// project asset, a scene or runtime object, or an editor-only object (hidden and not saved).
         /// </summary>
-        /// <param name="args">"[topN] [| types]".</param>
+        /// <param name="args">Validated command arguments carrying optional topN (default 20) and comma-separated types.</param>
         /// <returns>JSON of the totals and the largest objects.</returns>
-        private static string ProfilerMemoryObjectsCommand(string args)
+        internal static string ProfilerMemoryObjectsCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
-            string[] tokens = SplitCommandTokens(sections.Length > 0 ? sections[0] : string.Empty);
-            int topN = tokens.Length >= 1 ? ParsePositiveInt(tokens[0], 20, 500) : 20;
-            string[] typeNames = sections.Length > 1 && sections[1].Trim().Length > 0 ? sections[1].Split(',') : ProfilerMemoryDefaultTypes;
+            int topN = 20;
+            if (args.HasNonEmpty("topN"))
+            {
+                string topText = args.GetTrimmedString("topN");
+                int parsedTop;
+                if (!int.TryParse(topText, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedTop) || parsedTop < 1)
+                {
+                    return "{\"error\":" + JsonQuote("topN must be a positive whole number; '" + topText + "' is not.") + "}";
+                }
+
+                topN = Math.Min(parsedTop, 500);
+            }
+
+            string rawTypes = args.GetTrimmedString("types");
+            string[] typeNames = rawTypes.Length > 0 ? rawTypes.Split(',') : ProfilerMemoryDefaultTypes;
             var types = new List<Type>();
             var unknown = new List<string>();
             foreach (string raw in typeNames)
@@ -2670,19 +2732,18 @@ namespace ItsRenji.Conduit
         /// The Frame Debugger only captures while the editor is in front and its window exists, so on Windows the editor is
         /// brought forward and the window opened unfocused, then both are put back and the foreground handed back.
         /// </summary>
-        /// <param name="args">"[details] [| filter]": draw events to read details for (default 0), and a name filter choosing them.</param>
+        /// <param name="args">Validated command arguments carrying optional details (default 0) and filter.</param>
         /// <returns>An empty withheld response, or a refusal.</returns>
-        private static string FrameDebuggerCaptureCommand(string args)
+        internal static string FrameDebuggerCaptureCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
-            string[] tokens = SplitCommandTokens(sections.Length > 0 ? sections[0] : string.Empty);
             CommandExecutionContext context = _commandContext;
             if (context == null || string.IsNullOrEmpty(context.JobId) || context.CompletingDeferred) return "frame-debugger-capture needs a durable command (a typed tool call or conduit-run) to report back on. Nothing changed.";
             if (_frameDebuggerRun != null) return "frame-debugger-capture is already running; one capture at a time. Nothing changed.";
             int details = 0;
-            if (tokens.Length >= 1 && (!int.TryParse(tokens[0], out details) || details < 0 || details > FRAME_DEBUGGER_DETAILS_MAX))
+            string detailsToken = args.GetTrimmedString("details");
+            if (detailsToken.Length > 0 && (!int.TryParse(detailsToken, NumberStyles.Integer, CultureInfo.InvariantCulture, out details) || details < 0 || details > FRAME_DEBUGGER_DETAILS_MAX))
             {
-                return "details must be a whole number from 0 to " + FRAME_DEBUGGER_DETAILS_MAX + "; '" + tokens[0] + "' is not. Nothing changed.";
+                return "details must be a whole number from 0 to " + FRAME_DEBUGGER_DETAILS_MAX + "; '" + detailsToken + "' is not. Nothing changed.";
             }
 
             Type utility = FrameDebuggerUtilityType();
@@ -2693,7 +2754,7 @@ namespace ItsRenji.Conduit
             {
                 JobId = context.JobId,
                 DetailsWanted = details,
-                Filter = sections.Length > 1 ? sections[1].Trim() : string.Empty,
+                Filter = args.GetTrimmedString("filter"),
             };
 
             // The foreground is recorded before anything is opened: opening a window activates the editor.
@@ -3103,37 +3164,6 @@ namespace ItsRenji.Conduit
             }
 
             sb.Append(']');
-        }
-
-        #endregion
-
-        #region Dispatch
-
-        /// <summary>Routes the profiler data and Frame Debugger verbs.</summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchProfilerData(string verb, string command, string[] parts)
-        {
-            string args = GetCommandRemainder(command, parts[0]);
-            switch (verb)
-            {
-                case "profiler-frames": return ProfilerFramesCommand(args);
-                case "profiler-compare": return ProfilerCompareCommand(args);
-                case "profiler-mark": return ProfilerMarkCommand(args);
-                case "profiler-marks": return ProfilerMarksCommand(args);
-                case "profiler-threads": return ProfilerThreadsCommand(args);
-                case "profiler-counters": return ProfilerCountersCommand(args);
-                case "profiler-markers": return ProfilerMarkersCommand(args);
-                case "profiler-marker-timeline": return ProfilerMarkerTimelineCommand(args);
-                case "profiler-settings": return ProfilerSettingsCommand(args);
-                case "profiler-isolate": return ProfilerIsolateCommand(args);
-                case "profiler-wait-settled": return ProfilerWaitSettledCommand(args);
-                case "profiler-memory-objects": return ProfilerMemoryObjectsCommand(args);
-                case "frame-debugger-capture": return FrameDebuggerCaptureCommand(args);
-                default: return null;
-            }
         }
 
         #endregion

@@ -234,21 +234,32 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Shared resolver for set/remove: loads the controller, layer, and source endpoint from
-        /// the first three sections, then finds the transition matching the destination token.
+        /// Shared resolver for transition set: loads the controller, layer, and source endpoint,
+        /// then finds the transition matching the destination token.
         /// </summary>
-        /// <param name="sections">The command's pipe sections (controller, layer, from, to[#index], ...).</param>
+        /// <param name="controllerInput">Controller asset path, GUID, or instance ID.</param>
+        /// <param name="layerSelector">Layer name or zero-based index.</param>
+        /// <param name="fromToken">Source endpoint token.</param>
+        /// <param name="toToken">Destination endpoint token, optionally suffixed with <c>#index</c>.</param>
+        /// <param name="controller">The resolved controller.</param>
+        /// <param name="assetPath">Normalized project-relative asset path of the controller.</param>
         /// <param name="transition">The resolved transition.</param>
-        /// <param name="context">A display string ("from -> to[#i]") for reports.</param>
+        /// <param name="context">A display string ("from -&gt; to[#i]") for reports.</param>
         /// <returns>An error string when any step fails, otherwise null.</returns>
-        private static string ResolveExistingTransition(string[] sections, out AnimatorTransitionBase transition, out string context)
+        private static string ResolveExistingTransition(
+            string controllerInput,
+            string layerSelector,
+            string fromToken,
+            string toToken,
+            out AnimatorController controller,
+            out string assetPath,
+            out AnimatorTransitionBase transition,
+            out string context)
         {
             transition = null;
             context = string.Empty;
 
-            AnimatorController controller;
-            string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(controllerInput, out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -256,7 +267,7 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, layerSelector, out layers, out layerIndex);
             if (error != null)
             {
                 return error;
@@ -264,13 +275,13 @@ namespace ItsRenji.Conduit
 
             var root = layers[layerIndex].stateMachine;
             TransitionEndpoint source;
-            error = TryResolveTransitionEndpoint(root, sections[2], true, out source);
+            error = TryResolveTransitionEndpoint(root, fromToken, true, out source);
             if (error != null)
             {
                 return error;
             }
 
-            return FindTransitionByDestination(root, source, sections[3], out transition, out context);
+            return FindTransitionByDestination(root, source, toToken, out transition, out context);
         }
 
         /// <summary>
@@ -651,19 +662,21 @@ namespace ItsRenji.Conduit
         /// path, SM:&lt;path&gt;, Exit. New state transitions get Unity's defaults (exit time on)
         /// until the payload says otherwise.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer, source, destination, and options JSON.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, from, to, and optional optionsJson.</param>
         /// <returns>A confirmation with the applied-options report, or an error.</returns>
-        private static string AnimatorTransitionAddCommand(string args)
+        internal static string AnimatorTransitionAddCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 4)
+            if (!args.HasNonEmpty("controllerPath")
+                || !args.HasNonEmpty("layerNameOrIndex")
+                || !args.HasNonEmpty("from")
+                || !args.HasNonEmpty("to"))
             {
-                return "Usage: animator-transition-add <controllerPath> | <layerNameOrIndex> | <from: statePath|AnyState|Entry|SM:path> | <to: statePath|SM:path|Exit> [| optionsJson]";
+                return "Usage: animator-transition-add <controllerPath> <layerNameOrIndex> <from> <to> [optionsJson]";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -671,7 +684,7 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, args.GetString("layerNameOrIndex"), out layers, out layerIndex);
             if (error != null)
             {
                 return error;
@@ -679,20 +692,20 @@ namespace ItsRenji.Conduit
 
             var root = layers[layerIndex].stateMachine;
             TransitionEndpoint source, destination;
-            error = TryResolveTransitionEndpoint(root, sections[2], true, out source);
+            error = TryResolveTransitionEndpoint(root, args.GetString("from"), true, out source);
             if (error != null)
             {
                 return error;
             }
 
-            error = TryResolveTransitionEndpoint(root, sections[3], false, out destination);
+            error = TryResolveTransitionEndpoint(root, args.GetString("to"), false, out destination);
             if (error != null)
             {
                 return error;
             }
 
             List<KeyValuePair<string, string>> fields;
-            error = TryParsePayloadSection(sections.Length > 4 ? sections[4] : string.Empty, out fields);
+            error = TryParsePayloadSection(args.GetString("optionsJson"), out fields);
             if (error != null)
             {
                 return error;
@@ -748,30 +761,39 @@ namespace ItsRenji.Conduit
         /// <c>#index</c> suffix on the destination (e.g. <c>Idle#1</c>) when several transitions
         /// share the same endpoints. An ambiguous match without an index is an error, not a guess.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer, source, destination[#index], and options JSON.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, from, to, and optionsJson.</param>
         /// <returns>A per-property evidence report, or an error with nothing applied.</returns>
-        private static string AnimatorTransitionSetCommand(string args)
+        internal static string AnimatorTransitionSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 5)
+            if (!args.HasNonEmpty("controllerPath")
+                || !args.HasNonEmpty("layerNameOrIndex")
+                || !args.HasNonEmpty("from")
+                || !args.HasNonEmpty("to")
+                || !args.HasNonEmpty("optionsJson"))
             {
-                return "Usage: animator-transition-set <controllerPath> | <layerNameOrIndex> | <from> | <to[#index]> | <optionsJson>";
+                return "Usage: animator-transition-set <controllerPath> <layerNameOrIndex> <from> <to[#index]> <optionsJson>";
             }
 
+            AnimatorController controller;
+            string assetPath;
             AnimatorTransitionBase transition;
             string context;
-            var error = ResolveExistingTransition(sections, out transition, out context);
+            var error = ResolveExistingTransition(
+                args.GetString("controllerPath"),
+                args.GetString("layerNameOrIndex"),
+                args.GetString("from"),
+                args.GetString("to"),
+                out controller,
+                out assetPath,
+                out transition,
+                out context);
             if (error != null)
             {
                 return error;
             }
 
-            AnimatorController controller;
-            string assetPath;
-            TryLoadAnimatorController(sections[0], out controller, out assetPath);
-
             List<KeyValuePair<string, string>> fields;
-            error = TryParsePayloadSection(sections[4], out fields);
+            error = TryParsePayloadSection(args.GetString("optionsJson"), out fields);
             if (error != null)
             {
                 return error;
@@ -796,19 +818,21 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Removes an existing transition addressed the same way animator-transition-set addresses one.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer, source, and destination[#index].</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, from, and to.</param>
         /// <returns>A confirmation, or an error.</returns>
-        private static string AnimatorTransitionRemoveCommand(string args)
+        internal static string AnimatorTransitionRemoveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 4)
+            if (!args.HasNonEmpty("controllerPath")
+                || !args.HasNonEmpty("layerNameOrIndex")
+                || !args.HasNonEmpty("from")
+                || !args.HasNonEmpty("to"))
             {
-                return "Usage: animator-transition-remove <controllerPath> | <layerNameOrIndex> | <from> | <to[#index]>";
+                return "Usage: animator-transition-remove <controllerPath> <layerNameOrIndex> <from> <to[#index]>";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -816,7 +840,7 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, args.GetString("layerNameOrIndex"), out layers, out layerIndex);
             if (error != null)
             {
                 return error;
@@ -824,7 +848,7 @@ namespace ItsRenji.Conduit
 
             var root = layers[layerIndex].stateMachine;
             TransitionEndpoint source;
-            error = TryResolveTransitionEndpoint(root, sections[2], true, out source);
+            error = TryResolveTransitionEndpoint(root, args.GetString("from"), true, out source);
             if (error != null)
             {
                 return error;
@@ -832,7 +856,7 @@ namespace ItsRenji.Conduit
 
             AnimatorTransitionBase transition;
             string context;
-            error = FindTransitionByDestination(root, source, sections[3], out transition, out context);
+            error = FindTransitionByDestination(root, source, args.GetString("to"), out transition, out context);
             if (error != null)
             {
                 return error;

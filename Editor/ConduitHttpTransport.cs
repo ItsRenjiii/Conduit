@@ -58,14 +58,14 @@ namespace ItsRenji.Conduit
         /// <summary>How many ports to try past the derived one before giving up.</summary>
         private const int PORT_PROBE_LIMIT = 32;
 
-        /// <summary>Largest command body accepted, in bytes. A bridge command line is small.</summary>
-        private const int MAX_BODY_BYTES = 262144;
+        /// <summary>Largest HTTP JSON payload accepted on /mcp or /command, in bytes (8 MiB for multi-file batches).</summary>
+        private const int MAX_BODY_BYTES = 8 * 1024 * 1024;
 
         /// <summary>Most of Conduit's own stack frames a failed command reports, nearest the throw first.</summary>
         private const int MAX_FAILURE_FRAMES = 6;
 
         /// <summary>How much of an over-limit body to read and discard before giving up on a clean reply.</summary>
-        private const int MAX_DRAIN_BYTES = 4 * MAX_BODY_BYTES;
+        private const int MAX_DRAIN_BYTES = 2 * MAX_BODY_BYTES;
 
         /// <summary>How many requests may wait for a main-thread tick before the transport sheds load.</summary>
         private const int MAX_PENDING = 64;
@@ -79,8 +79,8 @@ namespace ItsRenji.Conduit
         /// </summary>
         private const int STREAM_KEEPALIVE_MS = 5000;
 
-        /// <summary>Encoding revision recorded against every durable admission from this transport.</summary>
-        private const string ENCODING_REVISION = "command-v1";
+        /// <summary>Encoding revision recorded against every durable admission from /command.</summary>
+        private const string ENCODING_REVISION = "command-json-v2";
 
         /// <summary>
         /// Longest the teardown waits for parked callers to write their answers before the port is released.
@@ -93,28 +93,7 @@ namespace ItsRenji.Conduit
 
         #region Private state
 
-        /// <summary>
-        /// Verbs that run immediately on the request that asked for them. None can defer, and none writes a
-        /// caller-supplied path, so none needs a durable record to be answerable.
-        /// </summary>
-        private static readonly HashSet<string> _immediateVerbs = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "ping", "help", "commands", "project-info", "status", "unity-tool-list",
-            "tail", "head", "entry", "grep", "summary", "console-get-logs",
-            "scene-tree", "scene-list-opened", "scene-get-data", "scene-tool-state",
-            "gameobject-tree", "gameobject-find", "find-object", "find-by-component",
-            "gameobject-component-list", "gameobject-component-list-all", "gameobject-component-get",
-            "assets-find", "assets-find-built-in", "assets-find-references", "assets-get-data",
-            "assets-importer-get", "assets-shader-list-all", "assets-shader-get-data",
-            "object-get-data", "type-find", "type-get-json-schema", "reflection-method-find",
-            "udon-program", "udon-program-audit",
-            "animator-get", "animation-clip-get", "unity-event-get",
-            "editor-window-list", "editor-window-controls", "editor-window-overlays",
-            "editor-selection-get", "editor-application-get-state", "scene-view-state",
-            "package-list", "package-search", "vrc-player-state",
-            "profiler-get-status", "profiler-get-memory-stats", "profiler-get-rendering-stats",
-            "profiler-get-script-stats", "profiler-list-modules",
-        };
+
 
         /// <summary>
         /// Verbs refused outright rather than admitted. Empty: the editor lifecycle verbs are job-aware now.
@@ -180,25 +159,21 @@ namespace ItsRenji.Conduit
             /// <summary>The context to answer.</summary>
             public HttpListenerContext Context;
 
-            /// <summary>Raw command line.</summary>
-            public string Command;
+            /// <summary>Validated structured JSON arguments for the verb.</summary>
+            public JObject Arguments;
 
             /// <summary>
-            /// JSON-RPC id when this came from /mcp, or null when it came from raw /command. The two answer
-            /// in different shapes, and the queue carries which one so the drain does not have to guess.
+            /// JSON-RPC id when this came from /mcp, or null when it came from /command.
             /// </summary>
             public JToken McpId;
 
             /// <summary>Tool name, for the MCP reply.</summary>
             public string ToolName;
 
-            /// <summary>Verb that actually executes, which decides whether the conventions reminder applies.</summary>
+            /// <summary>Canonical verb that executes on the main thread.</summary>
             public string ExecutionVerb;
 
-            /// <summary>
-            /// Authenticated client name, carried so a discovery answer can withhold a harness-gated tool
-            /// exactly as tools/list withholds it. Null means unknown, which withholds every gated tool.
-            /// </summary>
+            /// <summary>Authenticated client name, or null when unknown.</summary>
             public string Caller;
         }
 
@@ -2066,13 +2041,17 @@ namespace ItsRenji.Conduit
                 return;
             }
 
+            if (!ConduitMcpEndpoint.IsJsonContentType(context.Request.ContentType))
+            {
+                Respond(context, 415, "content_type_refused", "json_required",
+                    new JObject { ["detail"] = "Content-Type must be application/json" });
+                return;
+            }
+
             string body;
             var readStatus = TryReadBody(context.Request, out body);
             if (readStatus != 200)
             {
-                // A refusal is only useful if the caller can read it. Answering while the client is still
-                // writing makes the listener reset the connection, so an over-limit body gets drained first
-                // and the caller sees the 413 instead of a dropped socket.
                 if (readStatus == 413 && !TryDrain(context.Request))
                 {
                     try { context.Response.Abort(); } catch { }
@@ -2085,45 +2064,116 @@ namespace ItsRenji.Conduit
                 return;
             }
 
-            var command = body.Trim();
-            if (command.Length == 0)
+            if (string.IsNullOrWhiteSpace(body))
             {
                 Respond(context, 400, "body_refused", "empty_command", null);
                 return;
             }
 
-            var space = command.IndexOf(' ');
-            var verb = space < 0 ? command : command.Substring(0, space);
-
-            if (_blockedVerbs.Contains(verb))
+            JToken parsedCommand;
+            try
             {
-                Respond(context, 409, "verb_refused", "editor_state_not_job_aware", new JObject
-                {
-                    ["verb"] = verb,
-                    ["detail"] = "editor-state transitions complete through a callback that cannot yet finish a job",
-                });
+                parsedCommand = JToken.Parse(body);
+            }
+            catch (JsonException ex)
+            {
+                Respond(context, 400, "body_refused", "invalid_json", new JObject { ["detail"] = ex.Message });
                 return;
             }
 
-            // Thread free is strictly narrower than immediate, and the distinction is the whole reason
-            // status used to time out while /health kept answering. An immediate verb does not defer, but it
-            // still RUNS on the main thread, so QueueImmediate parks it until a tick drains it and no tick
-            // comes while the main thread is busy. A thread-free verb is answered right here on the listener
-            // thread, the same way /health is, so the work being asked about cannot delay the answer.
+            var commandEnvelope = parsedCommand as JObject;
+            if (commandEnvelope == null)
+            {
+                Respond(context, 400, "body_refused", "object_required", null);
+                return;
+            }
+
+            foreach (var prop in commandEnvelope.Properties())
+            {
+                if (prop.Name != "verb" && prop.Name != "arguments")
+                {
+                    Respond(context, 400, "body_refused", "unexpected_property",
+                        new JObject { ["property"] = prop.Name });
+                    return;
+                }
+            }
+
+            var verbToken = commandEnvelope["verb"];
+            var rawVerb = verbToken != null && verbToken.Type == JTokenType.String
+                ? ((string)verbToken).Trim()
+                : string.Empty;
+            if (rawVerb.Length == 0)
+            {
+                Respond(context, 400, "body_refused", "verb_required", null);
+                return;
+            }
+
+            JObject commandArgs;
+            var rawArgs = commandEnvelope["arguments"];
+            if (rawArgs == null || rawArgs.Type == JTokenType.Null)
+            {
+                commandArgs = new JObject();
+            }
+            else if (rawArgs is JObject argsObj)
+            {
+                commandArgs = argsObj;
+            }
+            else
+            {
+                Respond(context, 400, "body_refused", "arguments_must_be_object", null);
+                return;
+            }
+
+            ConduitVerb registeredVerb;
+            if (!ConduitVerbRegistry.TryGetVerb(rawVerb, out registeredVerb))
+            {
+                Respond(context, 400, "verb_refused", "unknown_verb", new JObject { ["verb"] = rawVerb });
+                return;
+            }
+
+            string scopeRefusal = registeredVerb.ProjectScopeRefusalOrNull();
+            if (scopeRefusal != null)
+            {
+                Respond(context, 409, "verb_refused", "project_scope_refused",
+                    new JObject { ["verb"] = registeredVerb.Name, ["detail"] = scopeRefusal });
+                return;
+            }
+
+            var verb = registeredVerb.Name;
+            if (_blockedVerbs.Contains(verb))
+            {
+                Respond(context, 409, "verb_refused", "blocked_verb", new JObject { ["verb"] = verb });
+                return;
+            }
+
+            JObject verbSchema;
+            if (!ConduitMcpCatalog.TryGetSchemaReadOnly(verb, out verbSchema))
+            {
+                verbSchema = registeredVerb.BuildInputSchema();
+            }
+
+            string schemaError;
+            if (!ConduitJsonSchemaValidator.Validate(verbSchema, commandArgs, out schemaError))
+            {
+                Respond(context, 400, "arguments_refused", "schema_invalid",
+                    new JObject { ["verb"] = verb, ["detail"] = schemaError });
+                return;
+            }
+
             string threadFree;
-            if (ConduitBridge.TryExecuteThreadFreeCommand(verb, command, out threadFree))
+            if (ConduitBridge.TryExecuteThreadFreeVerb(verb, commandArgs, out threadFree))
             {
                 Respond(context, 200, "command_completed", "ok", new JObject { ["result"] = threadFree });
                 return;
             }
 
-            if (_immediateVerbs.Contains(verb))
+            if (registeredVerb.Tier == ConduitTier.Immediate)
             {
-                QueueImmediate(context, command);
+                QueueImmediate(context, verb, commandArgs);
                 return;
             }
 
-            AdmitDurable(context, verb, command);
+            AdmitDurable(context, verb, commandArgs);
         }
 
         /// <summary>
@@ -2206,14 +2256,13 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// True when a verb answers on the request that asked for it. The endpoint and the raw command path
-        /// both consult this one list, so the two cannot disagree about which verbs are safe to run inline.
+        /// True when a verb is declared <see cref="ConduitTier.Immediate"/> in <see cref="ConduitVerbRegistry"/>.
         /// </summary>
         /// <param name="verb">Bridge verb.</param>
-        /// <returns>True when the verb may run immediately.</returns>
+        /// <returns>True when the verb runs on the immediate main-thread queue.</returns>
         internal static bool IsImmediateVerb(string verb)
         {
-            return _immediateVerbs.Contains(verb);
+            return ConduitVerbRegistry.GetTier(verb) == ConduitTier.Immediate;
         }
 
         /// <summary>True when a verb is refused outright rather than admitted.</summary>
@@ -2224,16 +2273,16 @@ namespace ItsRenji.Conduit
             return _blockedVerbs.Contains(verb);
         }
 
-        /// <summary>Queues a tool call from /mcp for the main thread, shedding load past the bound.</summary>
+        /// <summary>Queues an immediate tool call from /mcp for the main thread, shedding load past the bound.</summary>
         /// <param name="context">The request being answered.</param>
-        /// <param name="command">Command line.</param>
+        /// <param name="arguments">Validated structured JSON arguments.</param>
         /// <param name="id">JSON-RPC id.</param>
         /// <param name="toolName">Tool being called.</param>
-        /// <param name="executionVerb">Verb that actually executes, for the conventions reminder.</param>
-        /// <param name="caller">Authenticated client name, so a gated tool stays withheld from discovery.</param>
+        /// <param name="executionVerb">Verb that actually executes.</param>
+        /// <param name="caller">Authenticated client name.</param>
         /// <returns>True when the call was queued.</returns>
         internal static bool QueueMcpTool(
-            HttpListenerContext context, string command, JToken id, string toolName, string executionVerb,
+            HttpListenerContext context, JObject arguments, JToken id, string toolName, string executionVerb,
             string caller)
         {
             if (Interlocked.Increment(ref _pendingCount) > MAX_PENDING)
@@ -2245,7 +2294,7 @@ namespace ItsRenji.Conduit
             _pending.Enqueue(new PendingRequest
             {
                 Context = context,
-                Command = command,
+                Arguments = arguments,
                 McpId = id,
                 ToolName = toolName,
                 ExecutionVerb = executionVerb,
@@ -2254,13 +2303,12 @@ namespace ItsRenji.Conduit
             return true;
         }
 
-        /// <summary>Queues an immediate verb for the main thread, shedding load past the bound.</summary>
+        /// <summary>Queues an immediate verb from /command for the main thread, shedding load past the bound.</summary>
         /// <param name="context">The request being answered.</param>
-        /// <param name="command">Command line.</param>
-        private static void QueueImmediate(HttpListenerContext context, string command)
+        /// <param name="verb">Canonical verb name.</param>
+        /// <param name="arguments">Validated structured JSON arguments.</param>
+        private static void QueueImmediate(HttpListenerContext context, string verb, JObject arguments)
         {
-            // Bounded, so a caller cannot pile up contexts faster than one tick can drain them. Each queued
-            // entry holds an open listener context, so an unbounded queue leaks handles as well as memory.
             if (Interlocked.Increment(ref _pendingCount) > MAX_PENDING)
             {
                 Interlocked.Decrement(ref _pendingCount);
@@ -2268,22 +2316,22 @@ namespace ItsRenji.Conduit
                 return;
             }
 
-            _pending.Enqueue(new PendingRequest { Context = context, Command = command });
+            _pending.Enqueue(new PendingRequest
+            {
+                Context = context,
+                ExecutionVerb = verb,
+                Arguments = arguments,
+            });
         }
 
         /// <summary>
-        /// Admits a command to the durable ledger and answers with its job, never with its result. The work
-        /// runs later on the main thread and may outlive this socket, which is the entire reason the job
-        /// exists.
+        /// Admits a structured JSON command to the durable ledger and answers with its job id.
         /// </summary>
         /// <param name="context">The request being answered.</param>
-        /// <param name="verb">Bridge verb.</param>
-        /// <param name="command">Raw command line.</param>
-        private static void AdmitDurable(HttpListenerContext context, string verb, string command)
+        /// <param name="verb">Canonical bridge verb.</param>
+        /// <param name="arguments">Validated structured JSON arguments.</param>
+        private static void AdmitDurable(HttpListenerContext context, string verb, JObject arguments)
         {
-            // Caller identity is required for durable work and cannot be defaulted. Without it two unrelated
-            // clients share one idempotency namespace, and a retry cannot be told from a second deliberate
-            // call - which is the whole property the ledger exists to provide.
             var sessionId = context.Request.Headers["Mcp-Session-Id"];
             var requestId = context.Request.Headers["X-Conduit-Request-Id"];
             if (string.IsNullOrEmpty(sessionId) || string.IsNullOrEmpty(requestId))
@@ -2297,7 +2345,7 @@ namespace ItsRenji.Conduit
 
             var result = ConduitJobLedger.Admit(
                 sessionId, new JValue(requestId), verb,
-                new JObject { ["command"] = command }, command, ENCODING_REVISION, ClientFor(context));
+                arguments, ENCODING_REVISION, ClientFor(context));
 
             switch (result.Outcome)
             {
@@ -2632,7 +2680,7 @@ namespace ItsRenji.Conduit
 
             try
             {
-                var result = ConduitBridge.ExecuteImmediate(request.Command);
+                var result = ConduitBridge.ExecuteImmediateVerb(request.ExecutionVerb, request.Arguments);
                 using (ConduitProfiling.Respond.Auto())
                 {
                     if (request.McpId != null)

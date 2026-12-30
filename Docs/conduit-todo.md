@@ -35,27 +35,6 @@ neither confirmed nor retired and survives on faith instead of evidence.
 
 ---
 
-### Typed tools escape backslashes and pipes that no handler unescapes
-
-**A typed call to a verb `ClassifyParseMode` files under `escaped-pipe-sections` sends every backslash
-doubled and every pipe as `\|`, and nothing reverses either.** `ConduitToolCatalog.ParseSignature` runs
-each value through `ConduitSectionCodec.EncodeSection`, and the `udon-exposure` and `editor-window-key`
-repairs call it directly; `ConduitSectionCodec.Decode` has no caller, and `SplitPipeArgs` cuts at every
-pipe. Verbs in the other modes, `project-search`, and anything sent through `conduit-run` are unaffected.
-
-- Reproduce with typed `gameobject-component-get`, target `Probe\Path`, component `Transform`: it replies
-  `GameObject not found: Probe//Path`, where `conduit-run gameobject-component-get Probe\Path | Transform`
-  replies `GameObject not found: Probe/Path`. Typed target `Probe|Path` replies `GameObject not found: Probe/`.
-- Expect JSON sections to change silently: the backslash of a JSON escape is doubled too, so `\n` arrives as
-  a literal backslash and `n` and `\\` as two backslashes, with no error; only `\"` fails loudly, by ending
-  its string early.
-- Choose the direction before fixing, because the two consistent states break different things. Dropping
-  the escape layer delivers every typed value as sent and leaves a pipe inside a value splitting its
-  section, as raw text does now. Routing every sectioned parser through `Decode` protects typed pipes but
-  changes the raw dialect, where a `\\` or `\|` - a JSON escape, a regex escape, a UNC path - collapses.
-- Keep `project-search` on its own builder, `RepairProjectSearch`, either way: its handler reads the whole
-  first section as a regex and finds the options at the last pipe, so it must keep receiving raw text.
-
 ### Wanted: a versioned edit verb for stylesheets and documents
 
 **Give `.uss` stylesheets and `.md` documents the same versioned exact-string edit path C# and shader sources

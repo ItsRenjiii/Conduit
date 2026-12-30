@@ -47,7 +47,7 @@ namespace ItsRenji.Conduit
         /// <summary>Explicit ClientSim movement speed requested by the active drive command.</summary>
         private static float _vrcDriverSpeedMetersPerSecond;
 
-        /// <summary>True while the ClientSim run input is held (set by <see cref="SendVrcInput"/>); lets a default-speed drive switch to run speed live.</summary>
+        /// <summary>True while the ClientSim run input is held (set by <see cref="VrcInputCommand"/>); lets a default-speed drive switch to run speed live.</summary>
         private static bool _vrcRunHeld;
 
         /// <summary>True when the active drive was given an explicit speed argument, so the run modifier must not override it.</summary>
@@ -60,11 +60,11 @@ namespace ItsRenji.Conduit
 
         #region Input, stance and menu
         /// <summary>Opens, closes, accepts, or reports the ClientSim menu state.</summary>
-        /// <param name="args">Menu action: status, close, open, or accept-warning.</param>
+        /// <param name="args">Typed arguments carrying <c>action</c> (status, close, open, or accept-warning).</param>
         /// <returns>A confirmation line with menu state, or a validation error.</returns>
-        private static string ControlVrcMenu(string args)
+        internal static string VrcMenuCommand(ConduitArgs args)
         {
-            var action = (args ?? string.Empty).Trim().Trim('"').ToLowerInvariant();
+            var action = args.GetTrimmedString("action", "status").ToLowerInvariant();
             if (string.IsNullOrEmpty(action))
             {
                 action = "status";
@@ -113,13 +113,13 @@ namespace ItsRenji.Conduit
             return "Usage: vrc-menu <status|close|open|accept-warning>";
         }
 
-        /// <summary>Sends a supported ClientSim input action in down, up, or press mode.</summary>
-        /// <param name="args">Input action plus optional down, up, or press mode.</param>
+        /// <summary>Sends a supported ClientSim input action in down, up, or press phase.</summary>
+        /// <param name="args">Typed arguments carrying <c>action</c> and optional <c>phase</c> (down, up, or press).</param>
         /// <returns>A confirmation line with player state, or a validation error.</returns>
-        private static string SendVrcInput(string args)
+        internal static string VrcInputCommand(ConduitArgs args)
         {
-            var parts = (args ?? string.Empty).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length < 1)
+            var action = args.GetTrimmedString("action").ToLowerInvariant();
+            if (action.Length == 0)
             {
                 return "Usage: vrc-input <jump|run|use|grab|drop|crouch|prone|menu|release-mouse> [down|up|press]";
             }
@@ -130,11 +130,15 @@ namespace ItsRenji.Conduit
                 return "ClientSim input was not found. Enter Play Mode with ClientSim enabled first.";
             }
 
-            var action = parts[0].Trim().ToLowerInvariant();
-            var mode = parts.Length > 1 ? parts[1].Trim().ToLowerInvariant() : "press";
-            if (mode != "down" && mode != "up" && mode != "press")
+            var phase = args.GetTrimmedString("phase", "press").ToLowerInvariant();
+            if (phase.Length == 0)
             {
-                return "Input mode must be down, up, or press.";
+                phase = "press";
+            }
+
+            if (phase != "down" && phase != "up" && phase != "press")
+            {
+                return "Input phase must be down, up, or press.";
             }
 
             var methodName = VrcInputMethodName(action);
@@ -161,7 +165,7 @@ namespace ItsRenji.Conduit
             // against a per-frame tick, so a down and up delivered inside the same editor tick leave no
             // edge for the EventSystem to see, and the click would reach Interacts but never a Canvas
             // Button. Proven in the aiming lab: down, two rendered frames, up clicks a world-space Button.
-            if (action == "use" && mode == "press")
+            if (action == "use" && phase == "press")
             {
                 if (_vrcUseReleaseFrame >= 0)
                 {
@@ -174,12 +178,12 @@ namespace ItsRenji.Conduit
                 return VrcStateChangeReport("Sent ClientSim input use (down now, release in 2 frames so the UI click edge lands).", before);
             }
 
-            if (mode == "down" || mode == "press")
+            if (phase == "down" || phase == "press")
             {
                 InvokeVrcInputMethod(input, methodName, action, true);
             }
 
-            if (mode == "up" || mode == "press")
+            if (phase == "up" || phase == "press")
             {
                 InvokeVrcInputMethod(input, methodName, action, false);
             }
@@ -195,18 +199,18 @@ namespace ItsRenji.Conduit
             // A "press" is momentary (down then up), so it ends released.
             if (action == "run")
             {
-                _vrcRunHeld = mode == "down";
+                _vrcRunHeld = phase == "down";
             }
 
-            return VrcStateChangeReport("Sent ClientSim input " + action + " (" + mode + ").", before);
+            return VrcStateChangeReport("Sent ClientSim input " + action + " (" + phase + ").", before);
         }
 
         /// <summary>Sets the ClientSim desktop tracking stance to standing, crouching, or prone.</summary>
-        /// <param name="args">Requested stance name or supported alias.</param>
+        /// <param name="args">Typed arguments carrying <c>stance</c> (stand, crouch, or prone).</param>
         /// <returns>A confirmation line with player state, or a validation error.</returns>
-        private static string SetVrcStance(string args)
+        internal static string VrcStanceCommand(ConduitArgs args)
         {
-            var stanceName = (args ?? string.Empty).Trim().Trim('"').ToLowerInvariant();
+            var stanceName = args.GetTrimmedString("stance").ToLowerInvariant();
             if (stanceName == "stand" || stanceName == "standing")
             {
                 stanceName = "STANDING";
@@ -400,15 +404,17 @@ namespace ItsRenji.Conduit
         #region Movement
 
         /// <summary>Starts the editor update-loop helper that moves and turns the ClientSim player.</summary>
-        /// <param name="args">Forward, strafe, turn-rate, optional seconds, and optional explicit speed.</param>
+        /// <param name="args">Typed arguments carrying <c>forward</c>, <c>strafe</c>, <c>turnDegPerSec</c>, optional <c>seconds</c>, and optional <c>speed</c>.</param>
         /// <returns>A confirmation line with player state, or a validation error.</returns>
-        private static string StartVrcDrive(string args)
+        internal static string VrcDriveCommand(ConduitArgs args)
         {
-            var values = ParseFloatList(args);
-            if (values.Length < 3 || values.Length > 5)
-            {
-                return "Usage: vrc-drive <forward> <strafe> <turnDegPerSec> [seconds] [speed]";
-            }
+            float forward = args.GetRequiredFloat("forward");
+            float strafe = args.GetRequiredFloat("strafe");
+            float turnDegPerSec = args.GetRequiredFloat("turnDegPerSec");
+            float explicitSeconds;
+            bool hasSeconds = args.TryGetFloat("seconds", out explicitSeconds);
+            float explicitSpeed;
+            bool hasExplicitSpeed = args.TryGetFloat("speed", out explicitSpeed);
 
             if (!EditorApplication.isPlaying)
             {
@@ -422,18 +428,18 @@ namespace ItsRenji.Conduit
             }
 
             var before = FormatVrcPlayerState();
-            _vrcDriverForward = Mathf.Clamp(values[0], -1f, 1f);
-            _vrcDriverStrafe = Mathf.Clamp(values[1], -1f, 1f);
-            _vrcDriverTurnDegreesPerSecond = values[2];
+            _vrcDriverForward = Mathf.Clamp(forward, -1f, 1f);
+            _vrcDriverStrafe = Mathf.Clamp(strafe, -1f, 1f);
+            _vrcDriverTurnDegreesPerSecond = turnDegPerSec;
 
             // An explicit speed argument wins outright; otherwise track the player's own walk/run
             // speed, honouring a held run input (recomputed each tick in TickVrcDriver).
-            _vrcDriverExplicitSpeed = values.Length > 4;
+            _vrcDriverExplicitSpeed = hasExplicitSpeed;
             _vrcDriverSpeedMetersPerSecond = _vrcDriverExplicitSpeed
-                ? Mathf.Max(0f, values[4])
+                ? Mathf.Max(0f, explicitSpeed)
                 : GetVrcEffectiveMoveSpeed(controller);
 
-            var seconds = values.Length > 3 ? values[3] : 1f;
+            var seconds = hasSeconds ? explicitSeconds : 1f;
             _vrcDriverEndTime = seconds <= 0f ? double.PositiveInfinity : EditorApplication.timeSinceStartup + seconds;
             _lastVrcDriverTickTime = EditorApplication.timeSinceStartup;
 
@@ -441,8 +447,9 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Stops the ClientSim drive helper and clears its movement state.</summary>
+        /// <param name="args">Unused arguments payload.</param>
         /// <returns>A confirmation line with player state.</returns>
-        private static string StopVrcDrive()
+        internal static string VrcDriveStopCommand(ConduitArgs args)
         {
             var before = FormatVrcPlayerState();
             _vrcDriverForward = 0f;
@@ -456,15 +463,15 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Teleports the ClientSim player to a world position with an optional yaw.</summary>
-        /// <param name="args">World x/y/z position and optional yaw in degrees.</param>
+        /// <param name="args">Typed arguments carrying world <c>x</c>, <c>y</c>, <c>z</c>, and optional <c>yawDegrees</c>.</param>
         /// <returns>A confirmation line with player state, or a validation error.</returns>
-        private static string TeleportVrcPlayer(string args)
+        internal static string VrcTeleportCommand(ConduitArgs args)
         {
-            var values = ParseFloatList(args);
-            if (values.Length < 3 || values.Length > 4)
-            {
-                return "Usage: vrc-teleport <x> <y> <z> [yawDegrees]";
-            }
+            float x = args.GetRequiredFloat("x");
+            float y = args.GetRequiredFloat("y");
+            float z = args.GetRequiredFloat("z");
+            float explicitYaw;
+            bool hasYaw = args.TryGetFloat("yawDegrees", out explicitYaw);
 
             var controller = FindRuntimeComponent("VRC.SDK3.ClientSim.ClientSimPlayerController");
             if (controller == null)
@@ -473,8 +480,8 @@ namespace ItsRenji.Conduit
             }
 
             var before = FormatVrcPlayerState();
-            var position = new Vector3(values[0], values[1], values[2]);
-            var yaw = values.Length > 3 ? values[3] : controller.transform.eulerAngles.y;
+            var position = new Vector3(x, y, z);
+            var yaw = hasYaw ? explicitYaw : controller.transform.eulerAngles.y;
             var rotation = Quaternion.Euler(0f, yaw, 0f);
             var method = controller.GetType().GetMethod(
                 "Teleport",
@@ -637,29 +644,22 @@ namespace ItsRenji.Conduit
         #region Look and aim
 
         /// <summary>Sets the ClientSim player's absolute look direction: yaw around world up, pitch positive up.</summary>
-        /// <param name="args">Yaw and pitch in degrees.</param>
+        /// <param name="args">Typed arguments carrying <c>yawDegrees</c> and <c>pitchDegrees</c>.</param>
         /// <returns>A report with requested versus achieved angles, or a validation error.</returns>
-        private static string SetVrcLook(string args)
+        internal static string VrcLookCommand(ConduitArgs args)
         {
-            var values = ParseFloatList(args);
-            if (values.Length != 2)
-            {
-                return "Usage: vrc-look <yawDegrees> <pitchDegrees>";
-            }
-
-            return ApplyVrcLook(values[0], values[1]);
+            float yawDegrees = args.GetRequiredFloat("yawDegrees");
+            float pitchDegrees = args.GetRequiredFloat("pitchDegrees");
+            return ApplyVrcLook(yawDegrees, pitchDegrees);
         }
 
         /// <summary>Applies a relative change to the ClientSim player's current look direction.</summary>
-        /// <param name="args">Yaw and pitch deltas in degrees, positive right and up.</param>
+        /// <param name="args">Typed arguments carrying <c>deltaYawDegrees</c> and <c>deltaPitchDegrees</c>, positive right and up.</param>
         /// <returns>A report with requested versus achieved angles, or a validation error.</returns>
-        private static string SetVrcLookDelta(string args)
+        internal static string VrcLookDeltaCommand(ConduitArgs args)
         {
-            var values = ParseFloatList(args);
-            if (values.Length != 2)
-            {
-                return "Usage: vrc-look-delta <deltaYawDegrees> <deltaPitchDegrees>";
-            }
+            float deltaYawDegrees = args.GetRequiredFloat("deltaYawDegrees");
+            float deltaPitchDegrees = args.GetRequiredFloat("deltaPitchDegrees");
 
             var camera = GetVrcPlayerCamera();
             if (camera == null)
@@ -668,18 +668,18 @@ namespace ItsRenji.Conduit
             }
 
             var current = VrcYawPitchFromForward(camera.transform.forward);
-            return ApplyVrcLook(current.x + values[0], current.y + values[1]);
+            return ApplyVrcLook(current.x + deltaYawDegrees, current.y + deltaPitchDegrees);
         }
 
         /// <summary>Aims the ClientSim player at a world point or at a resolved scene object.</summary>
-        /// <param name="args">Either three floats forming a world point, or an object name, path, or id.</param>
+        /// <param name="args">Typed arguments carrying <c>targetOrPoint</c> (three floats forming a world point, or an object name, path, or id).</param>
         /// <returns>A report with the aim target, anchor, and residual ray error, or a lookup error.</returns>
-        private static string SetVrcLookAt(string args)
+        internal static string VrcLookAtCommand(ConduitArgs args)
         {
-            var trimmed = (args ?? string.Empty).Trim();
+            var trimmed = args.GetTrimmedString("targetOrPoint");
             if (trimmed.Length == 0)
             {
-                return "Usage: vrc-look-at <x y z | objectPathOrId>";
+                return "Usage: vrc-look-at <targetOrPoint>";
             }
 
             Vector3 point;
@@ -923,6 +923,14 @@ namespace ItsRenji.Conduit
 
         #region State reporting
 
+        /// <summary>Reports the current ClientSim menu, player, stance, look, and drive-helper state.</summary>
+        /// <param name="args">Unused arguments payload.</param>
+        /// <returns>Text report for the current ClientSim player state.</returns>
+        internal static string VrcPlayerStateCommand(ConduitArgs args)
+        {
+            return FormatVrcPlayerState();
+        }
+
         /// <summary>Reports a player change with the ClientSim player as it was before and as it reads back now.</summary>
         /// <param name="lead">What the verb did.</param>
         /// <param name="before">The player state before the change.</param>
@@ -1007,73 +1015,6 @@ namespace ItsRenji.Conduit
             }
 
             return builder.ToString().TrimEnd();
-        }
-
-        #endregion
-
-        #region Dispatch
-            /// <summary>
-        /// Routes the VrcInput verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchVrcInput(string verb, string command, string[] parts)
-        {
-            if (verb == "vrc-menu")
-            {
-                return ControlVrcMenu(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-player-state")
-            {
-                return FormatVrcPlayerState();
-            }
-
-            if (verb == "vrc-input")
-            {
-                return SendVrcInput(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-stance")
-            {
-                return SetVrcStance(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-drive")
-            {
-                return StartVrcDrive(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-drive-stop")
-            {
-                return StopVrcDrive();
-            }
-
-            if (verb == "vrc-teleport")
-            {
-                return TeleportVrcPlayer(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-look")
-            {
-                return SetVrcLook(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-look-delta")
-            {
-                return SetVrcLookDelta(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-look-at")
-            {
-                return SetVrcLookAt(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
         }
 
         #endregion

@@ -29,6 +29,14 @@ namespace ItsRenji.Conduit
     {
         #region Reading entries
 
+        /// <summary>
+        /// Reads Unity Console entries through UnityEditor.LogEntries reflection. The read runs with the console's
+        /// level filters forced on and its search filter blanked, both restored afterwards: LogEntries.GetCount and
+        /// GetEntryInternal answer for the console window's current view, so hidden log levels or a leftover search
+        /// term made every read return zero entries while logs demonstrably existed. Forcing the view makes the read
+        /// deterministic regardless of window state; if any of the filter APIs is missing on this Unity version, the
+        /// read simply proceeds with the user's current view as before.
+        /// </summary>
         /// <returns>Console entries with rendered text, type, file, and line data.</returns>
         private static List<ConsoleEntry> ReadConsoleEntries()
         {
@@ -326,7 +334,7 @@ namespace ItsRenji.Conduit
         /// <returns>Numbered one-line matches, or a usage or no-match line.</returns>
         private static string FormatMatchingEntries(List<ConsoleEntry> entries, string pattern)
         {
-            pattern = (pattern ?? string.Empty).Trim().Trim('"');
+            pattern = (pattern ?? string.Empty).Trim();
             if (pattern.Length == 0)
             {
                 return "Usage: grep <text>  - lists matching console entries by number; read one with 'entry <n>'.";
@@ -362,41 +370,26 @@ namespace ItsRenji.Conduit
         /// Formats the specific numbered entries a caller asked for, in full, skipping everything else.
         /// </summary>
         /// <remarks>
-        /// The point of the whole numbering scheme: triage with `summary`, which is cheap and carries no
+        /// The point of the whole numbering scheme: triage with <c>summary</c>, which is cheap and carries no
         /// stack traces, then spend the tokens only on the entries that earned it. Out-of-range numbers are
         /// reported individually rather than failing the call, so one bad number in a list still returns the
         /// good ones.
         /// </remarks>
         /// <param name="entries">The full console buffer.</param>
-        /// <param name="arguments">Requested entry numbers, space or comma separated.</param>
-        /// <returns>The requested entries in full, or a usage or parse error.</returns>
-        private static string FormatSelectedEntries(List<ConsoleEntry> entries, string[] arguments)
+        /// <param name="wanted">Requested one-based console entry numbers.</param>
+        /// <returns>The requested entries in full, or a usage line when none were supplied.</returns>
+        private static string FormatSelectedEntries(List<ConsoleEntry> entries, int[] wanted)
         {
-            var wanted = new List<int>();
-            for (var i = 1; i < arguments.Length; i++)
+            if (wanted == null || wanted.Length == 0)
             {
-                foreach (var token in arguments[i].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    int number;
-                    if (!int.TryParse(token.Trim(), out number))
-                    {
-                        return "Entry numbers must be whole numbers, got '" + token.Trim() + "'. Nothing was read.";
-                    }
-
-                    wanted.Add(number);
-                }
-            }
-
-            if (wanted.Count == 0)
-            {
-                return "Usage: entry <entries> [entries ...]  - numbers come from summary, head or tail; #1 is the OLDEST entry.";
+                return "Usage: entry <entries...>  - numbers come from summary, head or tail; #1 is the oldest entry.";
             }
 
             var builder = new StringBuilder();
-            builder.AppendLine("Console holds " + entries.Count + " entries; showing " + wanted.Count + ".");
+            builder.AppendLine("Console holds " + entries.Count + " entries; showing " + wanted.Length + ".");
             builder.AppendLine();
 
-            foreach (var number in wanted)
+            foreach (int number in wanted)
             {
                 if (number < 1 || number > entries.Count)
                 {
@@ -405,7 +398,7 @@ namespace ItsRenji.Conduit
                     continue;
                 }
 
-                var entry = entries[number - 1];
+                ConsoleEntry entry = entries[number - 1];
                 builder.Append('#').Append(number).Append(' ');
                 builder.AppendLine(FormatEntry(entry.Type, entry.Condition, entry.StackTrace, entry.File, entry.Line));
                 builder.AppendLine();
@@ -591,7 +584,7 @@ namespace ItsRenji.Conduit
         /// afterwards.
         /// </summary>
         /// <returns>A human-readable compile report.</returns>
-        private static string BuildPostCompileReport()
+        internal static string BuildPostCompileReport()
         {
             var entries = ReadConsoleEntries();
 
@@ -710,15 +703,6 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Reads Unity Console entries through UnityEditor.LogEntries reflection. The read runs with the console's
-        /// level filters forced on and its search filter blanked, both restored afterwards: LogEntries.GetCount and
-        /// GetEntryInternal answer for the console WINDOW's current view, so hidden log levels or a leftover search
-        /// term made every read return zero entries while logs demonstrably existed (observed 2026-08-01, entries
-        /// present in Editor.log while the bridge reported none). Forcing the view makes the read deterministic
-        /// regardless of window state; if any of the filter APIs is missing on this Unity version, the read simply
-        /// proceeds with the user's current view as before.
-        /// </summary>
-        /// <summary>
         /// Returns the Console errors Unity logged after a captured entry index. A Unity API that reports
         /// only a false return value writes its real reason to the Console, so a verb that wraps one would
         /// otherwise hand the caller a refusal with nothing to act on.
@@ -754,66 +738,69 @@ namespace ItsRenji.Conduit
 
         #endregion
 
-        #region Dispatch
-            /// <summary>
-        /// Routes the Console verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchConsole(string verb, string command, string[] parts)
+        #region Console Verb Handlers
+
+        /// <summary>Clears all entries from the Unity Console (<c>console-clear-logs</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Confirmation message.</returns>
+        internal static string ConsoleClearLogsCommand(ConduitArgs args)
         {
-            if (verb == "console-get-logs")
-            {
-                return ConsoleGetLogsCommand(parts);
-            }
+            ClearConsole();
+            return "Unity Console cleared.";
+        }
 
-            if (verb == "console-clear-logs")
-            {
-                ClearConsole();
-                return "Unity Console cleared.";
-            }
+        /// <summary>Clears all entries from the Unity Console (<c>clear</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Confirmation message.</returns>
+        internal static string ConsoleClearCommand(ConduitArgs args)
+        {
+            ClearConsole();
+            return "Unity Console cleared.";
+        }
 
-            if (verb == "tail")
-            {
-                var count = parts.Length > 1 ? ParsePositiveInt(parts[1], 40, MAX_CONSOLE_ENTRIES) : 40;
-                var entries = ReadConsoleEntries();
-                var slice = TakeLast(entries, count);
-                return FormatEntries(slice, entries.Count - slice.Count + 1);
-            }
+        /// <summary>Returns the newest Unity Console entries in full, tagged with absolute entry numbers (<c>tail</c>).</summary>
+        /// <param name="args">Validated command arguments carrying optional <c>count</c> (default 40, max 500).</param>
+        /// <returns>Formatted trailing console entries.</returns>
+        internal static string ConsoleTailCommand(ConduitArgs args)
+        {
+            int count = args.GetPositiveInt("count", 40, MAX_CONSOLE_ENTRIES);
+            List<ConsoleEntry> entries = ReadConsoleEntries();
+            List<ConsoleEntry> slice = TakeLast(entries, count);
+            return FormatEntries(slice, entries.Count - slice.Count + 1);
+        }
 
-            if (verb == "head")
-            {
-                var count = parts.Length > 1 ? ParsePositiveInt(parts[1], 40, MAX_CONSOLE_ENTRIES) : 40;
-                return FormatEntries(TakeFirst(ReadConsoleEntries(), count), 1);
-            }
+        /// <summary>Returns the oldest Unity Console entries in full, tagged with absolute entry numbers (<c>head</c>).</summary>
+        /// <param name="args">Validated command arguments carrying optional <c>count</c> (default 40, max 500).</param>
+        /// <returns>Formatted leading console entries.</returns>
+        internal static string ConsoleHeadCommand(ConduitArgs args)
+        {
+            int count = args.GetPositiveInt("count", 40, MAX_CONSOLE_ENTRIES);
+            return FormatEntries(TakeFirst(ReadConsoleEntries(), count), 1);
+        }
 
-            if (verb == "entry")
-            {
-                return FormatSelectedEntries(ReadConsoleEntries(), parts);
-            }
+        /// <summary>Reads specific numbered Unity Console entries in full (<c>entry</c>).</summary>
+        /// <param name="args">Validated command arguments carrying required integer array <c>entries</c>.</param>
+        /// <returns>Formatted entries and individual out-of-range notices.</returns>
+        internal static string ConsoleEntryCommand(ConduitArgs args)
+        {
+            return FormatSelectedEntries(ReadConsoleEntries(), args.GetIntArray("entries"));
+        }
 
-            if (verb == "grep")
-            {
-                return FormatMatchingEntries(ReadConsoleEntries(), GetCommandRemainder(command, parts[0]));
-            }
+        /// <summary>Lists Unity Console entries whose message text matches a case-insensitive substring (<c>grep</c>).</summary>
+        /// <param name="args">Validated command arguments carrying required <c>text</c>.</param>
+        /// <returns>Numbered one-line matches or a no-match summary.</returns>
+        internal static string ConsoleGrepCommand(ConduitArgs args)
+        {
+            return FormatMatchingEntries(ReadConsoleEntries(), args.GetString("text"));
+        }
 
-            if (verb == "summary")
-            {
-                var count = parts.Length > 1 ? ParsePositiveInt(parts[1], 20, MAX_CONSOLE_ENTRIES) : 20;
-                return FormatSummary(ReadConsoleEntries(), count);
-            }
-
-            if (verb == "clear")
-            {
-                ClearConsole();
-                return "Unity Console cleared.";
-            }
-
-
-            return null;
+        /// <summary>Summarizes Unity Console counts by severity and prints the latest messages without stack traces (<c>summary</c>).</summary>
+        /// <param name="args">Validated command arguments carrying optional <c>count</c> (default 20, max 500).</param>
+        /// <returns>Formatted console summary.</returns>
+        internal static string ConsoleSummaryCommand(ConduitArgs args)
+        {
+            int count = args.GetPositiveInt("count", 20, MAX_CONSOLE_ENTRIES);
+            return FormatSummary(ReadConsoleEntries(), count);
         }
 
         #endregion

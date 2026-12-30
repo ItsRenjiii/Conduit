@@ -40,13 +40,13 @@ namespace ItsRenji.Conduit
         /// This is the discovery half of the pair: the names it prints are exactly the names
         /// <c>assets-importer-modify</c> accepts.
         /// </summary>
-        /// <param name="args">Asset path of the imported asset.</param>
+        /// <param name="args">Typed arguments carrying <c>assetPath</c> of the imported asset.</param>
         /// <returns>Importer type plus its serialized settings as JSON, or a precise refusal.</returns>
-        private static string AssetImporterGetCommand(string args)
+        internal static string AssetImporterGetCommand(ConduitArgs args)
         {
             AssetImporter importer;
             string assetPath;
-            string error = ResolveAssetImporter(args, out importer, out assetPath);
+            string error = ResolveAssetImporter(args.GetString("assetPath"), out importer, out assetPath);
             if (error != null)
             {
                 return error;
@@ -63,23 +63,22 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Applies a flat JSON payload of importer settings, then saves and reimports the asset so the
-        /// change actually takes effect. EVERY field is resolved and parsed before anything is written, so
+        /// change actually takes effect. Every field is resolved and parsed before anything is written, so
         /// one bad name or unparseable value refuses the whole payload with the importer untouched.
         /// </summary>
-        /// <param name="args">Pipe-separated asset path and flat JSON: <c>&lt;assetPath&gt; | &lt;json&gt;</c>.</param>
+        /// <param name="args">Typed arguments carrying <c>assetPath</c> and flat settings <c>json</c>.</param>
         /// <returns>Per-field before/after evidence, or a precise refusal.</returns>
-        private static string AssetImporterModifyCommand(string args)
+        internal static string AssetImporterModifyCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("assetPath") || !args.HasNonEmpty("json"))
             {
-                return "Usage: assets-importer-modify <assetPath> | <json>  " +
+                return "Usage: assets-importer-modify <assetPath> <json>  " +
                     "Run assets-importer-get on the same asset to list the real setting names.";
             }
 
             AssetImporter importer;
             string assetPath;
-            string error = ResolveAssetImporter(sections[0], out importer, out assetPath);
+            string error = ResolveAssetImporter(args.GetString("assetPath"), out importer, out assetPath);
             if (error != null)
             {
                 return error;
@@ -87,9 +86,7 @@ namespace ItsRenji.Conduit
 
             try
             {
-                // A stale MCP server can deliver the JSON section wrapped in quotes with inner escapes; peel
-                // that defensively so the shape check below judges the real payload, not the wrapper.
-                string payload = UnwrapQuotedJsonSection(sections[1]);
+                string payload = args.GetTrimmedString("json");
 
                 List<KeyValuePair<string, string>> fields;
                 if (!TrySplitFlatJsonObject(payload, out fields))

@@ -25,9 +25,9 @@ namespace ItsRenji.Conduit
     /// ItsRenji Conduit - the Unity Editor side of the agent bridge. Loaded on editor start
     /// (<see cref="InitializeOnLoadAttribute"/>), it runs each verb on the editor main thread for the HTTP
     /// endpoint, which admits work to the durable job ledger and answers from its terminal record. Verbs
-    /// are dispatched in <see cref="ExecuteCommand"/>; the canonical command list lives in
-    /// <see cref="CommandSignatures"/> and is surfaced for discovery via the <c>help</c> (text) and
-    /// <c>commands</c> (JSON) verbs. The class is split by area across the ConduitBridge.*.cs partials.
+    /// are dispatched in <see cref="ExecuteVerb"/> via <see cref="ConduitVerbRegistry"/> and surfaced for
+    /// discovery via the <c>help</c> (text), <c>commands</c> (JSON), and <c>unity-tool-list</c> verbs.
+    /// The class is split by area across the ConduitBridge.*.cs and ConduitTools.*.cs partials.
     /// </summary>
     [InitializeOnLoad]
     internal static partial class ConduitBridge
@@ -99,21 +99,22 @@ namespace ItsRenji.Conduit
         private static CommandExecutionContext _commandContext;
 
         /// <summary>
-        /// Runs one command with its own execution context installed, restoring whatever was there before. The
-        /// restore sits in a finally so a throwing verb cannot leave the next command reading a dead context.
+        /// Runs one typed verb with its own execution context installed, restoring whatever was there before.
+        /// The restore sits in a finally so a throwing verb cannot leave the next command reading a dead context.
         /// </summary>
         /// <param name="context">Context to install for the duration of this command.</param>
-        /// <param name="command">Raw command line.</param>
+        /// <param name="verb">Canonical hyphenated verb name.</param>
+        /// <param name="arguments">Validated structured JSON arguments, or null.</param>
         /// <returns>Command result text or JSON returned to the caller.</returns>
-        private static string ExecuteWithContext(CommandExecutionContext context, string command)
+        private static string ExecuteVerbWithContext(CommandExecutionContext context, string verb, JObject arguments)
         {
             var previous = _commandContext;
             _commandContext = context;
             try
             {
-                using (ConduitProfiling.Command(command).Auto())
+                using (ConduitProfiling.Command(verb).Auto())
                 {
-                    return ExecuteCommand(command);
+                    return ExecuteVerb(verb, arguments);
                 }
             }
             finally
@@ -300,72 +301,83 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Withholds the currently-executing command's response and records the response path plus a
-        /// command to re-run after the next domain reload. Used when a result only exists post-compile
-        /// (e.g. a freshly-written UdonSharp script's MonoScript). Returns false if deferral isn't possible
-        /// (no response channel, or we're already completing a deferred command) so the caller can fall back.
+        /// Persists a structured reload-continuation recipe against the active durable job before the caller
+        /// triggers a script compile or domain reload.
         /// </summary>
-        /// <param name="rerunCommand">Command to run after reload, or null to produce a generic post-compile report.</param>
-        /// <returns>True when the command response was deferred successfully.</returns>
-        private static bool TryDeferUntilReload(string rerunCommand)
+        /// <param name="recipe">Structured completion recipe validated by <see cref="ConduitJobLedger"/>.</param>
+        /// <returns>True when the response was deferred onto the job ledger; false when no durable job owns this call.</returns>
+        private static bool TryDeferWithRecipe(JObject recipe)
         {
             var context = _commandContext;
-            if (context == null || context.CompletingDeferred)
+            if (context == null || context.CompletingDeferred || string.IsNullOrEmpty(context.JobId))
             {
                 return false;
             }
 
             // Record how many Console entries exist BEFORE the caller triggers its compile, so the report can
-            // tell this compile's errors from the ones already sitting in the buffer. SessionState because the
-            // reload this deferral exists for wipes statics.
+            // tell this compile's errors from the ones already sitting in the buffer.
             SessionState.SetInt(ConsoleBaselineSessionKey, ReadConsoleEntries().Count);
 
-            // A durable job records its continuation in the ledger rather than in a response file, because a
-            // job has no file channel to withhold.
-            if (!string.IsNullOrEmpty(context.JobId))
+            string ledgerError;
+            if (!ConduitJobLedger.MarkWaitingForReload(
+                    context.JobId, recipe, DateTime.UtcNow.AddSeconds(DeferWatchdogGraceSeconds), out ledgerError))
             {
-                var recipe = string.IsNullOrEmpty(rerunCommand)
-                    ? new JObject { ["kind"] = "post_compile_report" }
-                    : new JObject { ["kind"] = "rerun_command", ["command"] = rerunCommand };
-
-                // Durability has to land before the caller triggers its compile. If this throws, the handler
-                // must not carry on and fire the side effect anyway: a reload with nothing durable behind it
-                // produces work no one can attribute or collect, which is worse than a failed command.
-                string ledgerError;
-                if (!ConduitJobLedger.MarkWaitingForReload(
-                        context.JobId, recipe, DateTime.UtcNow.AddSeconds(DeferWatchdogGraceSeconds), out ledgerError))
-                {
-                    throw new InvalidOperationException(
-                        "could not persist the deferral for job " + context.JobId + ": " + ledgerError);
-                }
-
-                // The ledger owns the barrier and the watchdog for a job.
-                context.Deferred = true;
-                return true;
+                throw new InvalidOperationException(
+                    "could not persist the deferral for job " + context.JobId + ": " + ledgerError);
             }
 
-            // Without a durable job there is no response channel to withhold. HTTP is the only ingress and
-            // every request it admits carries a job id, so reaching here means the caller cannot defer.
-            return false;
+            context.Deferred = true;
+            return true;
         }
 
         /// <summary>
-        /// Runs one command with no response channel and no job, for a caller that receives the result on the
-        /// request that asked for it. A verb that tries to defer finds neither a response path nor a job id
-        /// and declines to defer, which is exactly why only non-deferring verbs may be dispatched this way -
-        /// a compiling verb sent through here would return before its compile settled.
+        /// Defers the active durable job across a compile/reload, answering afterwards with <see cref="BuildPostCompileReport"/>.
         /// </summary>
-        /// <param name="command">Raw command line.</param>
-        /// <returns>Command result text or JSON returned to the caller.</returns>
-        internal static string ExecuteImmediate(string command)
+        /// <returns>True when deferred onto the durable job ledger.</returns>
+        internal static bool TryDeferPostCompile()
         {
-            return ExecuteWithContext(new CommandExecutionContext(), command);
+            return TryDeferWithRecipe(new JObject { ["kind"] = "post_compile_report" });
         }
 
         /// <summary>
-        /// Runs one durable job on the main thread. An ordinary lease executes its admitted command; a lease
-        /// carrying a recovered recipe finishes the work a previous domain left waiting, which is why the
-        /// re-run is marked CompletingDeferred and cannot defer a second time.
+        /// Defers the active durable job across an explicit <c>domain-refresh</c> reload.
+        /// </summary>
+        /// <returns>True when deferred onto the durable job ledger.</returns>
+        internal static bool TryDeferDomainRefresh()
+        {
+            return TryDeferWithRecipe(new JObject { ["kind"] = "domain_refresh_complete" });
+        }
+
+        /// <summary>
+        /// Defers the active durable job across a compile/reload while preserving the command's own multi-line
+        /// summary ahead of the post-compile report.
+        /// </summary>
+        /// <param name="summary">Action summary captured before triggering the compile.</param>
+        /// <returns>True when deferred onto the durable job ledger.</returns>
+        internal static bool TryDeferWithReloadNote(string summary)
+        {
+            return TryDeferWithRecipe(new JObject
+            {
+                ["kind"] = "deferred_note",
+                ["summary"] = summary ?? string.Empty,
+            });
+        }
+
+        /// <summary>
+        /// Runs one non-deferring verb on the main thread with no durable job record.
+        /// </summary>
+        /// <param name="verb">Canonical hyphenated verb name.</param>
+        /// <param name="arguments">Validated structured JSON arguments, or null.</param>
+        /// <returns>Command result text or JSON returned to the caller.</returns>
+        internal static string ExecuteImmediateVerb(string verb, JObject arguments)
+        {
+            return ExecuteVerbWithContext(new CommandExecutionContext(), verb, arguments);
+        }
+
+        /// <summary>
+        /// Runs one durable job on the main thread. An ordinary lease executes its admitted verb and structured
+        /// JSON arguments directly; a lease carrying a recovered completion recipe finishes the structured
+        /// continuation a previous domain left waiting.
         /// </summary>
         /// <param name="lease">The claimed lease, already persisted as running.</param>
         /// <param name="deferred">True when the job withheld its result pending a reload.</param>
@@ -376,7 +388,7 @@ namespace ItsRenji.Conduit
             if (recipe == null)
             {
                 var context = new CommandExecutionContext { JobId = lease.JobId, Client = lease.Client };
-                var result = ExecuteWithContext(context, lease.Command);
+                var result = ExecuteVerbWithContext(context, lease.Verb, lease.Arguments);
                 deferred = context.Deferred;
                 return result;
             }
@@ -388,26 +400,21 @@ namespace ItsRenji.Conduit
                 return BuildPostCompileReport();
             }
 
-            if (kind == "rerun_command")
+            if (kind == "domain_refresh_complete")
             {
-                var rerun = new CommandExecutionContext
-                {
-                    JobId = lease.JobId,
-                    Client = lease.Client,
-                    CompletingDeferred = true,
-                };
-                var result = ExecuteWithContext(rerun, (string)recipe["command"]);
-                deferred = rerun.Deferred;
-                return result;
+                deferred = false;
+                return DomainRefreshCompleteCommand();
+            }
+
+            if (kind == "deferred_note")
+            {
+                deferred = false;
+                string summary = (string)recipe["summary"] ?? string.Empty;
+                return summary + Environment.NewLine + BuildPostCompileReport();
             }
 
             if (kind == "editor_state")
             {
-                // Normally unreachable: the lifecycle callback completes an editor-state job and the record is
-                // terminal before this lease could be taken. It survives as the recovery answer for a reload
-                // that dropped the callback, and it clears the marker the callback would have cleared - a
-                // marker left behind refuses the NEXT transition as still owned. Nothing is sampled here: the
-                // reload this job was parked for is itself the evidence the transition happened.
                 string recoveryCleanupError;
                 TryClearPendingEditorStateMarker(out recoveryCleanupError);
                 deferred = false;
@@ -415,7 +422,7 @@ namespace ItsRenji.Conduit
                     Environment.NewLine + FormatEditorStatus();
             }
 
-            throw new InvalidOperationException("completion recipe kind is not dispatchable yet: " + kind);
+            throw new InvalidOperationException("completion recipe kind is not dispatchable: " + kind);
         }
 
         /// <summary>

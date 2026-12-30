@@ -84,7 +84,6 @@ namespace ItsRenji.Conduit.Tests
                         new JValue("request-one"),
                         "gate-noop",
                         reordered,
-                        "gate-noop same",
                         "gate-v1",
                         "gate-client");
                 });
@@ -105,30 +104,30 @@ namespace ItsRenji.Conduit.Tests
 
             var firstId = admissions[0].JobId;
             var same = ConduitJobLedger.Admit(session, new JValue("request-one"), "gate-noop", arguments,
-                "gate-noop same", "gate-v1", "gate-client");
+                "gate-v1", "gate-client");
             Check(same.Outcome == "duplicate" && same.JobId == firstId,
                 "object order and integer-like float recover one job", report, ref failures);
 
             var conflictArguments = ConduitJobLedger.Admit(session, new JValue("request-one"), "gate-noop",
-                new JObject { ["label"] = "different", ["count"] = 1 }, "gate-noop different", "gate-v1", "gate-client");
+                new JObject { ["label"] = "different", ["count"] = 1 }, "gate-v1", "gate-client");
             var conflictVerb = ConduitJobLedger.Admit(session, new JValue("request-one"), "other-noop", reordered,
-                "other-noop same", "gate-v1", "gate-client");
+                "gate-v1", "gate-client");
             Check(conflictArguments.Outcome == "idempotency_conflict" && conflictArguments.JobId == null
                 && conflictVerb.Outcome == "idempotency_conflict" && conflictVerb.JobId == null,
                 "request identity conflicts never mint a second job", report, ref failures);
 
             var deliberate = ConduitJobLedger.Admit(session, new JValue("request-two"), "gate-noop", reordered,
-                "gate-noop same", "gate-v1", "gate-client");
+                "gate-v1", "gate-client");
             var otherClient = ConduitJobLedger.Admit(session + "-other", new JValue("request-one"), "gate-noop",
-                reordered, "gate-noop same", "gate-v1", "gate-client");
+                reordered, "gate-v1", "gate-client");
             Check(deliberate.Outcome == "created" && otherClient.Outcome == "created"
                 && deliberate.JobId != firstId && otherClient.JobId != firstId,
                 "deliberate repeat and another client create new jobs", report, ref failures);
 
             var numericId = ConduitJobLedger.Admit(session, new JValue(1), "gate-noop", reordered,
-                "gate-noop same", "gate-v1", "gate-client");
+                "gate-v1", "gate-client");
             var stringId = ConduitJobLedger.Admit(session, new JValue("1"), "gate-noop", reordered,
-                "gate-noop same", "gate-v1", "gate-client");
+                "gate-v1", "gate-client");
             Check(numericId.Outcome == "created" && stringId.Outcome == "created" && numericId.JobId != stringId.JobId,
                 "numeric and string JSON-RPC ids stay distinct", report, ref failures);
 
@@ -166,7 +165,7 @@ namespace ItsRenji.Conduit.Tests
             var run = Guid.NewGuid().ToString("N");
             Func<string, ConduitJobLedger.AdmissionResult> admit = id => ConduitJobLedger.Admit(
                 "recovery-gate-" + run, new JValue(id), "gate-noop", new JObject { ["id"] = id },
-                "gate-noop " + id, "gate-v1", "gate-client");
+                "gate-v1", "gate-client");
             ConduitJobLedger.JobLease lease;
 
             var completed = admit("completed");
@@ -271,7 +270,7 @@ namespace ItsRenji.Conduit.Tests
             var session = "restart-gate-" + run;
             Func<string, ConduitJobLedger.AdmissionResult> admit = id => ConduitJobLedger.Admit(
                 session, new JValue(id), "gate-noop", new JObject { ["id"] = id },
-                "gate-noop " + id, "gate-v1", "gate-client");
+                "gate-v1", "gate-client");
             ConduitJobLedger.JobLease lease;
             var completed = admit("completed");
             ConduitJobLedger.TryClaimNext(out lease, out error);
@@ -344,9 +343,9 @@ namespace ItsRenji.Conduit.Tests
                 "queued job fails as never-started and safe to resubmit", report, ref failures);
 
             var retry = ConduitJobLedger.Admit((string)marker["session"], new JValue("completed"), "gate-noop",
-                new JObject { ["id"] = "completed" }, "gate-noop completed", "gate-v1", "gate-client");
+                new JObject { ["id"] = "completed" }, "gate-v1", "gate-client");
             var conflict = ConduitJobLedger.Admit((string)marker["session"], new JValue("completed"), "gate-noop",
-                new JObject { ["id"] = "different" }, "gate-noop different", "gate-v1", "gate-client");
+                new JObject { ["id"] = "different" }, "gate-v1", "gate-client");
             Check(retry.Outcome == "duplicate" && retry.JobId == (string)marker["completed"],
                 "old request identity resolves the same terminal job", report, ref failures);
             Check(conflict.Outcome == "idempotency_conflict" && conflict.JobId == null,
@@ -409,12 +408,25 @@ namespace ItsRenji.Conduit.Tests
             File.Delete(corruptPath);
             Check(ConduitJobLedger.RebuildAndPublishReadiness(out error), "readiness recovers after corrupt JSON is removed", report, ref failures);
 
+            var legacyV1Id = "job-" + Guid.NewGuid().ToString("N");
+            var legacyV1Path = Path.Combine(directory, legacyV1Id + ".json");
+            File.WriteAllText(legacyV1Path, new JObject
+            {
+                ["schemaVersion"] = 1,
+                ["jobId"] = legacyV1Id,
+                ["command"] = "legacy-raw-command",
+            }.ToString(Newtonsoft.Json.Formatting.None), new System.Text.UTF8Encoding(false));
+            Check(ConduitJobLedger.RebuildAndPublishReadiness(out error) && !File.Exists(legacyV1Path),
+                "readiness auto-prunes legacy schemaVersion 1 records cleanly", report, ref failures);
+
             var future = AdmitGate("future-schema");
             ConduitJobLedger.TryClaimNext(out lease, out error);
             ConduitJobLedger.Complete(future.JobId, "gate_completed", "future", out error);
             JObject futureRecord;
             ConduitJobLedger.TryReadJob(future.JobId, out futureRecord, out error);
-            futureRecord["schemaVersion"] = 2;
+            Check(futureRecord["command"] == null && (int?)futureRecord["schemaVersion"] == 2,
+                "schemaVersion 2 records omit legacy raw command strings", report, ref failures);
+            futureRecord["schemaVersion"] = 3;
             WriteGateRecord(directory, futureRecord);
             Check(!ConduitJobLedger.RebuildAndPublishReadiness(out error) && error.Contains("Unsupported job schema"),
                 "future schema blocks mutation readiness", report, ref failures);
@@ -473,7 +485,7 @@ namespace ItsRenji.Conduit.Tests
         {
             var unique = label + "-" + Guid.NewGuid().ToString("N");
             return ConduitJobLedger.Admit("failure-gate", new JValue(unique), "gate-noop",
-                new JObject { ["id"] = unique }, "gate-noop " + unique, "gate-v1", "gate-client");
+                new JObject { ["id"] = unique }, "gate-v1", "gate-client");
         }
 
         /// <summary>Writes one intentionally altered gate record for readiness validation.</summary>

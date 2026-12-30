@@ -138,38 +138,32 @@ namespace ItsRenji.Conduit
         #region Game view key verb
 
         /// <summary>
-        /// Presses, holds or releases a key in the running game view. Arguments after the key may come in any
-        /// order: a phase (press, the default, holds for the given seconds and then releases; down holds until
-        /// an up; up releases) and a hold length in seconds for a press, where 0 means the shortest press the
-        /// game can read.
+        /// Presses, holds or releases a key in the running game view. Supports a phase (press, the default,
+        /// holds for the given seconds and then releases; down holds until an up; up releases) and a hold
+        /// length in seconds for a press, where 0 means the shortest press the game can read.
         /// </summary>
-        /// <param name="args">Key name, then optional seconds and phase.</param>
+        /// <param name="args">Validated command arguments carrying key and optional seconds and phase.</param>
         /// <returns>What was posted and to which window, or why nothing was.</returns>
-        private static string PostGameViewKey(string args)
+        internal static string GameViewKeyCommand(ConduitArgs args)
         {
-            string[] parts = (args ?? string.Empty).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length < 1)
+            string keyName = args.GetTrimmedString("key").Trim('"');
+            if (keyName.Length == 0)
             {
                 return "Usage: game-view-key <key> [seconds=0] [phase:down|up|press]";
             }
 
-            string phase = "press";
-            float seconds = 0f;
-            for (int i = 1; i < parts.Length; i++)
+            string phase = args.GetNonEmptyString("phase", "press").Trim().ToLowerInvariant();
+            if (phase != "down" && phase != "up" && phase != "press")
             {
-                string token = parts[i].Trim().ToLowerInvariant();
-                float parsed;
-                if (token == "down" || token == "up" || token == "press")
+                return "Unrecognised phase '" + phase + "': expected down, up or press.";
+            }
+
+            float seconds = 0f;
+            if (args.HasNonEmpty("seconds"))
+            {
+                if (!args.TryGetFloat("seconds", out seconds) || seconds < 0f)
                 {
-                    phase = token;
-                }
-                else if (float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) && parsed >= 0f)
-                {
-                    seconds = parsed;
-                }
-                else
-                {
-                    return "Unrecognised argument '" + parts[i] + "': expected a phase (down, up or press) or a hold length in seconds.";
+                    return "Hold length in seconds must be a non-negative number.";
                 }
             }
 
@@ -179,9 +173,9 @@ namespace ItsRenji.Conduit
             }
 
             KeyCode key;
-            if (!TryParseGameViewKey(parts[0], out key))
+            if (!TryParseGameViewKey(keyName, out key))
             {
-                return "Unknown key '" + parts[0] + "'. Use a UnityEngine.KeyCode name such as W, Space, LeftShift, UpArrow, Alpha1 or F5.";
+                return "Unknown key '" + keyName + "'. Use a UnityEngine.KeyCode name such as W, Space, LeftShift, UpArrow, Alpha1 or F5.";
             }
 
             uint virtualKey;

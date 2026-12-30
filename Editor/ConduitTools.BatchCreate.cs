@@ -37,18 +37,16 @@ namespace ItsRenji.Conduit
         #region Batch Create Command
 
         /// <summary>
-        /// Creates N UdonSharp behaviours in one call. Resolves every name against the folder, validates the
-        /// whole set, then writes, imports and links them together and requests exactly one compile. The
-        /// response is withheld until that compile and its domain reload settle.
+        /// Creates N UdonSharp behaviours in one call (<c>create-usharp-batch</c>). Resolves every name against
+        /// the folder, validates the whole set, then writes, imports, and links them together and requests
+        /// exactly one compile. The response is withheld until that compile and its domain reload settle.
         /// </summary>
-        /// <param name="args">Pipe-separated folder and name list: <c>&lt;folder&gt; | &lt;Name1, Name2&gt;</c>.</param>
+        /// <param name="args">Validated command arguments carrying required <c>folder</c> and <c>names</c>.</param>
         /// <returns>Per-behaviour evidence and the post-compile report, or a precise refusal.</returns>
-        private static string CreateUdonSharpBatchCommand(string args)
+        internal static string CreateUdonSharpBatchCommand(ConduitArgs args)
         {
-            if (EditorApplication.isPlayingOrWillChangePlaymode)
-            {
-                return "Refusing to create scripts while Play Mode is active or changing." + Environment.NewLine + FormatEditorStatus();
-            }
+            string playModeRefusal = ScriptWriteRefusedInPlayMode("create-usharp-batch");
+            if (playModeRefusal != null) return playModeRefusal;
 
             if (EditorApplication.isCompiling || EditorApplication.isUpdating)
             {
@@ -68,7 +66,10 @@ namespace ItsRenji.Conduit
             }
 
             List<BatchCreatePlan> plans;
-            string parseError = TryBuildBatchCreatePlans(args, out plans);
+            string parseError = TryBuildBatchCreatePlans(
+                args.GetTrimmedString("folder"),
+                args.GetTrimmedString("names"),
+                out plans);
             if (parseError != null)
             {
                 return parseError;
@@ -147,9 +148,7 @@ namespace ItsRenji.Conduit
             string suppressionNote = suppressed
                 ? " UdonSharp auto-compile was suppressed for the batch and restores after the reload."
                 : string.Empty;
-            // ONE line, deliberately. TryDeferUntilReload persists the note as a single line beneath the
-            // response path, so a multi-line summary arrives back TRUNCATED at its first newline and every
-            // evidence line is silently lost - which is exactly why udon-batch-edit joins with "; " too.
+            // Compact single-line headline with per-behaviour link evidence before the post-compile report.
             string summary = "Created " + written.Count + " U# behaviour(s)." + suppressionNote + " " +
                 string.Join(" ", evidence);
 
@@ -161,10 +160,10 @@ namespace ItsRenji.Conduit
                 ArmAutoCompileRestoreFallback();
             }
 
-            if (TryDeferUntilReload("__deferred-note " + summary))
+            if (TryDeferWithReloadNote(summary))
             {
                 CompilationPipeline.RequestScriptCompilation();
-                return string.Empty; // Withheld; the deferred completion returns the summary plus the post-compile report.
+                return string.Empty;
             }
 
             CompilationPipeline.RequestScriptCompilation();
@@ -189,27 +188,26 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Resolves the folder and name list into a validated plan per behaviour. EVERY name is checked
+        /// Resolves the folder and name list into a validated plan per behaviour. Every name is checked
         /// before the caller writes anything, so a bad name at the end of the list cannot leave half a batch
         /// of behaviours on disk.
         /// </summary>
-        /// <param name="args">Raw command remainder, optionally pipe-separated into folder and names.</param>
+        /// <param name="folderSection">Base writable folder path under Assets or an embedded package.</param>
+        /// <param name="nameSection">Comma-, semicolon-, or whitespace-separated behaviour names or full paths.</param>
         /// <param name="plans">Receives one validated plan per behaviour on success.</param>
         /// <returns>Null when every name validated, otherwise the refusal to return verbatim.</returns>
-        private static string TryBuildBatchCreatePlans(string args, out List<BatchCreatePlan> plans)
+        private static string TryBuildBatchCreatePlans(
+            string folderSection,
+            string nameSection,
+            out List<BatchCreatePlan> plans)
         {
             plans = new List<BatchCreatePlan>();
 
-            const string usage = "Usage: create-usharp-batch <folder> | <Name1, Name2, ...>  " +
+            const string usage = "Usage: create-usharp-batch <folder> <Name1, Name2, ...>  " +
                 "A name may instead be a full Assets/... or Packages/<embedded-id>/... path, which overrides the folder.";
 
-            // The signature is "create-usharp-batch <folder> | <names>". With no pipe at all, treat the whole
-            // remainder as names, which only works when each one is a full writable project path.
-            string payload = (args ?? string.Empty).Trim();
-            int pipe = payload.IndexOf('|');
-            string folderSection = pipe >= 0 ? payload.Substring(0, pipe).Trim() : string.Empty;
-            string nameSection = pipe >= 0 ? payload.Substring(pipe + 1).Trim() : payload;
-
+            folderSection = (folderSection ?? string.Empty).Trim();
+            nameSection = (nameSection ?? string.Empty).Trim();
             if (nameSection.Length == 0)
             {
                 return usage;

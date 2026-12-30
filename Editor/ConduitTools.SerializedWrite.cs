@@ -304,11 +304,12 @@ namespace ItsRenji.Conduit
             var builder = new StringBuilder();
             while (i < objectJson.Length && objectJson[i] != '"')
             {
-                if (objectJson[i] == '\\' && i + 1 < objectJson.Length) { builder.Append(objectJson[i + 1]); i += 2; continue; }
+                if (objectJson[i] == '\\' && i + 1 < objectJson.Length) { builder.Append(objectJson[i]).Append(objectJson[i + 1]); i += 2; continue; }
                 builder.Append(objectJson[i]); i++;
             }
 
-            value = builder.ToString();
+            if (i >= objectJson.Length) return false;
+            value = DecodeJsonEscapes(builder.ToString());
             return true;
         }
 

@@ -42,14 +42,14 @@ namespace ItsRenji.Conduit
         /// Reverts the top of Unity's undo stack, naming it first. The name is the whole point: the stack is
         /// shared with the editor's own history, so what sits on top is frequently not the bridge's work.
         /// </summary>
-        /// <param name="args">Optionally the confirm token.</param>
+        /// <param name="args">Validated command arguments carrying optional <c>confirm</c>.</param>
         /// <returns>What would be reverted, or what was.</returns>
-        private static string UndoCommand(string args)
+        internal static string UndoCommand(ConduitArgs args)
         {
-            var confirmed = CarriesConfirmToken(args);
+            bool confirmed = args.HasConfirm();
 
-            var group = UnityEditor.Undo.GetCurrentGroup();
-            var label = UnityEditor.Undo.GetCurrentGroupName();
+            int group = UnityEditor.Undo.GetCurrentGroup();
+            string label = UnityEditor.Undo.GetCurrentGroupName();
 
             if (!confirmed)
             {
@@ -60,7 +60,7 @@ namespace ItsRenji.Conduit
                     + "afterwards, so this can revert more, or other, work than the label names - including "
                     + "the editor's own if it shares the group."
                     + Environment.NewLine
-                    + "Nothing changed. Repeat with | " + CONFIRM_TOKEN + " to revert it.";
+                    + "Nothing changed. Repeat with confirm to revert it.";
             }
 
             UnityEditor.Undo.PerformUndo();
@@ -77,25 +77,25 @@ namespace ItsRenji.Conduit
         /// Replays the last undone operation. Unity exposes no name for the next redo, so unlike undo this
         /// cannot say in advance what it will restore, and the report says that rather than inventing one.
         /// </summary>
-        /// <param name="args">Optionally the confirm token.</param>
+        /// <param name="args">Validated command arguments carrying optional <c>confirm</c>.</param>
         /// <returns>What changed, or the refusal.</returns>
-        private static string RedoCommand(string args)
+        internal static string RedoCommand(ConduitArgs args)
         {
-            var confirmed = CarriesConfirmToken(args);
+            bool confirmed = args.HasConfirm();
 
-            var before = UnityEditor.Undo.GetCurrentGroup();
+            int before = UnityEditor.Undo.GetCurrentGroup();
             if (!confirmed)
             {
                 return "Refused: redo replays whatever was last undone, and Unity exposes no name for it, so "
                     + "this cannot say in advance what it would restore. The undo stack is at group "
                     + before.ToString(CultureInfo.InvariantCulture) + "."
                     + Environment.NewLine
-                    + "Nothing changed. Repeat with | " + CONFIRM_TOKEN + " to redo.";
+                    + "Nothing changed. Repeat with confirm to redo.";
             }
 
             UnityEditor.Undo.PerformRedo();
 
-            var after = UnityEditor.Undo.GetCurrentGroup();
+            int after = UnityEditor.Undo.GetCurrentGroup();
             if (after == before)
             {
                 return "Nothing to redo. The undo stack is still at group "
@@ -105,26 +105,6 @@ namespace ItsRenji.Conduit
             return "Redone. The undo stack moved from group " + before.ToString(CultureInfo.InvariantCulture)
                 + " to " + after.ToString(CultureInfo.InvariantCulture)
                 + ", and the next undo would revert '" + UnityEditor.Undo.GetCurrentGroupName() + "'.";
-        }
-
-        /// <summary>
-        /// Reports whether a confirm token appears anywhere in the arguments.
-        ///
-        /// A verb whose only argument is the optional confirm has no value before the pipe, so the documented
-        /// form leaves an empty leading section and a fixed-index check reads that empty string instead of
-        /// the token: the call then refuses forever and looks like the confirm is being ignored. Scanning
-        /// every section also accepts the form without the pipe, which is what a caller types by hand.
-        /// </summary>
-        /// <param name="args">Raw argument text.</param>
-        /// <returns>True when the caller asked for the change to be made.</returns>
-        private static bool CarriesConfirmToken(string args)
-        {
-            foreach (var section in SplitCommandSections(args))
-            {
-                if (string.Equals(section.Trim(), CONFIRM_TOKEN, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-
-            return false;
         }
 
         #endregion
@@ -219,24 +199,5 @@ namespace ItsRenji.Conduit
 
         #endregion
 
-        #region Undo dispatch
-
-        /// <summary>
-        /// Routes the undo verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchUndo(string verb, string command, string[] parts)
-        {
-            if (verb == "editor-undo") return UndoCommand(GetCommandRemainder(command, parts[0]));
-            if (verb == "editor-redo") return RedoCommand(GetCommandRemainder(command, parts[0]));
-
-            return null;
-        }
-
-        #endregion
     }
 }

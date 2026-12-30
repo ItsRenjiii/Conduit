@@ -78,10 +78,15 @@ version expression at a range that cannot match, so proving it needs nothing uni
   bridge command X" and teaches a reader nothing they could not already guess. Where behaviour is not
   readable off the name - which coordinate frame a vector is in, a filter's syntax, what an optional
   confirm token accepts - the note says so, because silence there reads as "obvious" and is wrong.
-- **NAME every alternation group in the signature, as `[| section:members|constants|all]`.** The published
-  property takes that name. Without one the generator invents `option`, then `option2`, which appear
-  nowhere in the signature the caller is reading, so the property gets guessed and the call is refused.
-  A name a reader cannot predict from what they are looking at is the same defect as no name at all.
+- **Declare every verb once in `ConduitVerbRegistry` with typed `ConduitParam` descriptors and a compiled
+  `Func<ConduitArgs, string>` delegate.** Never add a second command table, ad-hoc schema patcher, or
+  pipe-delimited text parser. The registry entry generates both the MCP `inputSchema` and the human
+  discovery signature directly, so discovery and validation cannot drift, and every enum parameter names
+  its property explicitly via `ConduitParam.Enum(name, values, required)`.
+- **Distinguish omitted arguments from explicit empty strings via `ConduitArgs.Has(name)` versus
+  `ConduitArgs.HasNonEmpty(name)`.** `Has(name)` returns true whenever the caller supplied a non-null
+  property - including `""` when clearing a string field - while `HasNonEmpty(name)` requires a non-empty
+  string. Using `HasNonEmpty` on a field that accepts `""` silently turns a clear into a no-op.
 - **Apply atomically.** Resolve and validate every part of a payload before mutating anything; if one
   field cannot be resolved, return an error and change nothing rather than half-applying.
 - **Only a project-local embedded package is writable; registry, cache and external local packages are
@@ -94,18 +99,19 @@ version expression at a range that cannot match, so proving it needs nothing uni
   Diverging the read and write representations is exactly how silent write failures sneak in.
 - **Reuse the resolved helpers, don't reinvent per command:** `ResolveObjectReference`,
   `FindSerializedField`, `TryFindGameObject`, `SyncUdonSharpProxy`, the `Json*` writers,
-  `SplitCommandSections`. A one-off shortcut that skips them is how behaviour drifts between commands.
+  and `ConduitArgs.TryGetJsonObject`. A one-off shortcut that skips them is how behaviour drifts between commands.
 - **A command that mutates a component ends at `ApplyModifiedProperties()`, and in play mode pushes what it
   changed.** Take `CaptureUdonSharpAuthoredValues(component)` before the write and pass it to
   `SyncUdonSharpProxy(component, before)` after: only the fields that differ are written, each with
   `SetProgramVariable`, and it is a no-op in edit mode, on non-U# objects and without UdonSharp. See `conduit-udonsharp.md`.
-- **A new blocking verb keeps its own specifics via the internal `__deferred-note <summary>` rerun
-  command**, which prints the summary and then the post-compile report. Use that shape rather than falling
-  back to the generic report and losing what the command actually did. A multi-line summary is safe - it
-  rides the ledger's JSON recipe, which escapes a newline like any other character.
-- **A verb that compiles defers before the import**: `TryDeferUntilReload`, import, return `string.Empty` -
-  the shape in `assets-delete`. `Refresh(ForceSynchronousImport)` schedules the compile, it does not run
-  it, so returning straight after it is too early.
+- **A new blocking verb keeps its own specifics via `TryDeferWithReloadNote(summary)`** (or
+  `TryDeferPostCompile()` when it has no pre-compile summary), which persists a structured `deferred_note`
+  recipe in the job ledger and prints the summary ahead of the post-compile report. A multi-line summary is
+  safe - it rides the ledger's JSON recipe, which escapes a newline like any other character.
+- **A verb that compiles defers before the import**: `TryDeferWithReloadNote`, import, return `string.Empty` -
+  the shape in `assets-delete` and `script-update-or-create-batch`. `Refresh(ForceSynchronousImport)` and
+  `StopAssetEditing()` schedule or flush compilation immediately, so deferring afterwards is too early or misses
+  the compile observer window.
 - **Ask `PathTriggersScriptCompile` before mutating a path**, because a deleted folder cannot afterwards
   be inspected for what it held.
 - **Publish every verb under BOTH spellings - the raw hyphen name and its snake_case alias.** A verb that
@@ -232,10 +238,10 @@ version expression at a range that cannot match, so proving it needs nothing uni
 ## Deploying a bridge change
 
 - **An edit to an EXISTING verb's handler goes live as soon as Unity finishes compiling - test it
-  immediately, do not wait for a reconnect.** The server forwards a raw command string and Unity runs the
-  freshly loaded assembly, so the next call already executes the new code. **The MCP endpoint is C# inside
-  the editor too**, so protocol- and transport-level changes deploy exactly the same way and nothing
-  outside Unity has to be restarted.
+  immediately, do not wait for a reconnect.** The endpoint validates and dispatches the incoming JSON
+  arguments object directly into the freshly loaded assembly, so the next call already executes the new
+  code. **The MCP endpoint is C# inside the editor too**, so protocol- and transport-level changes deploy
+  exactly the same way and nothing outside Unity has to be restarted.
 - **Any edit to `Editor/ConduitSkills.cs` or `Harness/**` must run
   `.github/scripts/verify_skills.py --run-skillevaluator`** and keep `Harness/conduit-antigravity-gate.mjs`
   in sync (`conduit-doc-style.md`).
@@ -254,24 +260,13 @@ version expression at a range that cannot match, so proving it needs nothing uni
   request counter was unchanged across it - so a renamed tool stays stale until a genuinely new session,
   while a tool first loaded after the rename is fresh. Conduit cannot invalidate that index; do not spend
   time trying. (Claude Code `2.1.271`)
-- **Quote whitespace-bearing token arguments** in a typed wrapper before sending the raw command, and
-  preserve quoted values Unity-side. Asset paths such as `Assets/Scenes/Drink System.unity` are common;
-  never let a wrapper rebuild one as bare whitespace-delimited text that truncates at the first space.
-- **An omitted middle optional must keep its slot whenever a LATER argument is supplied.** The wrapper
-  rebuilds the command positionally, so dropping the separator slides every following argument one place
-  forward and the bridge reads it as a different parameter - silently, because the call still returns
-  success. `gameobject-create <name> [| primitive] [| parent]` sent without a primitive put the PARENT in
-  the primitive slot. Emit the slot as an EMPTY section, and for a whitespace-delimited one emit its
-  declared default. (`parseSignature.build`)
-- **A whitespace-delimited optional that something can follow DECLARES its default, as `[name=value]`.**
-  That default is its only empty form, because a bare token cannot be blank - without one the builder must
-  refuse the whole call the moment a later argument is supplied, and the caller can do nothing about it.
-  Declare it ONLY where the handler's own fallback IS that literal value, never where the fallback is
-  computed or means "whatever is active": a declared default that disagrees with the handler silently
-  changes what the call does, which is worse than the refusal it replaced.
-- **Sections split on `" | "`, so an empty one is written `|  |` with TWO spaces.** `" | | "` arrives as a
-  single section carrying a pipe, so a separator's trailing space is load-bearing and any whitespace
-  normalisation across it silently rejoins the sections.
+- **Pass every argument end-to-end as structured JSON - never serialize tool arguments into a delimited
+  command string.** Both `/mcp` (`tools/call` and `conduit-run` `{ "verb", "arguments" }`) and the HTTP
+  command endpoint (`application/json` `{ "verb", "arguments" }`) validate against the verb's
+  `ConduitVerbRegistry` schema and pass the `JObject` directly to `ConduitArgs`, so spaces, pipes, Windows
+  backslashes, quotes, trailing newlines, and omitted middle optional parameters arrive verbatim without
+  escaping or positional slot-filling. Declare `defaultHint` on a `ConduitParam` only when the handler's own
+  fallback is that exact literal value.
 - **A status code the protocol permits is not an implementation. This has now cost the same capability
   TWICE**, once on DELETE and once on a versioned GET, and both times the store or counter that should
   have moved read zero at every measurement while the refusal looked compliant. **The tell is a refusal

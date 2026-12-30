@@ -530,65 +530,71 @@ namespace ItsRenji.Conduit
 
             if (verb == "editor-application-get-state")
             {
-                result = EditorApplicationGetStateCommand();
+                result = EditorApplicationGetStateCommand(ConduitArgs.Empty);
                 return true;
             }
 
             return false;
         }
 
-        /// <summary>
-        /// Routes the EditorState verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchEditorState(string verb, string command, string[] parts)
+        #region Editor Lifecycle Verb Handlers
+
+        /// <summary>Returns the captured editor play, pause, compile, update, and pending UdonSharp create status (<c>status</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Multi-line text report of captured editor lifecycle flags.</returns>
+        internal static string StatusCommand(ConduitArgs args)
         {
-            if (verb == "editor-application-get-state")
-            {
-                return EditorApplicationGetStateCommand();
-            }
-
-            if (verb == "editor-application-set-state")
-            {
-                return EditorApplicationSetStateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "play")
-            {
-                return SetPlayMode(true);
-            }
-
-            if (verb == "stop")
-            {
-                return SetPlayMode(false);
-            }
-
-            if (verb == "toggleplay")
-            {
-                return SetPlayMode(!EditorApplication.isPlaying);
-            }
-
-            if (verb == "pause")
-            {
-                return SetPauseMode(true);
-            }
-
-            if (verb == "resume")
-            {
-                return SetPauseMode(false);
-            }
-
-            if (verb == "togglepause")
-            {
-                return SetPauseMode(!EditorApplication.isPaused);
-            }
-
-
-            return null;
+            return FormatEditorStatus();
         }
+
+        /// <summary>Enters Unity Play Mode and settles after the lifecycle transition callback (<c>play</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Immediate refusal/no-op report or withheld deferred transition response.</returns>
+        internal static string PlayCommand(ConduitArgs args)
+        {
+            return SetPlayMode(true);
+        }
+
+        /// <summary>Exits Unity Play Mode back to Edit Mode and settles after the lifecycle transition callback (<c>stop</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Immediate refusal/no-op report or withheld deferred transition response.</returns>
+        internal static string StopCommand(ConduitArgs args)
+        {
+            return SetPlayMode(false);
+        }
+
+        /// <summary>Toggles between Edit Mode and Play Mode (<c>toggleplay</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Immediate refusal/no-op report or withheld deferred transition response.</returns>
+        internal static string TogglePlayCommand(ConduitArgs args)
+        {
+            return SetPlayMode(!EditorApplication.isPlaying);
+        }
+
+        /// <summary>Pauses an active Play Mode session (<c>pause</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Immediate refusal/no-op report or withheld deferred transition response.</returns>
+        internal static string PauseCommand(ConduitArgs args)
+        {
+            return SetPauseMode(true);
+        }
+
+        /// <summary>Resumes a paused Play Mode session (<c>resume</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Immediate refusal/no-op report or withheld deferred transition response.</returns>
+        internal static string ResumeCommand(ConduitArgs args)
+        {
+            return SetPauseMode(false);
+        }
+
+        /// <summary>Toggles Play Mode pause state (<c>togglepause</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Immediate refusal/no-op report or withheld deferred transition response.</returns>
+        internal static string TogglePauseCommand(ConduitArgs args)
+        {
+            return SetPauseMode(!EditorApplication.isPaused);
+        }
+
+        #endregion
     }
 }

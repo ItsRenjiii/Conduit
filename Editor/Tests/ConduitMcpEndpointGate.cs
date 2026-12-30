@@ -632,17 +632,24 @@ namespace ItsRenji.Conduit.Tests
             {
                 { "Mcp-Session-Id", "mcp-gate-wrap-" + Guid.NewGuid().ToString("N").Substring(0, 8) },
             };
+            var runWrappedJobSession = new Dictionary<string, string>(wrappedSession);
             var runWrapped = CallPumped(descriptor,
                 Rpc(12, "tools/call", new JObject
                 {
                     ["name"] = "conduit-run",
                     ["arguments"] = new JObject
                     {
-                        ["command"] = "rename-object __conduit_gate_absent__ | __conduit_gate_x__",
+                        ["verb"] = "rename-object",
+                        ["arguments"] = new JObject
+                        {
+                            ["target"] = "__conduit_gate_absent__",
+                            ["newName"] = "__conduit_gate_x__ | with pipe",
+                        },
                     },
-                }), wrappedSession);
+                }), runWrappedJobSession);
             var runWrappedText = ToolText(runWrapped);
-            ok &= Check(report, "conduit-run is classified by the verb it carries",
+            var runWrappedJob = JobIdOf(runWrapped);
+            ok &= Check(report, "conduit-run is classified by the verb it carries and preserves pipes verbatim",
                 runWrapped.Status == 200 && runWrappedText.StartsWith("[Conduit] Authoring command"),
                 runWrappedText.Split('\n')[0]);
 
@@ -650,7 +657,7 @@ namespace ItsRenji.Conduit.Tests
                 Rpc(13, "tools/call", new JObject
                 {
                     ["name"] = "conduit-run",
-                    ["arguments"] = new JObject { ["command"] = "ping" },
+                    ["arguments"] = new JObject { ["verb"] = "ping" },
                 }), withSession);
             ok &= Check(report, "conduit-run still reaches an allowed verb",
                 runPing.Status == 200 && ToolText(runPing) == "pong", ToolText(runPing));
@@ -787,6 +794,7 @@ namespace ItsRenji.Conduit.Tests
             var created = new List<string>();
             if (jobId.Length > 0) created.Add(jobId);
             if (authoringJob.Length > 0 && authoringJob != jobId) created.Add(authoringJob);
+            if (runWrappedJob.Length > 0 && !created.Contains(runWrappedJob)) created.Add(runWrappedJob);
 
             string cleanupError;
             var cleaned = ConduitJobLedger.CleanupTerminalGateJobs(created, out cleanupError);

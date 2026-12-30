@@ -107,7 +107,8 @@ this bridge.
 
 These WITHHOLD their response until the compile and domain reload have settled, then return what they did
 plus the post-compile report: `domain-refresh`, `refresh` / `assets-refresh`, `create-usharp`,
-`create-usharp-batch`, `delete-usharp`, `udon-batch-edit`, `script-update-or-create`, `script-delete`,
+`create-usharp-batch`, `delete-usharp`, `udon-batch-edit`, `script-update-or-create`,
+`script-update-or-create-batch`, `script-delete`,
 `package-add`, `package-remove`, and `reimport`, `assets-copy`, `assets-move` or `assets-delete` of a
 compilation input - a `.cs`, `.dll` or `.asmdef`, or a folder holding one.
 
@@ -247,7 +248,9 @@ To verify, read the console.
   per-edit evidence plus the post-compile report, so calling `reimport` or `domain-refresh` after it is
   waste and a later focus scan has nothing to re-detect. Its own constraints are published with the verb -
   read those rather than guessing at them, because one failure anywhere refuses the whole batch with
-  nothing written. Reserve `script-update-or-create` for new files and whole-file rewrites.
+  nothing written. Reserve `script-update-or-create` for one new file or whole-file rewrite, and use
+  `script-update-or-create-batch` whenever creating or wholly overwriting SEVERAL C# scripts at once so all
+  files land atomically with `.conduit/history` protection and ONE compile instead of N separate compiles.
 - **`create-usharp-batch` is MANDATORY for SEVERAL new U# behaviours**, because N separate `create-usharp`
   calls each cost their own blocking compile and domain reload while the batch costs one. `create-usharp`
   is for ONE behaviour, or to relink an existing file.

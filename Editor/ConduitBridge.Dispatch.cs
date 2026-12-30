@@ -6,140 +6,114 @@ Licensed under the GNU General Public License v3.0. See LICENSE.md in the Condui
 https://www.gnu.org/licenses/gpl-3.0.html
 */
 
-using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
-using System.Reflection;
-using System.Text;
 using Newtonsoft.Json.Linq;
-using UnityEditor;
-using UnityEditor.Compilation;
-using UnityEditor.SceneManagement;
-using UnityEngine;
-using UnityEngine.SceneManagement;
-
 
 namespace ItsRenji.Conduit
 {
     /// <summary>
-    /// Verb dispatch: routes one parsed command line to the handler that serves it.
+    /// Typed O(1) verb dispatch: routes one canonical verb and structured JSON arguments object
+    /// directly to its compiled <see cref="ConduitVerbRegistry"/> handler delegate.
     /// </summary>
     internal static partial class ConduitBridge
     {
+        #region Top-Level Built-In Handlers
+
+        /// <summary>Answers the diagnostic liveness check.</summary>
+        /// <param name="args">Unused empty argument set.</param>
+        /// <returns><c>"pong"</c>.</returns>
+        internal static string PingCommand(ConduitArgs args)
+        {
+            return "pong";
+        }
+
+        /// <summary>Renders human-readable command discovery output.</summary>
+        /// <param name="args">Unused empty argument set.</param>
+        /// <returns>Formatted command list and notes.</returns>
+        internal static string HelpCommand(ConduitArgs args)
+        {
+            return RenderHelp();
+        }
+
+        /// <summary>Renders machine-readable JSON command discovery output.</summary>
+        /// <param name="args">Unused empty argument set.</param>
+        /// <returns>JSON array of verbs, signatures, and notes.</returns>
+        internal static string CommandsCommand(ConduitArgs args)
+        {
+            return RenderCommandsJson();
+        }
+
+        /// <summary>Bumps the tools-epoch sentinel and pushes tool-list change notices to attached streams.</summary>
+        /// <param name="args">Unused empty argument set.</param>
+        /// <returns>Stream delivery count and sentinel confirmation.</returns>
+        internal static string McpRefreshToolsCommand(ConduitArgs args)
+        {
+            return AnnounceToolsOnDemand();
+        }
+
+        #endregion
+
+        #region Typed Verb Dispatch
+
         /// <summary>
-        /// Parses one command line and routes its verb to the area that owns it. Each area dispatcher returns
-        /// null when the verb is not its own, which is what lets them be tried in turn; every verb handler
-        /// returns a result string, so null unambiguously means the area did not claim the verb.
+        /// Executes a canonical bridge verb directly from its validated structured JSON arguments.
+        /// Enforces project-scope SDK checks before invoking the verb's compiled C# delegate.
         /// </summary>
-        /// <param name="command">Raw command line.</param>
-        /// <returns>The verb's result text, or the unknown-command message.</returns>
-        private static string ExecuteCommand(string command)
-        {            // Quote-aware, so a spaced value the MCP server quoted (an asset path such as
-            // "Assets/Scenes/Drink System.unity") survives as ONE token. A plain whitespace split left the
-            // quote characters in the token and truncated the value at its first space, which made the
-            // server's quoting inert and silently wrote screenshots to a path ending at that space.
-            // Commas are NOT separators here: a top-level argument may legitimately contain one.
-            var parts = SplitCommandTokens(command, false);
-            if (parts.Length == 0)
+        /// <param name="verbName">Canonical hyphenated verb name.</param>
+        /// <param name="arguments">Validated JSON arguments object, or null for an empty argument set.</param>
+        /// <returns>The handler's result text or refusal.</returns>
+        private static string ExecuteVerb(string verbName, JObject arguments)
+        {
+            if (string.IsNullOrWhiteSpace(verbName))
             {
                 return "No command.";
             }
 
-            var verb = parts[0].ToLowerInvariant();
-            if (verb == "ping")
+            ConduitVerb verb;
+            if (!ConduitVerbRegistry.TryGetVerb(verbName, out verb))
             {
-                return "pong";
+                return "Unknown command '" + verbName + "'. Try: help";
             }
 
-            if (verb == "help")
+            string scopeRefusal = verb.ProjectScopeRefusalOrNull();
+            if (scopeRefusal != null)
             {
-                return RenderHelp();
+                return scopeRefusal;
             }
 
-            if (verb == "commands")
-            {
-                return RenderCommandsJson();
-            }
-
-            if (verb == "mcp-refresh-tools")
-            {
-                return AnnounceToolsOnDemand();
-            }
-
-            // Project-kind gates: Worlds-only, Avatars-only, and VRChat-shared verbs are excluded from the
-            // catalogue where their SDK is absent and refused defensively here as well.
-            if (WorldsOnlyVerbs.Contains(verb) && !IsWorldsProject)
-            {
-                return verb + " requires a VRChat Worlds project (Packages/com.vrchat.worlds not found). Detected: " + ProjectKindLabel() + ".";
-            }
-
-            if (AvatarsOnlyVerbs.Contains(verb) && !IsAvatarsProject)
-            {
-                return verb + " requires a VRChat Avatars project (Packages/com.vrchat.avatars not found). Detected: " + ProjectKindLabel() + ".";
-            }
-
-            if (VrchatSharedVerbs.Contains(verb) && !IsVrchatProject)
-            {
-                return verb + " requires a VRChat SDK project (Packages/com.vrchat.base not found). Detected: " + ProjectKindLabel() + ".";
-            }
-
-            if (verb == "status")
-            {
-                return FormatEditorStatus();
-            }
-
-            if (verb == "domain-refresh" || verb == "domain-reload")
-            {
-                return DomainRefreshCommand();
-            }
-
-            if (verb == "__domain-refresh-complete")
-            {
-                return DomainRefreshCompleteCommand();
-            }
-
-            // Internal. A deferred command records its own single-line summary here so the post-reload
-            // response can carry what the command actually DID as well as the compile outcome; without it a
-            // deferred verb can only return the generic post-compile report and its specifics are lost.
-            if (verb == "__deferred-note")
-            {
-                return GetCommandRemainder(command, parts[0]) + Environment.NewLine + BuildPostCompileReport();
-            }
-
-
-            string routed;
-            if ((routed = DispatchUndo(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchAnimator(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchAssets(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchGameObject(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchScene(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchScript(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchConsole(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchEditorState(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchTagsLayers(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchEditorOps(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchUdon(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchPackage(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchEditorWindow(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchProfiler(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchProfilerData(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchEditorFocus(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchCatalog(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchUdonSharpAuthoring(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchSceneObjects(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchSceneView(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchVrcInput(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchVrcBuild(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchVrcAvatars(verb, command, parts)) != null) return routed;
-            if ((routed = DispatchVrcBuildRun(verb, command, parts)) != null) return routed;
-#if CONDUIT_PROBUILDER
-            if ((routed = DispatchProBuilder(verb, command, parts)) != null) return routed;
-#endif
-            if ((routed = DispatchAgentNotify(verb, command, parts)) != null) return routed;
-
-            return "Unknown command '" + verb + "'. Try: help";
-
+            return verb.Handler(new ConduitArgs(arguments));
         }
+
+        /// <summary>
+        /// Executes a <see cref="ConduitTier.ThreadFree"/> verb directly on the HTTP listener thread
+        /// without waiting for Unity's main thread.
+        /// </summary>
+        /// <param name="verbName">Canonical verb name.</param>
+        /// <param name="arguments">Validated JSON arguments object, or null.</param>
+        /// <param name="result">Receives the handler's response when the verb is thread-free.</param>
+        /// <returns>True when the verb is registered as <see cref="ConduitTier.ThreadFree"/> and was executed.</returns>
+        internal static bool TryExecuteThreadFreeVerb(string verbName, JObject arguments, out string result)
+        {
+            result = null;
+            ConduitVerb verb;
+            if (!ConduitVerbRegistry.TryGetVerb(verbName, out verb) || verb.Tier != ConduitTier.ThreadFree)
+            {
+                return false;
+            }
+
+            string scopeRefusal = verb.ProjectScopeRefusalOrNull();
+            if (scopeRefusal != null)
+            {
+                result = scopeRefusal;
+                return true;
+            }
+
+            using (ConduitProfiling.Command(verb.Name).Auto())
+            {
+                result = verb.Handler(new ConduitArgs(arguments));
+                return true;
+            }
+        }
+
+        #endregion
     }
 }

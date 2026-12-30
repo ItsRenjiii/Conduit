@@ -53,8 +53,9 @@ namespace ItsRenji.Conduit
         /// Lists all active <c>VRC_AvatarDescriptor</c> GameObjects in the open scene along with their
         /// hierarchy paths, instance IDs, blueprint IDs, override counts, and current panel selection.
         /// </summary>
+        /// <param name="args">Unused arguments payload.</param>
         /// <returns>Formatted list of scene avatars, or why none could be listed.</returns>
-        private static string VrcAvatarsCommand()
+        internal static string VrcAvatarsCommand(ConduitArgs args)
         {
             List<Component> descriptors = FindActiveSceneAvatars();
             if (descriptors.Count == 0)
@@ -108,11 +109,11 @@ namespace ItsRenji.Conduit
         /// Selects the named avatar GameObject in the VRChat SDK Control Panel's Avatar Builder and
         /// reads back the selected avatar to confirm.
         /// </summary>
-        /// <param name="args">Target avatar path, name, or instance ID.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> avatar path, name, or instance ID.</param>
         /// <returns>Confirmation with read-back evidence, or a refusal.</returns>
-        private static string VrcAvatarSelectCommand(string args)
+        internal static string VrcAvatarSelectCommand(ConduitArgs args)
         {
-            string targetArg = StripLeadingPipe(args);
+            string targetArg = args.GetTrimmedString("target");
             if (targetArg.Length == 0)
             {
                 return "Usage: vrc-avatar-select <target>. Run vrc-avatars to list scene avatars.";
@@ -168,11 +169,11 @@ namespace ItsRenji.Conduit
         /// Reads the metadata, session state, panel-loaded remote record (when available), fallback status,
         /// per-platform overrides, and copyright agreement status for the named or selected avatar.
         /// </summary>
-        /// <param name="args">Optional target avatar (with or without leading pipe).</param>
+        /// <param name="args">Typed arguments carrying optional <c>target</c> avatar.</param>
         /// <returns>Structured metadata report, or a refusal.</returns>
-        private static string VrcAvatarInfoCommand(string args)
+        internal static string VrcAvatarInfoCommand(ConduitArgs args)
         {
-            string targetArg = StripLeadingPipe(args);
+            string targetArg = args.GetTrimmedString("target");
 
             object builder = null;
             Type panelType = FindLoadedType("VRCSdkControlPanel");
@@ -298,25 +299,21 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Writes avatar metadata fields atomically after validating every key and value.
-        /// Updates <c>AvatarBuilderSessionState</c> and, when the target matches the live SDK panel's
-        /// selected avatar, updates the panel's in-memory avatar data as well.
+        /// Updates <c>AvatarBuilderSessionState</c> and, when <c>blueprintId</c> is provided, updates
+        /// the target avatar's <c>PipelineManager.blueprintId</c>.
         /// </summary>
-        /// <param name="args">Flat JSON payload followed by an optional pipe-delimited target avatar.</param>
+        /// <param name="args">Typed arguments carrying <c>avatarJson</c> and optional <c>target</c> avatar.</param>
         /// <returns>Per-field old -> new read-back evidence, or a refusal.</returns>
-        private static string VrcAvatarSetCommand(string args)
+        internal static string VrcAvatarSetCommand(ConduitArgs args)
         {
-            string raw = (args ?? string.Empty).Trim();
-            if (raw.StartsWith("|", StringComparison.Ordinal)) raw = raw.Substring(1).Trim();
-            if (raw.Length == 0)
+            if (!args.HasNonEmpty("avatarJson") || args.GetTrimmedString("avatarJson").Length == 0)
             {
-                return "Usage: vrc-avatar-set | <json> [| target]. Keys: name, description, visibility "
+                return "Usage: vrc-avatar-set <avatarJson> [target]. Keys: name, description, visibility "
                     + "(private|public), thumbnailPath, tags[], contentWarnings[], primaryStyle, "
                     + "secondaryStyle, platforms[], blueprintId. Run vrc-avatar-info to see current values.";
             }
 
-            string[] sections = SplitPipeArgs(raw);
-            string payload = sections[0].Trim();
-            string targetArg = sections.Length > 1 ? sections[1].Trim() : string.Empty;
+            string targetArg = args.GetTrimmedString("target");
 
             Type state = FindLoadedType(VRC_AVATAR_STATE_TYPE);
             if (state == null)
@@ -325,8 +322,11 @@ namespace ItsRenji.Conduit
             }
 
             JObject requested;
-            try { requested = JObject.Parse(payload); }
-            catch (Exception ex) { return "The payload is not a JSON object: " + ex.Message; }
+            string jsonError;
+            if (!args.TryGetJsonObject("avatarJson", out requested, out jsonError) || requested == null)
+            {
+                return jsonError ?? "The payload is not a JSON object.";
+            }
 
             object builder = null;
             Type panelType = FindLoadedType("VRCSdkControlPanel");
@@ -555,31 +555,16 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Reads or sets per-platform avatar overrides (<c>VRCPerPlatformOverrides</c>) for the named or
-        /// currently selected avatar.
+        /// currently selected avatar. Omitting <c>overridesJson</c> reads current overrides; supplying
+        /// JSON <c>null</c>, <c>"null"</c>, or <c>"{}"</c> clears all overrides.
         /// </summary>
-        /// <param name="args">Optional target avatar and optional pipe-delimited overrides JSON.</param>
+        /// <param name="args">Typed arguments carrying optional <c>target</c> avatar and optional <c>overridesJson</c>.</param>
         /// <returns>Current overrides or before -> after mutation evidence.</returns>
-        private static string VrcAvatarOverridesCommand(string args)
+        internal static string VrcAvatarOverridesCommand(ConduitArgs args)
         {
-            string raw = (args ?? string.Empty).Trim();
-            if (raw.StartsWith("|", StringComparison.Ordinal)) raw = raw.Substring(1).Trim();
-
-            string targetArg = string.Empty;
-            string overridesJson = string.Empty;
-            if (raw.Length > 0)
-            {
-                string[] sections = SplitPipeArgs(raw);
-                if (sections.Length == 1 && (sections[0].Trim().StartsWith("{", StringComparison.Ordinal)
-                    || string.Equals(sections[0].Trim(), "null", StringComparison.OrdinalIgnoreCase)))
-                {
-                    overridesJson = sections[0].Trim();
-                }
-                else
-                {
-                    targetArg = sections[0].Trim();
-                    if (sections.Length > 1) overridesJson = sections[1].Trim();
-                }
-            }
+            string targetArg = args.GetTrimmedString("target");
+            bool explicitNull = args.IsExplicitNull("overridesJson");
+            string overridesJson = args.GetTrimmedString("overridesJson");
 
             object builder = null;
             Type panelType = FindLoadedType("VRCSdkControlPanel");
@@ -596,7 +581,7 @@ namespace ItsRenji.Conduit
                 return resolveError;
             }
 
-            if (overridesJson.Length == 0)
+            if (!explicitNull && overridesJson.Length == 0)
             {
                 return "Per-platform overrides for " + GetGameObjectPath(targetGo) + " [#"
                     + targetGo.GetInstanceID() + "]: " + FormatAvatarOverridesSummary(targetGo);
@@ -611,7 +596,7 @@ namespace ItsRenji.Conduit
 
             string before = FormatAvatarOverridesSummary(targetGo);
 
-            if (string.Equals(overridesJson, "null", StringComparison.OrdinalIgnoreCase))
+            if (explicitNull || string.Equals(overridesJson, "null", StringComparison.OrdinalIgnoreCase))
             {
                 MethodInfo clearMethod = helperType.GetMethod("ClearPlatformOverrides", BindingFlags.Static | BindingFlags.Public);
                 if (clearMethod == null) return "PerPlatformOverrides.ClearPlatformOverrides was not found in this SDK.";
@@ -621,8 +606,11 @@ namespace ItsRenji.Conduit
             }
 
             JObject map;
-            try { map = JObject.Parse(overridesJson); }
-            catch (Exception ex) { return "overridesJson is not a JSON object: " + ex.Message; }
+            string jsonError;
+            if (!args.TryGetJsonObject("overridesJson", out map, out jsonError) || map == null)
+            {
+                return jsonError ?? "overridesJson is not a JSON object.";
+            }
 
             if (map.Count == 0)
             {
@@ -1070,42 +1058,5 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-
-        /// <summary>
-        /// Routes the VRChat Avatars metadata and selection verbs. Returns null when another area owns the verb.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>Verb output, or null.</returns>
-        private static string DispatchVrcAvatars(string verb, string command, string[] parts)
-        {
-            if (verb == "vrc-avatars")
-            {
-                return VrcAvatarsCommand();
-            }
-
-            if (verb == "vrc-avatar-select")
-            {
-                return VrcAvatarSelectCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-avatar-info")
-            {
-                return VrcAvatarInfoCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-avatar-set")
-            {
-                return VrcAvatarSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-avatar-overrides")
-            {
-                return VrcAvatarOverridesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            return null;
-        }
     }
 }

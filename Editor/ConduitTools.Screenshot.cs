@@ -30,26 +30,32 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Captures a named camera, or the main camera, of one scene to a PNG path.
         /// </summary>
-        /// <param name="parts">Command tokens containing the scene, path, optional width, height, and camera name.</param>
+        /// <param name="args">Validated command arguments carrying scene, path, and optional width, height, and cameraName.</param>
         /// <returns>A confirmation line naming the camera used, or a validation error.</returns>
-        private static string ScreenshotCameraCommand(string[] parts)
+        internal static string ScreenshotCameraCommand(ConduitArgs args)
         {
             UnityEngine.SceneManagement.Scene scene;
-            var sceneError = TryResolveRequiredScene(parts.Length > 1 ? parts[1] : string.Empty, out scene);
+            var sceneError = TryResolveRequiredScene(args.GetString("scene"), out scene);
             if (sceneError != null)
             {
                 return sceneError;
             }
 
-            if (parts.Length < 3)
+            var rawPath = args.GetTrimmedString("path");
+            if (rawPath.Length == 0)
             {
-                return "Usage: screenshot-camera <scene> <path> [width] [height] [cameraName]";
+                return "Usage: screenshot-camera <scene> <path> [width=1280] [height=720] [cameraName]";
             }
 
-            var path = NormalizeProjectRelativePath(parts[2]);
-            var width = parts.Length > 3 ? ParsePositiveInt(parts[3], 1280, MAX_SCREENSHOT_DIMENSION) : 1280;
-            var height = parts.Length > 4 ? ParsePositiveInt(parts[4], 720, MAX_SCREENSHOT_DIMENSION) : 720;
-            var cameraName = parts.Length > 5 ? parts[5] : string.Empty;
+            var path = NormalizeProjectRelativePath(rawPath);
+            if (string.IsNullOrEmpty(path))
+            {
+                return "Invalid screenshot path.";
+            }
+
+            var width = args.GetPositiveInt("width", 1280, MAX_SCREENSHOT_DIMENSION);
+            var height = args.GetPositiveInt("height", 720, MAX_SCREENSHOT_DIMENSION);
+            var cameraName = args.GetTrimmedString("cameraName");
             string cameraError;
             var camera = FindCameraForScreenshot(scene, cameraName, out cameraError);
             if (camera == null)
@@ -66,47 +72,30 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Renders one GameObject in isolation using a temporary camera and light.
         /// </summary>
-        /// <param name="args">Pipe-separated target and output path, with optional width and height after the path.</param>
+        /// <param name="args">Validated command arguments carrying target, path, and optional width and height.</param>
         /// <returns>A confirmation line or validation error.</returns>
-        private static string ScreenshotIsolatedCommand(string args)
+        internal static string ScreenshotIsolatedCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("target") || !args.HasNonEmpty("path"))
             {
-                return "Usage: screenshot-isolated <target> | <path> [width] [height]";
+                return "Usage: screenshot-isolated <target> <path> [width] [height]";
             }
 
             GameObject target;
-            var error = TryFindGameObject(sections[0], out target);
+            var error = TryFindGameObject(args.GetString("target"), out target);
             if (error != null)
             {
                 return error;
             }
 
-            var outputTokens = SplitCommandTokens(sections[1]);
-            if (outputTokens.Length == 0)
+            var path = NormalizeProjectRelativePath(args.GetString("path"));
+            if (string.IsNullOrEmpty(path))
             {
                 return "Missing output path.";
             }
 
-            // Parse this section from the RIGHT. The MCP server sends pipe sections unquoted on purpose (a
-            // quoted JSON payload silently downgrades a modify to a no-op), so a path containing a space
-            // arrives as several tokens. Taking token 0 as the path truncated it at its first space:
-            // "D:/Worlds/My Project/Temp/board.png" wrote an extensionless file "My" into "D:/Worlds/" and
-            // reported that as success. Only a trailing positive integer can be a size,
-            // and at least one token is always left for the path, so a folder named after a number is safe.
-            var sizeTokens = 0;
-            while (sizeTokens < 2
-                && outputTokens.Length - sizeTokens > 1
-                && IsPositiveIntegerToken(outputTokens[outputTokens.Length - 1 - sizeTokens]))
-            {
-                sizeTokens++;
-            }
-
-            var pathTokenCount = outputTokens.Length - sizeTokens;
-            var path = NormalizeProjectRelativePath(string.Join(" ", outputTokens, 0, pathTokenCount));
-            var width = sizeTokens > 0 ? ParsePositiveInt(outputTokens[pathTokenCount], 1024, MAX_SCREENSHOT_DIMENSION) : 1024;
-            var height = sizeTokens > 1 ? ParsePositiveInt(outputTokens[pathTokenCount + 1], 1024, MAX_SCREENSHOT_DIMENSION) : 1024;
+            var width = args.GetPositiveInt("width", 1024, MAX_SCREENSHOT_DIMENSION);
+            var height = args.GetPositiveInt("height", 1024, MAX_SCREENSHOT_DIMENSION);
             var bounds = GetGameObjectBounds(target);
             var changedLayers = new Dictionary<GameObject, int>();
             Camera camera = null;
@@ -162,18 +151,18 @@ namespace ItsRenji.Conduit
         /// not depend on the window being uncovered on the desktop: reading the desktop instead returned solid
         /// black while Unity sat behind another application.
         /// </summary>
-        /// <param name="args">Window selector, optionally followed by a pipe and an output path.</param>
+        /// <param name="args">Validated command arguments carrying window and optional path.</param>
         /// <returns>The saved path and pixel size, or a user-facing error.</returns>
-        private static string ScreenshotWindowCommand(string args)
+        internal static string ScreenshotWindowCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length == 0 || sections[0].Trim().Length == 0)
+            string windowSelector = args.GetTrimmedString("window");
+            if (windowSelector.Length == 0)
             {
-                return "Usage: screenshot-window <window> [| path]";
+                return "Usage: screenshot-window <window> [path]";
             }
 
             EditorWindow window;
-            var error = TryFindEditorWindow(sections[0], out window);
+            var error = TryFindEditorWindow(windowSelector, out window);
             if (error != null)
             {
                 return error;
@@ -218,7 +207,7 @@ namespace ItsRenji.Conduit
                        + " px, outside the 1-" + MAX_SCREENSHOT_DIMENSION + " px a capture supports.";
             }
 
-            var requested = sections.Length > 1 ? sections[1].Trim() : string.Empty;
+            var requested = args.GetTrimmedString("path");
             var path = NormalizeProjectRelativePath(requested.Length > 0
                 ? requested
                 : "Temp/Conduit/Screenshots/" + window.GetType().Name + ".png");

@@ -27,367 +27,6 @@ namespace ItsRenji.Conduit
     /// </summary>
     internal static partial class ConduitBridge
     {
-        /// <summary>
-        /// Single source of truth for command signatures rendered by help and command discovery output.
-        /// </summary>
-        private static readonly string[] CommandSignatures = new[]
-        {
-            "ping",
-            "help",
-            "commands",
-            "mcp-refresh-tools",
-            "tail [count]",
-            "head [count]",
-            "entry <entries> [entries ...]",
-            "grep <text>",
-            "project-search <pattern> [| optionsJson]",
-            "project-files [| optionsJson]",
-            "summary [count]",
-            "clear",
-            "status",
-            "play",
-            "stop",
-            "toggleplay",
-            "pause",
-            "resume",
-            "togglepause",
-            "domain-refresh",
-            "refresh",
-            "reimport <assetPath>",
-            "reimport-customer-dll",
-            "create-usharp <assetPath>",
-            "create-usharp-batch <folder> | <names>",
-            "delete-usharp <assetPath>",
-            "project-info",
-            "save-assets",
-            "save-scenes <scene>",
-            "menu <menuPath>",
-            "select <assetPath>",
-            "screenshot-scene [path] [width] [height]",
-            "screenshot-game <scene> [path] [width] [height]",
-            "game-view-focus",
-            "game-view-click <x> <y>",
-            "game-view-key <key> [seconds=0] [phase:down|up|press]",
-            "scene-view-state",
-            "scene-view-pivot <x> <y> <z>",
-            "scene-view-rotation <x> <y> <z>",
-            "scene-view-size <size>",
-            "scene-view-pan <right> <up>",
-            "scene-view-orbit <yaw> <pitch>",
-            "scene-view-zoom <factor>",
-            "scene-view-move <right> <up> <forward>",
-            "scene-view-frame <objectPathOrId>",
-            "scene-view-pick <x> <y> [imageWidth] [imageHeight]",
-            "scene-view-align <view:front|back|left|right|top|bottom|iso>",
-            "scene-tree <scene> [maxDepth=12] [names]",
-            "find-object <nameOrPathOrId>",
-            "create-empty <scene> | <name> [| parent]",
-            "rename-object <target> | <newName>",
-            "reparent-object <target> | <parent>",
-            "set-sibling-index <target> | <index>",
-            "set-position <target> | <x> <y> <z>",
-            "set-rotation <target> | <x> <y> <z>",
-            "set-scale <target> | <x> <y> <z>",
-            "vrc-menu <action:status|close|open|accept-warning>",
-            "vrc-player-state",
-            "vrc-input <action:jump|run|use|grab|drop|crouch|prone|menu|release-mouse> [phase:down|up|press]",
-            "vrc-stance <stance:stand|crouch|prone>",
-            "vrc-drive <forward> <strafe> <turnDegPerSec> [seconds] [speed]",
-            "vrc-drive-stop",
-            "vrc-teleport <x> <y> <z> [yawDegrees]",
-            "vrc-look <yawDegrees> <pitchDegrees>",
-            "vrc-look-delta <deltaYawDegrees> <deltaPitchDegrees>",
-            "vrc-look-at <targetOrPoint>",
-            "vrc-account-info",
-            "vrc-validate [| target]",
-            "vrc-world-info",
-            "vrc-world-set <| worldJson>",
-            "vrc-avatars",
-            "vrc-avatar-select <target>",
-            "vrc-avatar-info [| target]",
-            "vrc-avatar-set <| avatarJson> [| target]",
-            "vrc-avatar-overrides [| target] [| overridesJson]",
-            "vrc-build <sessionId> [| target]",
-            "vrc-build-test <sessionId> [| target]",
-            "vrc-build-publish <sessionId> [| target] [| optionsJson]",
-            "vrc-test-last <sessionId>",
-            "vrc-build-cancel",
-            "vrc-build-state",
-            "agent-session-list",
-            "agent-notify <sessionId> | <text>",
-#if CONDUIT_PROBUILDER
-            "probuilder-shape-create <scene> | <shape:cube|plane|cylinder|prism|stair|curved-stair|door|pipe|cone|arch|sphere|torus|sprite> [| optionsJson]",
-            "probuilder-poly-create <scene> | <name> | <points> [| optionsJson]",
-            "probuilder-bezier-create <scene> | <name> | <points> [| optionsJson]",
-            "probuilder-ize <target> [| optionsJson]",
-            "probuilder-mesh-get <target> [| section:summary|faces|selection|colors]",
-            "probuilder-select <target> | <faces>",
-            "probuilder-face-extrude <target> | <distance> [| faces] [| method:vertex-normal|face-normal|individual]",
-            "probuilder-face-delete <target> [| faces]",
-            "probuilder-subdivide <target> [| faces]",
-            "probuilder-uv-set <target> | <settingsJson> [| faces]",
-            "probuilder-uv-project <target> | <projection:box|sphere|planar> [| faces] [| channel:uv0|uv2]",
-            "probuilder-uv-split <target> [| vertices]",
-            "probuilder-uv-collapse <target> [| vertices]",
-            "probuilder-uv-sew <target> | <distance> [| vertices]",
-            "probuilder-uv-stitch <target> | <faceA> | <faceB> [| channel:uv0|uv2]",
-            "probuilder-uv-flip <target> | <axis:u|v> [| vertices] [| channel:uv0|uv2]",
-            "probuilder-uv-mode <target> | <mode:auto|manual> [| faces]",
-            "probuilder-uv-fit <target> [| vertices] [| channel:uv0|uv2]",
-            "probuilder-uv-transform <target> | <settingsJson> [| vertices] [| channel:uv0|uv2]",
-            "probuilder-face-material <target> | <materialPath> [| faces]",
-            "probuilder-smoothing-set <target> | <group> [| faces]",
-            "probuilder-vertex-color-set <target> | <color> [| elements]",
-            "probuilder-grow-selection <target> [| angle] [| faces]",
-            "probuilder-select-loop <target> | <kind:loop|ring> [| faces]",
-            "probuilder-select-edge-loop <target> [| edges] [| reach:whole|iterative]",
-            "probuilder-select-edge-ring <target> [| edges] [| reach:whole|iterative]",
-            "probuilder-select-flood <target> [| angle] [| faces]",
-            "probuilder-bevel-edges <target> | <amount> [| edges]",
-            "probuilder-insert-edge-loop <target> [| edges]",
-            "probuilder-fill-hole <target> [| vertices]",
-            "probuilder-select-hole <target> [| vertices]",
-            "probuilder-shrink-selection <target> [| faces]",
-            "probuilder-select-material <target> | <materialPath>",
-            "probuilder-select-smoothing-group <target> [| faces]",
-            "probuilder-select-vertex-color <target> [| faces]",
-            "probuilder-offset-elements <target> | <offset> [| elements]",
-            "probuilder-cut <target> | <points> [| face]",
-            "probuilder-insert-vertex-in-face <target> | <face> | <point>",
-            "probuilder-insert-vertex-on-edge <target> | <edge> | <point>",
-            "probuilder-set-collider <target>",
-            "probuilder-set-trigger <target>",
-            "probuilder-face-merge <target> [| faces]",
-            "probuilder-face-detach <target> [| to:gameobject|submesh] [| faces]",
-            "probuilder-face-duplicate <target> [| to:gameobject|submesh] [| faces]",
-            "probuilder-face-duplicate-flip <target> [| faces]",
-            "probuilder-flip-normals <target> [| faces]",
-            "probuilder-conform-normals <target> [| faces]",
-            "probuilder-recalculate-normals <target>",
-            "probuilder-to-quads <target> [| faces]",
-            "probuilder-triangulate <target> [| faces]",
-            "probuilder-vert-weld <target> | <radius> [| vertices]",
-            "probuilder-vert-split <target> [| vertices]",
-            "probuilder-vert-translate <target> | <offset> [| vertices]",
-            "probuilder-vert-set-position <target> | <position> [| vertices] [| space:local|world]",
-            "probuilder-xray [state:on|off]",
-            "probuilder-edge-bridge <target> | <edgeA> | <edgeB>",
-            "probuilder-edge-connect <target> [| faces]",
-            "probuilder-extrude-edges <target> | <distance> [| edges] [| optionsJson]",
-            "probuilder-subdivide-edges <target> [| subdivisions] [| edges]",
-            "probuilder-collapse-vertices <target> [| to:center|first] [| vertices]",
-            "probuilder-connect-vertices <target> [| vertices]",
-            "probuilder-flip-face-edge <target> [| faces]",
-            "probuilder-set-pivot <target> | <where>",
-            "probuilder-freeze-transform <target>",
-            "probuilder-fit-to-size <target> | <size>",
-            "probuilder-lightmap-uvs <target> [| mode:lightmap|nolightmap]",
-            "probuilder-lightmap-static <target> [| state:on|off]",
-            "probuilder-colliders-rebuild <target>",
-            "probuilder-cleanup <target>",
-            "probuilder-validate <target>",
-            "probuilder-merge-objects <target> | <others>",
-            "probuilder-mirror-objects <target> | <axes> [| mode:duplicate|inplace]",
-            "probuilder-export <target> [| kind:mesh|prefab|obj|ply|stl-ascii|stl-binary] [| path]",
-            "probuilder-strip <target>",
-#endif
-            "animation-clip-create <assetPath> [| settingsJson]",
-            "animation-clip-get <clipPath>",
-            "animation-clip-set <clipPath> | <settingsJson>",
-            "animation-clip-set-curve <clipPath> | <targetPath> | <componentType> | <propertyName> | <keysJson|null>",
-            "animator-create <assetPath>",
-            "animator-get <controllerPath>",
-            "animator-parameter-set <controllerPath> | <name> | <parameterType:float|int|bool|trigger> [| defaultValue]",
-            "animator-parameter-remove <controllerPath> | <name>",
-            "animator-layer-set <controllerPath> | <layerNameOrIndex> [| optionsJson]",
-            "animator-layer-remove <controllerPath> | <layerNameOrIndex>",
-            "animator-mask-create <assetPath> [| configJson]",
-            "animator-mask-set <maskPath> | <configJson>",
-            "animator-state-set <controllerPath> | <layerNameOrIndex> | <statePath> [| optionsJson]",
-            "animator-state-remove <controllerPath> | <layerNameOrIndex> | <statePath>",
-            "animator-statemachine-set <controllerPath> | <layerNameOrIndex> | <smPath> [| optionsJson]",
-            "animator-statemachine-remove <controllerPath> | <layerNameOrIndex> | <smPath>",
-            "animator-transition-add <controllerPath> | <layerNameOrIndex> | <from> | <to> [| optionsJson]",
-            "animator-transition-set <controllerPath> | <layerNameOrIndex> | <from> | <to> | <optionsJson>",
-            "animator-transition-remove <controllerPath> | <layerNameOrIndex> | <from> | <to>",
-            "animator-blendtree-set <controllerPath> | <layerNameOrIndex> | <statePath> | <treeJson>",
-            "assets-copy <sourcePath> | <destinationPath>",
-            "assets-create-folder <parentFolder> | <name>",
-            "assets-delete <assetPath>",
-            "assets-find [filter] [| folder]",
-            "assets-find-built-in [filter]",
-            "assets-find-references <scene> <assetPath>",
-            "assets-get-data <assetPath>",
-            "assets-importer-get <assetPath>",
-            "assets-importer-modify <assetPath> | <json>",
-            "assets-material-create <assetPath> | <shaderName>",
-            "assets-material-set-shader <materialPath> | <shaderNameOrPath> [| keywords]",
-            "assets-material-set-texture <materialPath> | <propertyName> | <texturePath>",
-            "assets-modify <assetPath> | <json>",
-            "assets-move <sourcePath> | <destinationPath>",
-            "assets-orphans <folder> [| scanRoot]",
-            "assets-prefab-close [save]",
-            "assets-prefab-create <target> | <assetPath>",
-            "assets-prefab-instantiate <scene> | <prefabPath> [| parent] [| position]",
-            "assets-prefab-open <targetOrPath>",
-            "assets-prefab-save",
-            "assets-prefab-unpack <target> [| mode:outermost|completely]",
-            "assets-refresh",
-            "assets-replace-references <scene> | <oldAsset> | <newAsset>",
-            "assets-shader-get-data <shaderNameOrPath>",
-            "assets-shader-list-all [filter]",
-            "gameobject-component-add <target> | <typeName>",
-            "gameobject-component-destroy <target> | <component>",
-            "gameobject-component-get <target> | <component>",
-            "gameobject-component-list-all [filter]",
-            "gameobject-component-list <target>",
-            "gameobject-remove-missing-scripts <target>",
-            "gameobject-component-modify <target> | <component> | <json>",
-            "set-reference <target> | <component> | <field> | <reference>",
-            "unity-event-get <target> | <component> | <eventField>",
-            "unity-event-set-string <target> | <component> | <eventField> | <mode:replace|append|index> | <listenerTarget> | <listenerComponent|null> | <methodName> | <stringArg> [| callState:runtimeOnly|editorAndRuntime|off]",
-            "gameobject-create <scene> | <name> [| primitive] [| parent]",
-            "gameobject-destroy <target>",
-            "gameobject-duplicate <target>",
-            "gameobject-duplicate-multi <target> | <amount>",
-            "gameobject-find <target>",
-            "find-by-component <scene> <componentType>",
-            "gameobject-modify <target> | <property:name|tag|layer|active|position|rotation|scale> | <value>",
-            "gameobject-set-parent <target> | <parent>",
-            "gameobject-tree <target> [| maxDepth] [| names]",
-            "object-get-data <target>",
-            "object-modify <target> | <json>",
-            "scene-create <assetPath>",
-            "scene-get-data [scenePath] [maxDepth]",
-            "scene-list-opened",
-            "scene-open <assetPath> [mode:single|additive|unloaded]",
-            "scene-save [scenePath]",
-            "scene-set-active <sceneNameOrPathOrIndex>",
-            "scene-unload <sceneNameOrPathOrIndex> [mode:keep|remove] [| changes:save|discard]",
-            "script-update-or-create <assetPath> | <content>",
-            "script-read <assetPath> [startLine] [count]",
-            "file-history <assetPath> [| revision] [| view:content|diff]",
-            "file-restore <assetPath> | <revision> | <expectedCurrentSha256>",
-            "script-delete <assetPath>",
-            "udon-batch-edit <| edits> [| report:full|summary]",
-            "shader-update-or-create <assetPath> | <content>",
-            "shader-batch-edit <| edits> [| report:full|summary]",
-            "console-get-logs [count]",
-            "console-clear-logs",
-            "editor-application-get-state",
-            "editor-application-set-state <state:play|stop|pause|resume|unpause>",
-            "editor-selection-get",
-            "editor-selection-set <target>",
-            "editor-tag-list",
-            "editor-tag-add <tag>",
-            "editor-tag-remove <tag> [| confirm]",
-            "editor-tag-rename <from> | <to>",
-            "editor-undo [| confirm]",
-            "editor-redo [| confirm]",
-            "editor-layer-list",
-            "editor-layer-set <indexOrName> | <name> [| confirm]",
-            "editor-layer-remove <indexOrName> [| confirm]",
-            "reflection-method-find <typeName> [memberName]",
-            "type-get-json-schema <typeName>",
-            "type-find <nameFragment> [| section:members|constants|enum|all]",
-            "udon-program <targetOrAssetPath> [| section:summary|exports|methods|externs|symbols|raw]",
-            "udon-program-audit <scene> [typeNameFilter]",
-            "udon-exposure <nameFragment> [| mode:types|dump <path>|diff <path>]",
-            "animation-clip-sample <target> | <clipPath> | <timeSeconds>",
-            "animation-clip-sample-stop",
-            "package-add <packageNameOrUrl>",
-            "package-list [offline]",
-            "package-remove <packageName>",
-            "package-search <query>",
-            "screenshot-camera <scene> <path> [width=1280] [height=720] [cameraName]",
-            "screenshot-isolated <target> | <path> [width] [height]",
-            "screenshot-window <window> [| path]",
-            "editor-window-list [filter]",
-            "editor-window-click <window> | <label>",
-            "editor-window-controls <window> [| filter]",
-            "editor-window-overlays <window> [| filter]",
-            "editor-window-overlay-set <window> | <overlayIdOrName> | <aspect:displayed|collapsed|floating> <value:true|false>",
-            "scene-tool-state",
-            "editor-window-key <window> | <key> [modifiers:shift|ctrl|alt|cmd ...]",
-            "editor-window-close <window>",
-            "profiler-start",
-            "profiler-stop",
-            "profiler-get-status",
-            "profiler-capture-frame",
-            "profiler-get-memory-stats",
-            "profiler-get-rendering-stats",
-            "profiler-get-script-stats",
-            "profiler-list-modules",
-            "profiler-enable-module <moduleName> | <enabled>",
-            "profiler-clear-data",
-            "profiler-save-data <path>",
-            "profiler-load-data <path>",
-            "profiler-record-start [frames]",
-            "profiler-record-stop",
-            "profiler-frame-hierarchy [topN=15] [threadIndex=0] [frame]",
-            "profiler-frames [count=30] [from=-] [rows=all] [| counters] [| threads]",
-            "profiler-compare <rangesA> <rangesB> [blockFrames=10] [| what:figures|markers|all] [| counters] [| threads]",
-            "profiler-mark <label>",
-            "profiler-marks [action=list]",
-            "profiler-threads [frame=-] [| filter]",
-            "profiler-counters [frame=-] [| filter]",
-            "profiler-markers <range> [topN=30] [sort=self] [| thread] [| filter] [| scope:game|editor]",
-            "profiler-marker-timeline <range> | <marker> [| thread] [| rows:worst|all|none]",
-            "profiler-settings [| settingsJson]",
-            "profiler-isolate <target> [| what:object|renderers|component] [| componentType] [| cycles] [| phaseFrames] [| gpu:off|on]",
-            "profiler-wait-settled [maxSeconds=30]",
-            "profiler-memory-objects [topN=20] [| types]",
-            "frame-debugger-capture [details=0] [| filter]",
-            "editor-focus <action:front|restore>",
-            "profiler-select-frame <frame>",
-            "unity-tool-list [filter]"
-        };
-
-        /// <summary>
-        /// Verbs that require the VRChat Worlds SDK (<c>Packages/com.vrchat.worlds</c>) and are omitted
-        /// from the published catalogue and refused at dispatch wherever it is absent. Covers UdonSharp
-        /// authoring, compiled-Udon inspection, ClientSim driving, and world-only metadata / test-last.
-        /// <c>udon-batch-edit</c> is not gated: it is the versioned source edit for every script.
-        /// </summary>
-        private static readonly HashSet<string> WorldsOnlyVerbs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "create-usharp", "create-udonsharp", "usharp-create",
-            "create-usharp-batch", "create-udonsharp-batch", "usharp-create-batch",
-            "delete-usharp", "delete-udonsharp", "usharp-delete",
-            "udon-program", "udon-program-audit", "udon-exposure",
-            "vrc-menu", "vrc-player-state", "vrc-input", "vrc-stance",
-            "vrc-drive", "vrc-drive-stop", "vrc-teleport",
-            "vrc-look", "vrc-look-delta", "vrc-look-at",
-            "vrc-world-info", "vrc-world-set", "vrc-test-last",
-        };
-
-        /// <summary>
-        /// Verbs shared by both VRChat SDK flavours (Worlds and Avatars) that require
-        /// <c>Packages/com.vrchat.base</c>.
-        /// </summary>
-        private static readonly HashSet<string> VrchatSharedVerbs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "vrc-account-info",
-            "vrc-validate",
-            "vrc-build",
-            "vrc-build-test",
-            "vrc-build-cancel",
-            "vrc-build-state",
-        };
-
-        /// <summary>
-        /// Verbs that require the VRChat Avatars SDK (<c>Packages/com.vrchat.avatars</c>).
-        /// </summary>
-        private static readonly HashSet<string> AvatarsOnlyVerbs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "vrc-avatars",
-            "vrc-avatar-select",
-            "vrc-avatar-info",
-            "vrc-avatar-set",
-            "vrc-avatar-overrides",
-            "vrc-build-publish",
-        };
-
         /// <summary>Absolute path to the Unity project root (the folder that contains <c>Assets/</c>).</summary>
         /// <returns>Unity project root path, or an empty string when unavailable.</returns>
         private static string ProjectRootPath()
@@ -425,28 +64,24 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// The command signatures available in THIS project, filtered by which VRChat SDK packages are
-        /// installed so the published MCP tool list matches what this project can actually run.
+        /// The pipe-free command signatures available in THIS project, generated directly from
+        /// <see cref="ConduitVerbRegistry.EffectiveVerbs"/> so discovery and MCP schemas cannot drift.
         /// </summary>
         /// <returns>Project-appropriate command signature list.</returns>
-        private static List<string> EffectiveCommandSignatures()
+        internal static List<string> EffectiveCommandSignatures()
         {
-            var available = new List<string>(CommandSignatures.Length);
-            foreach (string signature in CommandSignatures)
+            List<ConduitVerb> verbs = ConduitVerbRegistry.EffectiveVerbs();
+            var available = new List<string>(verbs.Count);
+            for (int i = 0; i < verbs.Count; i++)
             {
-                int space = signature.IndexOf(' ');
-                string verb = space < 0 ? signature : signature.Substring(0, space);
-                if (WorldsOnlyVerbs.Contains(verb) && !IsWorldsProject) continue;
-                if (AvatarsOnlyVerbs.Contains(verb) && !IsAvatarsProject) continue;
-                if (VrchatSharedVerbs.Contains(verb) && !IsVrchatProject) continue;
-                available.Add(signature);
+                available.Add(verbs[i].FormatSignature());
             }
 
             return available;
         }
 
-        /// <summary>Number of commands exposed in this project, after Worlds-only filtering.</summary>
-        internal static int CommandCount => EffectiveCommandSignatures().Count;
+        /// <summary>Number of commands exposed in this project, after project-scope filtering.</summary>
+        internal static int CommandCount => ConduitVerbRegistry.EffectiveVerbs().Count;
 
         /// <summary>
         /// Bumps the tools-epoch sentinel a stdio server watches. Called by
@@ -493,14 +128,13 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Usage guidance for verbs that need the agent to pick the right tool up front. Surfaced both in
-        /// <c>help</c> and (machine-readable) in the <c>commands</c> JSON, where the MCP server folds it
-        /// into the generated tool description. Project-conditional so it never references a tool the
-        /// current project doesn't expose. Returns null when a verb needs no note.
+        /// Usage guidance for verbs that need the agent to pick the right tool up front. Surfaced in
+        /// <c>help</c>, <c>commands</c>, and the published MCP tool catalogue descriptions.
+        /// Project-conditional so it never references a tool the current project does not expose.
         /// </summary>
         /// <param name="verb">The command's leading verb.</param>
         /// <returns>A one-line note, or null.</returns>
-        private static string CommandNote(string verb)
+        internal static string CommandNote(string verb)
         {
             switch (verb)
             {
@@ -583,6 +217,9 @@ namespace ItsRenji.Conduit
                     return IsVrchatProject
                         ? "New and overwritten scripts get completed versions in .conduit/history, alongside pre-edit versions of existing files. file-history reads these versions and file-restore can move backwards or forwards. Capture failures warn without blocking the edit. Byte-identical requests do not write or compile. Create or overwrite a C# script (.cs) and import it; multi-line content is written verbatim. A NEW plain-C# runtime MonoBehaviour is stripped from VRChat world uploads (only Udon runs at runtime), so it won't ship - use create-usharp for runtime logic. The import this performs IS the compile trigger, so NEVER follow this verb with reimport: the second request compiles the same change twice and arrives while the first compile is still running, which is what makes it time out."
                         : "Create or overwrite a C# source file and block through import and compilation. New and overwritten scripts get completed versions in .conduit/history alongside existing files' pre-edit versions; use file-history and file-restore to move backwards or forwards. History failures warn without blocking the edit; byte-identical requests do not write or compile.";
+
+                case "script-update-or-create-batch":
+                    return "MANDATORY when creating or whole-file rewriting SEVERAL C# scripts (.cs) at once - e.g. a new class alongside its custom Editor, or several whole-file replacements - in ONE atomic call with ONE compile instead of one compile and domain reload per file. files is a JSON array of [{\"assetPath\":\"Assets/...cs\",\"content\":\"...\"}, ...] objects (or the project path of a hand-written .json file holding that array for batches larger than a single tool-call limit). RULES, all enforced before a single byte is written: Play Mode is refused; every path must end in .cs under Assets/ or a project-local embedded package (shader sources are refused and belong to shader-update-or-create); duplicate paths in one batch are refused; in VRChat Worlds projects a BRAND-NEW file declaring an UdonSharpBehaviour is refused so its UdonSharpProgramAsset is created via create-usharp-batch first (overwriting an existing UdonSharpBehaviour is always allowed). Existing files get pre-write and after-write snapshots in .conduit/history and new files get after-write snapshots, with rollback on any I/O failure; UTF-8 BOMs on existing files are preserved; byte-identical entries are skipped without writing; and if every entry is byte-identical, no compile occurs. UdonSharp's auto-compile watcher is suppressed across the batch, all changed scripts import inside one AssetDatabase batch scope, every written file's read hash is recorded so follow-up udon-batch-edit calls work immediately, and the call BLOCKS through its single compile and domain reload, returning per-file evidence plus the post-compile Console report - do NOT reimport or poll status afterwards.";
 
                 case "create-usharp-batch":
                     return "MANDATORY for creating SEVERAL new UdonSharp behaviours - never a create-usharp call per file: N behaviours from one folder plus one comma-separated name list, in ONE atomic call with ONE compile, instead of a create-usharp call and a compile each. Example: create-usharp-batch Assets/MyPack/Runtime | OvenDoor, OvenTimer, OvenLamp. A name may instead be a full Assets/... or Packages/<embedded-id>/... path, which overrides the folder. RULES, all enforced: every name is resolved and validated BEFORE anything is written, and a name that already exists, resolves outside a writable project path, is not a valid C# class name, or collides with another name in the batch refuses the WHOLE batch with nothing created; a mid-batch failure rolls back every file already created. Use create-usharp for ONE behaviour or to relink an existing file. The folder and any full path must be under Assets/ or a project-local embedded package; registry, cache and external local packages are refused. BLOCKS until the single compile and domain reload settle, then returns per-behaviour evidence plus the post-compile report - do NOT poll status afterwards. UdonSharp's auto-compile watcher is suppressed during the batch and the user's setting is restored automatically.";
@@ -976,7 +613,7 @@ namespace ItsRenji.Conduit
                     return "Press, hold or release a key in the running game, as UnityEngine.Input reads it (Input.GetKey, GetKeyDown, key-driven axes), so a world script's keyboard controls can be driven: game-view-key W 3 holds W for 3 seconds. Windows editor and play mode only; it posts real key messages to the game view's own window, so it works while another application has the foreground and needs no game-view-focus. press, the default, holds for seconds (0 is the shortest press the game can read, two frames) and releases by itself, returning at once rather than after the hold; down holds until a later up; up releases. The key is a UnityEngine.KeyCode name, any case: letters, digits, F1-F15, arrows, the editing keys, Space, Return, Escape, Tab, Backspace, Left/Right Shift and Control, the keypad and punctuation. Alt keys are refused. Every held key is released when play mode ends and before a domain reload.";
 
                 case "gameobject-create":
-                    return "Create a GameObject in the scene named by the required scene argument (a loaded scene's name, path or opened-scene index), either empty or as one of Unity's primitives - Cube, Sphere, Capsule, Cylinder, Plane, Quad - optionally under a parent, which must be in that same scene or the call is refused with nothing created. Both optional slots are positional: when a parent is given without a primitive the slot must still be sent EMPTY, or the parent is read as the primitive and the object silently lands at the scene root.";
+                    return "Create a GameObject in the scene named by the required scene argument (a loaded scene's name, path or opened-scene index), either empty or as one of Unity's primitives - Cube, Sphere, Capsule, Cylinder, Plane, Quad - optionally under a parent, which must be in that same scene or the call is refused with nothing created. Pass primitive, parent, or both as named arguments.";
 
                 case "gameobject-destroy":
                     return "Destroy one scene object and everything under it. Registered with undo, so editor-undo can revert it, unlike asset deletion.";
@@ -1437,23 +1074,6 @@ namespace ItsRenji.Conduit
             sb.Append(']');
             return sb.ToString();
         }
-            /// <summary>
-        /// Routes the Catalog verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchCatalog(string verb, string command, string[] parts)
-        {
-            if (verb == "unity-tool-list")
-            {
-                return UnityToolListCommand(GetCommandRemainder(command, parts[0]));
-            }
 
-
-            return null;
-        }
     }
 }

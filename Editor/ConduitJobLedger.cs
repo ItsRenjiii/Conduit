@@ -31,8 +31,8 @@ namespace ItsRenji.Conduit
     {
         #region Constants
 
-        /// <summary>Record format understood by this implementation.</summary>
-        private const int SCHEMA_VERSION = 1;
+        /// <summary>Structured JSON-first job record format (no raw CLI command string).</summary>
+        private const int SCHEMA_VERSION = 2;
         /// <summary>Largest record set readiness will inspect rather than silently truncate.</summary>
         private const int MAX_SCAN_RECORDS = 10000;
         /// <summary>Newest terminal records retained regardless of age.</summary>
@@ -130,8 +130,6 @@ namespace ItsRenji.Conduit
             public string Verb;
             /// <summary>Client whose bearer admitted this, or empty when the shared bearer did.</summary>
             public string Client;
-            /// <summary>Exact compatibility command admitted.</summary>
-            public string Command;
             /// <summary>Canonical structured arguments.</summary>
             public JObject Arguments;
             /// <summary>Recipe recovered after a reload, or null for ordinary dispatch.</summary>
@@ -188,6 +186,7 @@ namespace ItsRenji.Conduit
             EditorApplication.update -= StartupTick;
             string error;
             RebuildAndPublishReadiness(out error);
+            ConduitReloadResponseHandoff.ReconcileWithLedger();
             if (error != null)
             {
                 // Held in the published health body, which every client can read, rather than written to the
@@ -297,6 +296,16 @@ namespace ItsRenji.Conduit
             foreach (var path in paths)
             {
                 var record = ReadRecordPath(path);
+                int? recordVersion = (int?)record["schemaVersion"];
+                if (recordVersion.HasValue && recordVersion.Value >= 1 && recordVersion.Value < SCHEMA_VERSION)
+                {
+                    if (!TryUpgradeInFlightV1WaitingRecord(record))
+                    {
+                        File.Delete(path);
+                        continue;
+                    }
+                }
+
                 ValidateRecord(record, Path.GetFileNameWithoutExtension(path));
                 var requestKey = (string)record["requestKey"];
                 var jobId = (string)record["jobId"];
@@ -366,6 +375,65 @@ namespace ItsRenji.Conduit
             }
         }
 
+        /// <summary>
+        /// Upgrades an active same-epoch <c>waiting_for_reload</c> v1 record in place across a v1-to-v2
+        /// Conduit package update so its handed-off HTTP response socket still receives its post-compile report.
+        /// Historical terminal or stale-epoch v1 records return false and are pruned.
+        /// </summary>
+        /// <param name="record">Parsed v1 record candidate.</param>
+        /// <returns>True when the record was an active in-flight reload continuation and was upgraded to v2.</returns>
+        private static bool TryUpgradeInFlightV1WaitingRecord(JObject record)
+        {
+            if (record == null) return false;
+            if (!string.Equals((string)record["editorEpoch"], EditorEpoch, StringComparison.Ordinal)) return false;
+            if (!string.Equals((string)record["state"], STATE_WAITING, StringComparison.Ordinal)) return false;
+
+            var oldRecipe = record["completionRecipe"] as JObject;
+            var oldKind = oldRecipe == null ? null : (string)oldRecipe["kind"];
+            JObject newRecipe;
+            if (oldKind == "rerun_command")
+            {
+                string cmd = (string)oldRecipe["command"] ?? string.Empty;
+                if (string.Equals(cmd, "__domain-refresh-complete", StringComparison.Ordinal))
+                {
+                    newRecipe = new JObject { ["kind"] = "domain_refresh_complete" };
+                }
+                else if (cmd.StartsWith("__deferred-note ", StringComparison.Ordinal))
+                {
+                    newRecipe = new JObject
+                    {
+                        ["kind"] = "deferred_note",
+                        ["summary"] = cmd.Substring("__deferred-note ".Length),
+                    };
+                }
+                else
+                {
+                    newRecipe = new JObject { ["kind"] = "post_compile_report" };
+                }
+            }
+            else if (oldKind == "post_compile_report" || oldKind == "editor_state")
+            {
+                newRecipe = (JObject)oldRecipe.DeepClone();
+            }
+            else
+            {
+                return false;
+            }
+
+            if (record["arguments"] == null || record["arguments"].Type != JTokenType.Object)
+            {
+                var emptyArgs = new JObject();
+                record["arguments"] = emptyArgs;
+                record["argumentsHash"] = Sha256Hex(CanonicalJson(emptyArgs));
+            }
+
+            record["schemaVersion"] = SCHEMA_VERSION;
+            record.Remove("command");
+            record["completionRecipe"] = newRecipe;
+            WriteAtomic(record);
+            return true;
+        }
+
         #endregion
 
         #region Admission and dispatch
@@ -380,14 +448,11 @@ namespace ItsRenji.Conduit
         /// <param name="sessionId">Echoed MCP session identity.</param>
         /// <param name="requestId">Typed JSON-RPC request id.</param>
         /// <param name="verb">Canonical bridge verb.</param>
-        /// <param name="arguments">Structured arguments before compatibility encoding.</param>
-        /// <param name="command">Exact command admitted for execution.</param>
-        /// <param name="encodingRevision">Catalogue and command-codec revision.</param>
+        /// <param name="arguments">Validated structured JSON arguments.</param>
+        /// <param name="encodingRevision">Catalogue schema revision.</param>
         /// <param name="client">
         /// Client the request's bearer identified, which is the return address for work that outlives its own
-        /// call. Required rather than optional: a caller that forgets it produces a job nothing can report
-        /// back to, and the failure appears an hour later as a completion with nowhere to go. An empty string
-        /// is a legitimate value and means the shared bearer, which identifies nobody.
+        /// call. An empty string means the shared bearer, which identifies nobody.
         /// </param>
         /// <returns>Created, duplicate, conflict, not-ready, or invalid admission evidence.</returns>
         internal static AdmissionResult Admit(
@@ -395,11 +460,10 @@ namespace ItsRenji.Conduit
             JToken requestId,
             string verb,
             JObject arguments,
-            string command,
             string encodingRevision,
             string client)
         {
-            var invalid = ValidateAdmission(sessionId, requestId, verb, arguments, command, encodingRevision);
+            var invalid = ValidateAdmission(sessionId, requestId, verb, arguments, encodingRevision);
             if (invalid != null) return new AdmissionResult { Outcome = "invalid", Error = invalid };
 
             var requestKey = Sha256Hex(CanonicalJson(new JArray { sessionId, requestId.DeepClone() }));
@@ -434,7 +498,6 @@ namespace ItsRenji.Conduit
                     ["verb"] = verb,
                     ["argumentsHash"] = argumentsHash,
                     ["arguments"] = CanonicalClone(arguments),
-                    ["command"] = command,
                     ["encodingRevision"] = encodingRevision,
                     ["client"] = client ?? string.Empty,
                     ["state"] = STATE_QUEUED,
@@ -491,10 +554,7 @@ namespace ItsRenji.Conduit
                         JobId = jobId,
                         Verb = (string)updated["verb"],
 
-                        // Absent on any record written before jobs carried a return address, and an empty
-                        // client means exactly what it means everywhere else: nobody to report back to.
                         Client = (string)updated["client"] ?? string.Empty,
-                        Command = (string)updated["command"],
                         Arguments = (JObject)updated["arguments"].DeepClone(),
                         CompletionRecipe = updated["completionRecipe"] as JObject == null
                             ? null
@@ -1110,7 +1170,7 @@ namespace ItsRenji.Conduit
             if (!_digestPattern.IsMatch((string)record["argumentsHash"] ?? string.Empty)) throw new InvalidDataException(jobId + " has an invalid argumentsHash.");
             if (record["arguments"] == null || record["arguments"].Type != JTokenType.Object) throw new InvalidDataException(jobId + " has no arguments object.");
             if (Sha256Hex(CanonicalJson(record["arguments"])) != (string)record["argumentsHash"]) throw new InvalidDataException(jobId + " argumentsHash does not match its arguments.");
-            if (string.IsNullOrEmpty((string)record["verb"]) || string.IsNullOrEmpty((string)record["command"])) throw new InvalidDataException(jobId + " has no command identity.");
+            if (string.IsNullOrEmpty((string)record["verb"])) throw new InvalidDataException(jobId + " has no verb identity.");
             if (string.IsNullOrEmpty((string)record["encodingRevision"]) || string.IsNullOrEmpty((string)record["editorEpoch"])) throw new InvalidDataException(jobId + " has incomplete version identity.");
             if ((long?)record["revision"] < 1 || (long?)record["admissionSequence"] < 0) throw new InvalidDataException(jobId + " has invalid ordering fields.");
             var state = (string)record["state"];
@@ -1128,13 +1188,13 @@ namespace ItsRenji.Conduit
         /// <summary>Returns the first invalid admission field, or null when the request can be hashed.</summary>
         /// <param name="sessionId">Echoed session.</param><param name="requestId">Typed request id.</param>
         /// <param name="verb">Canonical verb.</param><param name="arguments">Structured arguments.</param>
-        /// <param name="command">Compatibility command.</param><param name="revision">Encoding revision.</param>
+        /// <param name="revision">Encoding revision.</param>
         /// <returns>First validation error, or null.</returns>
-        private static string ValidateAdmission(string sessionId, JToken requestId, string verb, JObject arguments, string command, string revision)
+        private static string ValidateAdmission(string sessionId, JToken requestId, string verb, JObject arguments, string revision)
         {
             if (string.IsNullOrWhiteSpace(sessionId)) return "Mcp-Session-Id is required for mutation admission";
             if (requestId == null || (requestId.Type != JTokenType.String && requestId.Type != JTokenType.Integer && requestId.Type != JTokenType.Float)) return "a typed string or number JSON-RPC id is required";
-            if (string.IsNullOrWhiteSpace(verb) || string.IsNullOrWhiteSpace(command)) return "verb and command are required";
+            if (string.IsNullOrWhiteSpace(verb)) return "verb is required";
             if (arguments == null) return "structured arguments are required";
             if (string.IsNullOrWhiteSpace(revision)) return "encoding revision is required";
             return null;
@@ -1146,10 +1206,13 @@ namespace ItsRenji.Conduit
             if (recipe == null) return "completion recipe is required";
             var kind = (string)recipe["kind"];
             if (kind == "post_compile_report") return recipe.Count == 1 ? null : "post_compile_report takes no fields";
-            if (kind == "rerun_command")
+            if (kind == "domain_refresh_complete") return recipe.Count == 1 ? null : "domain_refresh_complete takes no fields";
+            if (kind == "deferred_note")
             {
-                if (recipe.Count != 2) return "rerun_command contains unexpected fields";
-                return string.IsNullOrWhiteSpace((string)recipe["command"]) ? "rerun_command needs command" : null;
+                if (recipe.Count != 2) return "deferred_note contains unexpected fields";
+                return recipe["summary"] != null && recipe["summary"].Type == JTokenType.String
+                    ? null
+                    : "deferred_note needs string summary";
             }
             if (kind == "editor_state")
             {

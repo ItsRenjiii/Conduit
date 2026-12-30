@@ -32,18 +32,18 @@ namespace ItsRenji.Conduit
         /// withholding the response until the resulting compile and domain reload settle.
         /// </summary>
         /// <returns>A post-compile report, a confirmation line with editor status, or a Play Mode refusal.</returns>
-        private static string RefreshAssetDatabase()
+        internal static string RefreshAssetDatabase()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
                 return "Refusing to refresh AssetDatabase while Play Mode is active or changing." + Environment.NewLine + FormatEditorStatus();
             }
 
-            // Deferring BEFORE triggering matters: the refresh can start the compile immediately, and the
-            // pending-response file has to already exist for the post-reload completion to find it.
+            // Deferring before triggering matters: the refresh can start the compile immediately, and the
+            // durable deferral record has to already exist for post-reload completion to find it.
             // The watchdog releases the response when a refresh finds nothing to recompile, so a no-op
             // refresh still answers instead of hanging.
-            var deferred = TryDeferUntilReload(string.Empty);
+            bool deferred = TryDeferPostCompile();
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
             CompilationPipeline.RequestScriptCompilation();
@@ -98,16 +98,13 @@ namespace ItsRenji.Conduit
 
             if (PathTriggersScriptCompile(assetPath))
             {
-                // Block this single request until the compile + domain reload settles, then return the
-                // post-compile Console error report (see BuildPostCompileReport) so the caller gets the
-                // outcome inline instead of polling status and reading the console separately.
-                // The evidence travels as the argument of the internal note command, never as the command
-                // itself: this takes a command to re-run after the reload, so a bare summary is dispatched as
-                // a verb and answers "Unknown command" instead of reporting the import.
-                if (TryDeferUntilReload("__deferred-note " + evidence))
+                // Block this single request until the compile and domain reload settle, then return the
+                // import evidence paired with the post-compile Console report (see BuildPostCompileReport)
+                // so the caller gets the outcome inline instead of polling status or reading the console.
+                if (TryDeferWithReloadNote(evidence))
                 {
                     CompilationPipeline.RequestScriptCompilation();
-                    return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                    return string.Empty;
                 }
 
                 CompilationPipeline.RequestScriptCompilation();
@@ -198,18 +195,11 @@ namespace ItsRenji.Conduit
         /// Deletes a UdonSharp behaviour's C# script together with its linked UdonSharpProgramAsset, so the
         /// pair goes in one call instead of leaving an orphaned program asset behind.
         /// </summary>
-        /// <param name="args">Asset path for the UdonSharp C# script.</param>
+        /// <param name="assetPath">Asset path for the UdonSharp C# script.</param>
         /// <returns>A deferred response placeholder, a confirmation naming both assets, or a validation error.</returns>
-        private static string DeleteUdonSharpScript(string args)
+        private static string DeleteUdonSharpScript(string assetPath)
         {
-            string raw = (args ?? string.Empty).Trim();
-            int pipe = raw.IndexOf('|');
-            if (pipe >= 0)
-            {
-                raw = raw.Substring(0, pipe).Trim();
-            }
-
-            string csPath = NormalizeAssetPath(raw);
+            string csPath = NormalizeAssetPath(assetPath);
             if (string.IsNullOrEmpty(csPath))
             {
                 return "Missing path. Usage: delete-usharp <Assets/Path/Name.cs | Packages/embedded.id/Path/Name.cs>";
@@ -261,10 +251,10 @@ namespace ItsRenji.Conduit
 
             // Deleting a script recompiles, and UdonSharp rebuilds every U# program from it, so withhold the
             // response until that settles and carry the summary through with it.
-            if (TryDeferUntilReload("__deferred-note " + report))
+            if (TryDeferWithReloadNote(report))
             {
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty;
             }
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -272,18 +262,11 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Creates or links a UdonSharp script and matching UdonSharpProgramAsset through reflection.</summary>
-        /// <param name="args">Asset path for the UdonSharp C# script.</param>
+        /// <param name="rawAssetPath">Asset path for the UdonSharp C# script.</param>
         /// <returns>A confirmation line, deferred response placeholder, or validation error.</returns>
-        private static string CreateUdonSharpScript(string args)
+        private static string CreateUdonSharpScript(string rawAssetPath)
         {
-            string raw = (args ?? string.Empty).Trim();
-            int pipe = raw.IndexOf('|');
-            if (pipe >= 0)
-            {
-                raw = raw.Substring(0, pipe).Trim();
-            }
-
-            string csPath = NormalizeAssetPath(raw);
+            string csPath = NormalizeAssetPath(rawAssetPath);
             if (string.IsNullOrEmpty(csPath))
             {
                 return "Missing path. Usage: create-usharp <Assets/Path/Name.cs | Packages/embedded.id/Path/Name.cs>";
@@ -346,12 +329,12 @@ namespace ItsRenji.Conduit
                 string queuedReport = sourceState + " U# source " + csPath + " and completed its program-asset link after the compile.";
 
                 // Withhold the response until that compile settles. Returning now would report a script the
-                // caller cannot yet use AND leave a compile in flight, and the editor serves one command at
-                // a time, so the caller's next command just queues behind it and times out.
-                if (TryDeferUntilReload("__deferred-note " + queuedReport))
+                // caller cannot yet use and leave a compile in flight, and the editor serves one command at
+                // a time, so the caller's next command would queue behind it and time out.
+                if (TryDeferWithReloadNote(queuedReport))
                 {
                     CompilationPipeline.RequestScriptCompilation();
-                    return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                    return string.Empty;
                 }
 
                 CompilationPipeline.RequestScriptCompilation();
@@ -374,12 +357,12 @@ namespace ItsRenji.Conduit
             // so this links + compiles the new behaviour without the heavy refresh.
             AssetDatabase.ImportAsset(csPath, ImportAssetOptions.ForceSynchronousImport);
 
-            // Same reason as the queued path above: this leaves a compile running, and the caller cannot
-            // issue anything - not even status - until it settles, so hold the response until it has.
-            if (TryDeferUntilReload("__deferred-note " + ready))
+            // Same reason as the queued path above: this leaves a compile running, so withhold the response
+            // until the compile and domain reload settle.
+            if (TryDeferWithReloadNote(ready))
             {
                 CompilationPipeline.RequestScriptCompilation();
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty;
             }
 
             CompilationPipeline.RequestScriptCompilation();
@@ -468,43 +451,50 @@ namespace ItsRenji.Conduit
             return "U# behaviour ready: " + csPath + " (class " + className + ", " + scriptState +
                 "); program asset " + assetState + " at " + assetPath + ".";
         }
-            /// <summary>
-        /// Routes the UdonSharpAuthoring verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchUdonSharpAuthoring(string verb, string command, string[] parts)
+        #region UdonSharp Authoring Verb Handlers
+
+        /// <summary>Refreshes the AssetDatabase and requests script compilation (<c>refresh</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Post-compile report, confirmation line, or Play Mode refusal.</returns>
+        internal static string RefreshCommand(ConduitArgs args)
         {
-            if (verb == "refresh")
-            {
-                return RefreshAssetDatabase();
-            }
-
-            if (verb == "reimport")
-            {
-                return ReimportAsset(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "reimport-customer-dll" || verb == "reimport-dll")
-            {
-                return ReimportAsset("Packages/dev.itsrenji.assetsecurity.customer/Editor/dev.itsrenji.assetsecurity.customer.editor.dll");
-            }
-
-            if (verb == "create-usharp" || verb == "create-udonsharp" || verb == "usharp-create")
-            {
-                return ScriptWriteRefusedInPlayMode(verb) ?? CreateUdonSharpScript(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "delete-usharp" || verb == "delete-udonsharp" || verb == "usharp-delete")
-            {
-                return ScriptWriteRefusedInPlayMode(verb) ?? DeleteUdonSharpScript(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
+            return RefreshAssetDatabase();
         }
+
+        /// <summary>Reimports one project asset or folder and waits for compilation when it is a compilation input (<c>reimport</c>).</summary>
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c>.</param>
+        /// <returns>Read-back import evidence (plus post-compile report when applicable) or validation error.</returns>
+        internal static string ReimportCommand(ConduitArgs args)
+        {
+            return ReimportAsset(args.GetString("assetPath"));
+        }
+
+        /// <summary>Reimports the customer asset-security editor DLL (<c>reimport-customer-dll</c>).</summary>
+        /// <param name="args">Validated command arguments (none).</param>
+        /// <returns>Read-back import evidence and post-compile report, or validation error.</returns>
+        internal static string ReimportCustomerDllCommand(ConduitArgs args)
+        {
+            return ReimportAsset("Packages/dev.itsrenji.assetsecurity.customer/Editor/dev.itsrenji.assetsecurity.customer.editor.dll");
+        }
+
+        /// <summary>Creates or relinks a UdonSharp behaviour script and its linked UdonSharpProgramAsset (<c>create-usharp</c>).</summary>
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c>.</param>
+        /// <returns>Creation/linking summary and post-compile report, or validation/Play Mode refusal.</returns>
+        internal static string CreateUdonSharpCommand(ConduitArgs args)
+        {
+            return ScriptWriteRefusedInPlayMode("create-usharp")
+                ?? CreateUdonSharpScript(args.GetString("assetPath"));
+        }
+
+        /// <summary>Deletes a UdonSharp behaviour script together with its linked UdonSharpProgramAsset (<c>delete-usharp</c>).</summary>
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c>.</param>
+        /// <returns>Deletion summary and post-compile report, or validation/Play Mode refusal.</returns>
+        internal static string DeleteUdonSharpCommand(ConduitArgs args)
+        {
+            return ScriptWriteRefusedInPlayMode("delete-usharp")
+                ?? DeleteUdonSharpScript(args.GetString("assetPath"));
+        }
+
+        #endregion
     }
 }

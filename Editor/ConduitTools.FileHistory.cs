@@ -845,8 +845,17 @@ namespace ItsRenji.Conduit
         /// <summary>Prevents another durable command from interleaving with a prepared source write.</summary>
         private static object _fileHistoryWorker;
 
+        /// <summary>Active file-history continuation callback so synchronous main-thread gates can pump it alongside the HTTP drain.</summary>
+        private static EditorApplication.CallbackFunction _fileHistoryTick;
+
         /// <summary>Whether the transport must leave durable commands queued until history preparation finishes.</summary>
         internal static bool FileHistoryBusy => _fileHistoryWorker != null;
+
+        /// <summary>Pumps one pending file-history main-thread continuation tick when driven from an in-editor gate.</summary>
+        internal static void PumpFileHistoryForGate()
+        {
+            _fileHistoryTick?.Invoke();
+        }
 
         /// <summary>
         /// Runs bounded history I/O off the editor thread, then resumes the owning command on that thread.
@@ -891,7 +900,11 @@ namespace ItsRenji.Conduit
             {
                 EditorApplication.update -= tick;
                 AssemblyReloadEvents.beforeAssemblyReload -= beforeReload;
-                if (ReferenceEquals(_fileHistoryWorker, worker)) _fileHistoryWorker = null;
+                if (ReferenceEquals(_fileHistoryWorker, worker))
+                {
+                    _fileHistoryWorker = null;
+                    _fileHistoryTick = null;
+                }
                 mainCleanup?.Invoke();
                 cancellation.Cancel();
                 task.ContinueWith(finished =>
@@ -908,7 +921,11 @@ namespace ItsRenji.Conduit
                 if (!task.IsCompleted && EditorApplication.timeSinceStartup < deadline) return;
                 EditorApplication.update -= tick;
                 AssemblyReloadEvents.beforeAssemblyReload -= beforeReload;
-                if (ReferenceEquals(_fileHistoryWorker, worker)) _fileHistoryWorker = null;
+                if (ReferenceEquals(_fileHistoryWorker, worker))
+                {
+                    _fileHistoryWorker = null;
+                    _fileHistoryTick = null;
+                }
                 string result;
                 Exception failure = null;
                 if (!task.IsCompleted)
@@ -961,6 +978,7 @@ namespace ItsRenji.Conduit
                     release();
                 }
             };
+            _fileHistoryTick = tick;
             AssemblyReloadEvents.beforeAssemblyReload += beforeReload;
             EditorApplication.update += tick;
             return string.Empty;
@@ -1051,19 +1069,21 @@ namespace ItsRenji.Conduit
 
         #region Read and restore commands
 
-        /// <summary>Lists source versions or reads one with an exact-byte integrity check and a current-file hash.</summary>
-        /// <param name="args">Source path, optional revision, and optional content or diff view.</param>
+        /// <summary>Lists source versions or reads one with an exact-byte integrity check and a current-file hash (<c>file-history</c>).</summary>
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c>, optional <c>revision</c>, and optional <c>view</c> (<c>content</c> or <c>diff</c>).</param>
         /// <returns>A withheld JSON history response, or input validation feedback.</returns>
-        private static string FileHistoryCommand(string args)
+        internal static string FileHistoryCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 1 || sections.Length > 3 || string.IsNullOrWhiteSpace(sections[0]))
-                return "Usage: file-history <assetPath> [| revision] [| view:content|diff]";
-            string path = NormalizeAssetPath(sections[0]);
+            string rawPath = args.GetTrimmedString("assetPath");
+            if (string.IsNullOrWhiteSpace(rawPath))
+                return "Usage: file-history <assetPath> [revision] [view:content|diff]";
+            string path = NormalizeAssetPath(rawPath);
             if (!ValidateFileHistoryTarget(path, out string error)) return error;
-            string revision = sections.Length > 1 ? Unquote(sections[1]).Trim() : string.Empty;
-            string view = sections.Length > 2 ? Unquote(sections[2]).Trim() : "content";
-            if ((view != "content" && view != "diff") || (sections.Length > 1 && revision.Length == 0))
+            bool hasRevisionArg = args.Has("revision");
+            string revision = args.GetTrimmedString("revision");
+            bool hasViewArg = args.HasNonEmpty("view");
+            string view = args.GetNonEmptyString("view", "content").Trim();
+            if ((view != "content" && view != "diff") || ((hasRevisionArg || hasViewArg) && revision.Length == 0))
                 return "Refused: supply an exact revision before a content or diff view. Nothing was written.";
             var store = new ConduitFileHistory(ProjectRootPath());
             string fullPath = Path.Combine(ProjectRootPath(), path);
@@ -1102,14 +1122,17 @@ namespace ItsRenji.Conduit
             }, result => result, false);
         }
 
-        /// <summary>Restores a verified older or newer version only when the caller's current-file hash still matches.</summary>
-        /// <param name="args">Source path, stored revision and expected current SHA-256.</param>
+        /// <summary>Restores a verified older or newer version only when the caller's current-file hash still matches (<c>file-restore</c>).</summary>
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c>, <c>revision</c>, and <c>expectedCurrentSha256</c>.</param>
         /// <returns>Exact restore evidence and its compile verdict, or a refusal without source mutation.</returns>
-        private static string FileRestoreCommand(string args)
+        internal static string FileRestoreCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length != 3) return "Usage: file-restore <assetPath> | <revision> | <expectedCurrentSha256>";
-            string path = NormalizeAssetPath(sections[0]);
+            string rawPath = args.GetTrimmedString("assetPath");
+            string revision = args.GetTrimmedString("revision");
+            string expected = args.GetTrimmedString("expectedCurrentSha256");
+            if (rawPath.Length == 0 || revision.Length == 0 || expected.Length == 0)
+                return "Usage: file-restore <assetPath> <revision> <expectedCurrentSha256>";
+            string path = NormalizeAssetPath(rawPath);
             if (!ValidateFileHistoryTarget(path, out string error)) return error;
 
             // A shader source compiles on import and hot-reloads, so only C# waits for Play Mode to end.
@@ -1119,9 +1142,6 @@ namespace ItsRenji.Conduit
                 string playModeRefusal = ScriptWriteRefusedInPlayMode("file-restore");
                 if (playModeRefusal != null) return playModeRefusal;
             }
-
-            string revision = Unquote(sections[1]).Trim();
-            string expected = Unquote(sections[2]).Trim();
             if (!ConduitFileHistory.IsDigest(expected)) return "Refused: expectedCurrentSha256 must be the exact hash returned by file-history.";
 
             var store = new ConduitFileHistory(ProjectRootPath());
@@ -1174,7 +1194,7 @@ namespace ItsRenji.Conduit
                         if (isShader) return summary + Environment.NewLine + ImportShaderSources(new List<string> { path });
 
                         if (suppressed) ArmAutoCompileRestoreFallback();
-                        bool deferred = triggersCompile && TryDeferUntilReload("__deferred-note " + summary);
+                        bool deferred = triggersCompile && TryDeferWithReloadNote(summary);
                         AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                         if (deferred) return string.Empty;
                         return summary + Environment.NewLine + FormatEditorStatus();

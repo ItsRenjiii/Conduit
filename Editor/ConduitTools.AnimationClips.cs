@@ -30,17 +30,17 @@ namespace ItsRenji.Conduit
         /// settings, events) in the same call through the shared apply path of
         /// <see cref="AnimationClipSetCommand"/>.
         /// </summary>
-        /// <param name="args">Pipe-separated Assets/*.anim path and optional settings JSON.</param>
+        /// <param name="args">Validated command arguments carrying assetPath and optional settingsJson.</param>
         /// <returns>A creation confirmation plus the settings report, or an error.</returns>
-        private static string AnimationClipCreateCommand(string args)
+        internal static string AnimationClipCreateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 1 || string.IsNullOrWhiteSpace(sections[0]))
+            var rawPath = args.GetTrimmedString("assetPath");
+            if (rawPath.Length == 0)
             {
-                return "Usage: animation-clip-create <assetPath> [| settingsJson] - path must be an Assets/*.anim path.";
+                return "Usage: animation-clip-create <assetPath> [settingsJson] - path must be an Assets/*.anim path.";
             }
 
-            var assetPath = NormalizeAssetPath(sections[0]);
+            var assetPath = NormalizeAssetPath(rawPath);
             if (!assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) || !assetPath.EndsWith(".anim", StringComparison.OrdinalIgnoreCase))
             {
                 return "Clip path must be an Assets/*.anim path.";
@@ -56,10 +56,10 @@ namespace ItsRenji.Conduit
             AssetDatabase.CreateAsset(clip, assetPath);
             AssetDatabase.SaveAssets();
 
-            if (sections.Length >= 2 && !string.IsNullOrWhiteSpace(sections[1]))
+            var settingsJson = args.GetString("settingsJson");
+            if (!string.IsNullOrWhiteSpace(settingsJson))
             {
-                var payload = string.Join(" | ", sections, 1, sections.Length - 1);
-                var applyReport = AnimationClipSetCommand(assetPath + " | " + payload);
+                var applyReport = ApplyAnimationClipSettingsPayload(assetPath, settingsJson);
                 return "Created AnimationClip " + assetPath + ". " + applyReport;
             }
 
@@ -71,20 +71,30 @@ namespace ItsRenji.Conduit
         /// AnimationClipSettings loop block (loopTime, loopBlend, cycleOffset, loopBlendOrientation,
         /// loopBlendPositionY, loopBlendPositionXZ, keepOriginalOrientation, keepOriginalPositionY,
         /// keepOriginalPositionXZ, heightFromFeet, mirror), and <c>events</c>
-        /// (REPLACES the event list; entries are {"time","functionName","floatParameter",
+        /// (replaces the event list; entries are {"time","functionName","floatParameter",
         /// "intParameter","stringParameter"}). Validates fully before applying.
         /// </summary>
-        /// <param name="args">Pipe-separated clip asset path and settings JSON.</param>
+        /// <param name="args">Validated command arguments carrying clipPath and settingsJson.</param>
         /// <returns>A per-property evidence report, or an error with nothing applied.</returns>
-        private static string AnimationClipSetCommand(string args)
+        internal static string AnimationClipSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("clipPath") || !args.HasNonEmpty("settingsJson"))
             {
-                return "Usage: animation-clip-set <clipPath> | {\"frameRate\":60,\"loopTime\":true,...,\"events\":[{\"time\":0.5,\"functionName\":\"...\",...}]}";
+                return "Usage: animation-clip-set <clipPath> <settingsJson>";
             }
 
-            var assetPath = NormalizeAssetPath(sections[0]);
+            return ApplyAnimationClipSettingsPayload(args.GetString("clipPath"), args.GetString("settingsJson"));
+        }
+
+        /// <summary>
+        /// Validates and applies a flat JSON settings payload to an existing AnimationClip asset.
+        /// </summary>
+        /// <param name="rawClipPath">Project-relative or raw clip asset path.</param>
+        /// <param name="settingsJson">Settings JSON string.</param>
+        /// <returns>A per-property evidence report, or an error with nothing applied.</returns>
+        private static string ApplyAnimationClipSettingsPayload(string rawClipPath, string settingsJson)
+        {
+            var assetPath = NormalizeAssetPath(rawClipPath);
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(assetPath);
             if (clip == null)
             {
@@ -92,7 +102,7 @@ namespace ItsRenji.Conduit
             }
 
             List<KeyValuePair<string, string>> fields;
-            var error = TryParsePayloadSection(sections[1], out fields);
+            var error = TryParsePayloadSection(settingsJson, out fields);
             if (error != null)
             {
                 return error;
@@ -276,44 +286,50 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Sets, replaces, or removes ONE curve on a clip. Float curves take a keys array
+        /// Sets, replaces, or removes one curve on a clip. Float curves take a keys array
         /// (<c>[{"time":0,"value":1,"inTangent":0,"outTangent":0},...]</c>); object-reference curves
         /// (sprite/material swaps) are detected by keys carrying <c>"reference"</c> asset paths
         /// instead of <c>"value"</c>; the JSON null token removes the binding entirely.
         /// </summary>
-        /// <param name="args">Pipe-separated clip path, target path, component type, property name, and keys JSON.</param>
+        /// <param name="args">Validated command arguments carrying clipPath, targetPath, componentType, propertyName, and keysJson.</param>
         /// <returns>A confirmation with key count and duration, or an error.</returns>
-        private static string AnimationClipSetCurveCommand(string args)
+        internal static string AnimationClipSetCurveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 5)
+            if (!args.HasNonEmpty("clipPath")
+                || !args.Has("targetPath")
+                || !args.HasNonEmpty("componentType")
+                || !args.HasNonEmpty("propertyName")
+                || (!args.Has("keysJson") && !args.IsExplicitNull("keysJson")))
             {
-                return "Usage: animation-clip-set-curve <clipPath> | <targetPath> | <componentType> | <propertyName> | <keysJson|null>  - targetPath is the animated child's hierarchy path relative to the Animator ('' for the root), e.g. Body/Head. Float keys: [{\"time\":0,\"value\":1,\"inTangent\":0,\"outTangent\":0},...]; reference keys: [{\"time\":0,\"reference\":\"Assets/....png\"},...]; null removes the curve.";
+                return "Usage: animation-clip-set-curve <clipPath> <targetPath> <componentType> <propertyName> <keysJson|null> - targetPath is the animated child's hierarchy path relative to the Animator ('' for the root), e.g. Body/Head. Float keys: [{\"time\":0,\"value\":1,\"inTangent\":0,\"outTangent\":0},...]; reference keys: [{\"time\":0,\"reference\":\"Assets/....png\"},...]; null removes the curve.";
             }
 
-            var assetPath = NormalizeAssetPath(sections[0]);
+            var assetPath = NormalizeAssetPath(args.GetString("clipPath"));
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(assetPath);
             if (clip == null)
             {
                 return "AnimationClip not found: " + assetPath;
             }
 
-            var targetPath = sections[1].Trim().Trim('"');
+            var targetPath = args.GetString("targetPath", string.Empty).Trim().Trim('"');
             if (targetPath == "/" || targetPath == ".") targetPath = string.Empty;
 
-            var type = FindTypeLoose(sections[2]);
+            var componentTypeInput = args.GetString("componentType");
+            var type = FindTypeLoose(componentTypeInput);
             if (type == null)
             {
-                return "Component type not found: " + sections[2] + ". Use a short or full type name, e.g. Transform, SkinnedMeshRenderer, UnityEngine.UI.Image.";
+                return "Component type not found: " + componentTypeInput + ". Use a short or full type name, e.g. Transform, SkinnedMeshRenderer, UnityEngine.UI.Image.";
             }
 
-            var propertyName = sections[3].Trim().Trim('"');
+            var propertyName = args.GetTrimmedString("propertyName").Trim('"');
             if (propertyName.Length == 0)
             {
                 return "Missing property name (the serialized curve property, e.g. m_LocalPosition.x, blendShape.Smile, m_IsActive).";
             }
 
-            var keysToken = UnwrapQuotedJsonSection(sections[4]);
+            var keysToken = args.IsExplicitNull("keysJson")
+                ? "null"
+                : UnwrapQuotedJsonSection(args.GetString("keysJson", string.Empty));
             var binding = new EditorCurveBinding { path = targetPath, type = type, propertyName = propertyName };
 
             // Removal: clear both channels so the binding really disappears whichever kind it was.
@@ -499,13 +515,13 @@ namespace ItsRenji.Conduit
         /// float and object-reference curve binding (with key counts), and events - the read-back
         /// companion to the clip write verbs.
         /// </summary>
-        /// <param name="args">The clip asset path, GUID, or instance ID.</param>
+        /// <param name="args">Validated command arguments carrying clipPath (asset path, GUID, or instance ID).</param>
         /// <returns>A JSON object describing the clip, or a lookup error.</returns>
-        private static string AnimationClipGetCommand(string args)
+        internal static string AnimationClipGetCommand(ConduitArgs args)
         {
             UnityEngine.Object asset;
             string assetPath;
-            var error = TryFindAssetObject(args, out asset, out assetPath);
+            var error = TryFindAssetObject(args.GetString("clipPath"), out asset, out assetPath);
             if (error != null)
             {
                 return error;

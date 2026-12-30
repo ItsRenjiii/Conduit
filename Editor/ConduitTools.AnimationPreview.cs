@@ -34,7 +34,7 @@ namespace ItsRenji.Conduit
 
         /// <summary>Usage line for the sampling command.</summary>
         private const string AnimationSampleUsage =
-            "Usage: animation-clip-sample <target> | <clipPath> | <timeSeconds>";
+            "Usage: animation-clip-sample <target> <clipPath> <timeSeconds>";
 
         #endregion
 
@@ -43,24 +43,23 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Poses a clip onto a scene object at one time and reports what the clip drives there.
         /// </summary>
-        /// <param name="args">Target, clip asset path, and the time in seconds.</param>
+        /// <param name="args">Validated command arguments carrying target, clipPath, and timeSeconds.</param>
         /// <returns>What was posed, or an error naming what could not be resolved.</returns>
-        private static string AnimationClipSampleCommand(string args)
+        internal static string AnimationClipSampleCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("target") || !args.HasNonEmpty("clipPath") || !args.Has("timeSeconds"))
             {
                 return AnimationSampleUsage;
             }
 
             GameObject target;
-            var findError = TryFindGameObject(sections[0].Trim(), out target);
+            var findError = TryFindGameObject(args.GetTrimmedString("target"), out target);
             if (findError != null)
             {
                 return findError;
             }
 
-            var clipPath = sections[1].Trim().Trim('"');
+            var clipPath = NormalizeAssetPath(args.GetString("clipPath"));
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
             if (clip == null)
             {
@@ -71,7 +70,8 @@ namespace ItsRenji.Conduit
             }
 
             float time;
-            if (!float.TryParse(sections[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out time))
+            if (!float.TryParse(args.GetTrimmedString("timeSeconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out time)
+                || float.IsNaN(time) || float.IsInfinity(time))
             {
                 return "Time must be a number in seconds. " + AnimationSampleUsage;
             }
@@ -89,12 +89,12 @@ namespace ItsRenji.Conduit
 
             if (time > clip.length)
             {
-                builder.AppendLine("  NOTE: past the end of the clip, so every curve holds its last key.");
+                builder.AppendLine("  Note: past the end of the clip, so every curve holds its last key.");
             }
 
             AppendSampledBindings(builder, target, clip, time);
 
-            builder.AppendLine("The editor is now in ANIMATION MODE and this pose is live: screenshot it, or sample another time.");
+            builder.AppendLine("The editor is now in animation mode and this pose is live: screenshot it, or sample another time.");
             builder.Append("Ordinary edits are reverted while it lasts - leave with animation-clip-sample-stop.");
             return builder.ToString();
         }
@@ -102,9 +102,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Leaves animation mode, which restores everything a sample posed.
         /// </summary>
-        /// <param name="args">Unused.</param>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>What it did, or a statement that nothing was posed.</returns>
-        private static string AnimationClipSampleStopCommand(string args)
+        internal static string AnimationClipSampleStopCommand(ConduitArgs args)
         {
             if (!AnimationMode.InAnimationMode())
             {

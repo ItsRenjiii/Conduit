@@ -306,6 +306,61 @@ namespace ItsRenji.Conduit
             }
         }
 
+        /// <summary>
+        /// Reconciles retained post-reload sockets against the rebuilt job ledger. Settles any socket whose
+        /// job already transitioned to a terminal state during recovery (such as <c>RecoverTerminal</c>) or
+        /// whose job record was pruned or removed on disk, preventing an orphaned socket from hanging open.
+        /// </summary>
+        internal static void ReconcileWithLedger()
+        {
+            List<string> pendingJobIds = null;
+            lock (_gate)
+            {
+                if (_stored.Count == 0) return;
+
+                pendingJobIds = new List<string>(_stored.Count);
+                for (int i = 0; i < _stored.Count; i++)
+                {
+                    string id = _stored[i].JobId;
+                    if (!string.IsNullOrEmpty(id) && !pendingJobIds.Contains(id))
+                    {
+                        pendingJobIds.Add(id);
+                    }
+                }
+            }
+
+            for (int i = 0; i < pendingJobIds.Count; i++)
+            {
+                string jobId = pendingJobIds[i];
+                JObject record;
+                string readError;
+                if (ConduitJobLedger.TryReadJob(jobId, out record, out readError))
+                {
+                    if (ConduitJobLedger.IsTerminalState((string)record["state"]))
+                    {
+                        OnJobTerminal(jobId, record);
+                    }
+
+                    continue;
+                }
+
+                if (string.Equals(readError, "job_not_found", StringComparison.Ordinal))
+                {
+                    OnJobTerminal(jobId, new JObject
+                    {
+                        ["state"] = "outcome_unknown",
+                        ["revision"] = 1L,
+                        ["outcome"] = new JObject
+                        {
+                            ["operation"] = "job_record_missing_after_reload",
+                            ["text"] = "The domain reload completed, but durable job " + jobId
+                                + " was no longer present in the ledger.",
+                        },
+                    });
+                }
+            }
+        }
+
         /// <summary>Closes process-local handles when the Editor exits rather than reloads.</summary>
         internal static void CloseAll()
         {

@@ -27,7 +27,7 @@ Conduit is an MCP-native Unity bridge for VRChat creators, built for avatars and
 
 It gives AI coding agents a typed, inspectable route through Unity, the VRChat SDK, animators, shaders, materials, assets, prefabs and profiling. In a world project it goes further, through UdonSharp, ClientSim, ProBuilder and the real build pipeline.
 
-**225 core bridge verbs. 74 additional ProBuilder verbs. 34 project-aware engineering skills.**
+**228 core bridge verbs. 74 additional ProBuilder verbs. 34 project-aware engineering skills.**
 
 <a href="https://itsrenjilabs.github.io/vpm/"><img src="https://img.shields.io/badge/add_to-VCC-1f6feb?logo=vrchat&logoColor=white" alt="Add to VCC" width="170"></a>
 
@@ -232,9 +232,9 @@ Create an individual behaviour or an atomic batch, wait for Unity and UdonSharp 
 
 ### Atomic source editing
 
-Conduit can validate exact replacements across multiple C# files against their original contents before writing a single byte.
+Conduit can validate exact replacements (`udon-batch-edit`) or whole-file writes and creations (`script-update-or-create-batch`) across multiple C# files before writing a single byte.
 
-If the batch is valid, it is applied together for one compile.
+If the batch is valid, it is applied together for one compile with pre- and post-write `.conduit/history` snapshots.
 
 UdonSharp auto-compilation is suppressed during the batch and the user's original setting is restored after success, reload, or a killed editor.
 
@@ -422,9 +422,9 @@ If capture fails, Conduit falls back to the ordinary durable-job path rather tha
 
 # A broad Unity tool surface
 
-Conduit currently publishes **225 core bridge verbs**.
+Conduit currently publishes **228 core bridge verbs** in a VRChat Worlds project (`215` in a VRChat Avatars project, `203` in a plain Unity project).
 
-When ProBuilder is installed, another **74 modelling verbs** appear automatically for a total of **299 typed bridge verbs** in the verified VRChat Worlds configuration.
+When ProBuilder is installed, another **74 modelling verbs** appear automatically for a total of **302 typed bridge verbs** in the verified VRChat Worlds configuration (`308` distinct canonical bridge verbs across Worlds, Avatars, and ProBuilder).
 
 There is no alternate build or configuration switch required.
 
@@ -436,11 +436,11 @@ There is no alternate build or configuration switch required.
 | Animation                   |              22 | Controllers, layers, states, transitions, blend trees, masks, clips, live sampling             |
 | Editor operations           |              21 | Selection, tags, layers, undo, windows, overlays, controls, key input, focus                   |
 | Scene and scene view        |              20 | Scene lifecycle, hierarchy, framing, orbiting, picking screenshot pixels into world space      |
-| VRChat                      |              17 | Player control, world metadata, validation, Build, Build & Test, test reload                   |
+| VRChat                      |              19 | Player control, world metadata, validation, Build, Build & Test, test reload (+6 avatar verbs) |
 | GameObjects and components  |              15 | Create, duplicate, inspect, modify, traverse hierarchies, repair missing scripts               |
 | UdonSharp and compiled Udon |               7 | Atomic authoring, program-asset lifecycle, compiled-program inspection, exposure registry      |
 | Shader sources              |               2 | Versioned edits and writes with a compiled verdict per variant, in Play Mode too               |
-| Other Unity systems         |              68 | Scripts, Console, packages, screenshots, Frame Debugger, reflection, UnityEvents, search, lifecycle, discovery |
+| Other Unity systems         |              69 | Scripts, Console, packages, screenshots, Frame Debugger, reflection, UnityEvents, search, lifecycle, discovery |
 
 Server-owned infrastructure tools are published per authenticated client, so Conduit reports the invariant bridge surface rather than pretending every connection has one universal `tools/list` total.
 
@@ -488,9 +488,9 @@ Conduit's 34 generated skills are continuously tested in GitHub Actions against 
 | Gate | Result | What it proves |
 | --- | --- | --- |
 | **Tier 1 Static, Security & Secrets** (`validate --tiers 1` + `gitleaks`) | **34 / 34 PASS (all Grade A: 90.8–95.0)** | Schema, SkillSpector security scan, PII, license, Unicode, dead-link integrity, and secret detection all pass cleanly on every push and PR. |
-| **Harness Compatibility** (`harness-check`) | **7 / 7 harnesses load** (`claude-code`, `codex`, `copilot-cli`, `hermes`, `openclaw`, `opencode`, `pi`) | All 34 trigger-first descriptions total **5,034 chars** (preventing context-budget eviction), and **0 / 34 skills** exceed the 5,000-token efficiency cap. |
+| **Harness Compatibility** (`harness-check`) | **7 / 7 harnesses load** (`claude-code`, `codex`, `copilot-cli`, `hermes`, `openclaw`, `opencode`, `pi`) | All 34 trigger-first descriptions total **5,037 chars** (preventing context-budget eviction), and **0 / 34 skills** exceed the 5,000-token efficiency cap. |
 | **Lossless `references/` Splitting** (`verify_skills.py`) | **34 / 34 byte-for-byte parity** | The 6 largest subjects (`conduit-udonsharp`, `conduit-networking`, `conduit-vrctween`, `conduit-vrchat-ui`, `conduit-bridge-authoring`, `conduit-compile-console`) are sliced verbatim into `<20 KB` `references/*.md` files with zero summarised or dropped lines. |
-| **Mechanical Hook Enforcement** (`conduit-antigravity-gate.mjs`) | **6 / 6 automated tests pass** | Antigravity's `PreToolUse` / `PostToolUse` gate mechanically requires `language-limits-*` and payload-triggered contextual references (`[UdonSynced]`, `SetOwner`, `SendCustomNetworkEvent`, `PlayerData`, `VRCTween`, etc.) before Unity script writes, expiring reads on compaction. |
+| **Mechanical Hook Enforcement** (`conduit-antigravity-gate.mjs`) | **9 / 9 automated tests pass** | Antigravity's `PreToolUse` / `PostToolUse` gate mechanically requires `language-limits-*` and payload-triggered contextual references (`[UdonSynced]`, `SetOwner`, `SendCustomNetworkEvent`, `PlayerData`, `VRCTween`, etc.) before Unity script writes (including `script-update-or-create-batch` and `conduit-run`), expiring reads on compaction. |
 | **Tier 2 Semantic Overlap & Context Dedup** | **PASS** | 0 high-overlap description pairs across all 34 skills; 0 redundant internal chunks across split `conduit-udonsharp` and `conduit-networking` files. |
 | **Tier 3 Live Agent Skill Lift** (`Harbor Docker / codex`) | **100% PASS (`+58.3 pp` / `+66.7 pp`)** | Verified A/B lift in isolated Docker sandboxes (`dataset-sufficiency-v1: sufficient`, 0 execution/judge failures). See full table below and reproducible datasets in [`.github/evals/`](.github/evals). |
 
@@ -651,7 +651,7 @@ Unity 6 (6000.0.67f1) is confirmed working alongside the 2022.3 line.
 
 Generic Unity authoring tools remain available in non-VRChat projects, including VRChat avatar projects.
 
-VRChat Worlds-only tools are hidden when the Worlds SDK is absent, so the command catalogue reflects what the open project can actually support. UdonSharp authoring, compiled-Udon inspection and the VRChat player and build verbs are removed, leaving **202 core bridge verbs** in an avatar or plain Unity project.
+VRChat Worlds-only tools are hidden when the Worlds SDK is absent, so the command catalogue reflects what the open project can actually support. UdonSharp authoring, compiled-Udon inspection and the VRChat player and world-only verbs are removed, leaving **215 core bridge verbs** in a VRChat Avatars project and **203 core bridge verbs** in a plain Unity project.
 
 ---
 
@@ -659,7 +659,7 @@ VRChat Worlds-only tools are hidden when the Worlds SDK is absent, so the comman
 
 * The in-editor MCP server and typed Unity bridge.
 * Built and verified over a year on real Unity and VRChat projects, on 2022.3.22f1 and 6000.0.67f1.
-* **225 core bridge verbs.**
+* **228 core bridge verbs** in VRChat Worlds (`308` total canonical verbs across Worlds, Avatars, and ProBuilder).
 * **74 optional ProBuilder verbs.**
 * Direct Unity, UdonSharp, VRChat SDK, ClientSim, profiler, animation, scene, asset, prefab, and build-pipeline access.
 * Connection planning and one-click configuration/removal for supported file-based clients.

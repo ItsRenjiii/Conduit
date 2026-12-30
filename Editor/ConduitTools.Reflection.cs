@@ -24,7 +24,7 @@ namespace ItsRenji.Conduit
 
         /// <summary>Usage line for the type discovery command.</summary>
         private const string TypeFindUsage =
-            "Usage: type-find <nameFragment> [| members|constants|enum|all]";
+            "Usage: type-find <nameFragment> [section:members|constants|enum|all]";
 
         /// <summary>How many matching type names a scan lists before summarising the rest.</summary>
         private const int TypeFindMatchLimit = 100;
@@ -41,23 +41,23 @@ namespace ItsRenji.Conduit
         /// compile error: one may read state the caller has already changed, and one may be deprecated.
         /// </para>
         /// </summary>
-        /// <param name="args">Type name plus optional member-name filter.</param>
-        /// <returns>A compact JSON array of matching constructors and methods.</returns>
-        private static string ReflectionMethodFindCommand(string args)
+        /// <param name="args">Typed arguments carrying <c>typeName</c> and optional <c>memberName</c>.</param>
+        /// <returns>A compact JSON array of matching constructors and methods, or a lookup error.</returns>
+        internal static string ReflectionMethodFindCommand(ConduitArgs args)
         {
-            var tokens = SplitCommandTokens(args);
-            if (tokens.Length == 0)
+            var typeName = args.GetTrimmedString("typeName");
+            if (typeName.Length == 0)
             {
-                return "Usage: reflection-method-find <typeName> [methodName]";
+                return "Usage: reflection-method-find <typeName> [memberName]";
             }
 
-            var type = FindTypeLoose(tokens[0]);
+            var type = FindTypeLoose(typeName);
             if (type == null)
             {
-                return "Type not found: " + tokens[0];
+                return "Type not found: " + typeName;
             }
 
-            var filter = tokens.Length > 1 ? tokens[1] : string.Empty;
+            var filter = args.GetTrimmedString("memberName");
             const BindingFlags lookup =
                 BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
@@ -103,14 +103,20 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Produces a lightweight JSON schema approximation for public fields and properties.
         /// </summary>
-        /// <param name="args">The type name to inspect.</param>
-        /// <returns>A compact JSON schema-like object.</returns>
-        private static string TypeGetJsonSchemaCommand(string args)
+        /// <param name="args">Typed arguments carrying <c>typeName</c>.</param>
+        /// <returns>A compact JSON schema-like object, or a lookup error.</returns>
+        internal static string TypeGetJsonSchemaCommand(ConduitArgs args)
         {
-            var type = FindTypeLoose(args);
+            var typeName = args.GetTrimmedString("typeName");
+            if (typeName.Length == 0)
+            {
+                return "Usage: type-get-json-schema <typeName>";
+            }
+
+            var type = FindTypeLoose(typeName);
             if (type == null)
             {
-                return "Type not found: " + args;
+                return "Type not found: " + typeName;
             }
 
             var builder = new StringBuilder();
@@ -157,18 +163,17 @@ namespace ItsRenji.Conduit
         /// with their numbers, the public instance surface, or all of those together.
         /// </para>
         /// </summary>
-        /// <param name="args">Name fragment, then an optional section after a pipe.</param>
+        /// <param name="args">Typed arguments carrying <c>nameFragment</c> and optional <c>section</c>.</param>
         /// <returns>A readable report, or an error naming what could not be resolved.</returns>
-        private static string TypeFindCommand(string args)
+        internal static string TypeFindCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length == 0 || string.IsNullOrWhiteSpace(sections[0]))
+            var fragment = args.GetTrimmedString("nameFragment");
+            if (fragment.Length == 0)
             {
                 return TypeFindUsage;
             }
 
-            var fragment = sections[0].Trim().Trim('"');
-            var section = sections.Length > 1 ? sections[1].Trim().ToLowerInvariant() : string.Empty;
+            var section = args.GetTrimmedString("section").ToLowerInvariant();
             if (section.Length > 0 && section != "members" && section != "constants" && section != "enum" && section != "all")
             {
                 return "Unknown section '" + section + "'. " + TypeFindUsage;

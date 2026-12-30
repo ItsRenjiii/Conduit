@@ -1124,13 +1124,9 @@ namespace ItsRenji.Conduit
                 return;
             }
 
-            // Server-side validation against the published schema, before any dispatch decision and for every
-            // tool including job_status. The builder refusal downstream is a second gate rather than the only
-            // one: a builder only notices the arguments it needs, so a wrong type or an extra property can
-            // reach a handler unremarked. A tool with no published schema is an internal inconsistency and is
-            // refused rather than waved through.
+            // Server-side validation against the immutable published schema with zero schema cloning.
             JObject schema;
-            if (!ConduitMcpCatalog.TryGetSchema(toolName, out schema))
+            if (!ConduitMcpCatalog.TryGetSchemaReadOnly(toolName, out schema))
             {
                 RespondError(context, id, INTERNAL_ERROR, "tool '" + toolName + "' has no published schema");
                 return;
@@ -1150,36 +1146,56 @@ namespace ItsRenji.Conduit
                 return;
             }
 
-            Func<JObject, string> build;
-            if (!ConduitMcpCatalog.TryGetBuilder(toolName, out build))
-            {
-                RespondError(context, id, INTERNAL_ERROR, "tool '" + toolName + "' has no command builder");
-                return;
-            }
-
-            string command;
-            try
-            {
-                command = build(arguments);
-            }
-            catch (Exception ex)
-            {
-                // A builder refusal is the caller's mistake and is reported as a tool error rather than a
-                // protocol error, because the call itself was well formed.
-                RespondToolResult(context, id, ex.Message, true);
-                return;
-            }
-
-            // conduit-run is a wrapper whose command carries the verb that will actually execute. Everything
-            // downstream has to classify that verb rather than the wrapper: classifying the wrapper makes the
-            // editor-state block bypassable by asking conduit-run to run play, and records a durable job
-            // against a verb that never ran.
+            // conduit-run unwraps its target verb and inner structured arguments, validating against the
+            // target verb's live schema so every downstream tier, scope, authoring, and ledger check sees
+            // the real verb and typed arguments directly.
             var executionVerb = verb;
+            var executionArgs = arguments;
             if (verb == "conduit-run")
             {
-                var line = command.Trim();
-                var firstSpace = line.IndexOf(' ');
-                executionVerb = firstSpace < 0 ? line : line.Substring(0, firstSpace);
+                string innerVerbName = ((string)arguments["verb"] ?? string.Empty).Trim();
+                if (innerVerbName == "conduit-run" || innerVerbName == "job_status")
+                {
+                    RespondToolResult(context, id,
+                        "conduit-run invokes registered bridge verbs only, not server meta-tool '" + innerVerbName + "'.", true);
+                    return;
+                }
+
+                ConduitVerb targetVerb;
+                if (!ConduitVerbRegistry.TryGetVerb(innerVerbName, out targetVerb))
+                {
+                    RespondToolResult(context, id, "Unknown command '" + innerVerbName + "'. Try: help", true);
+                    return;
+                }
+
+                string scopeRefusal = targetVerb.ProjectScopeRefusalOrNull();
+                if (scopeRefusal != null)
+                {
+                    RespondToolResult(context, id, scopeRefusal, true);
+                    return;
+                }
+
+                executionVerb = targetVerb.Name;
+                executionArgs = (arguments["arguments"] as JObject) ?? new JObject();
+                if (ConduitCodexToolSurface.IsCaller(caller) && ConduitCodexToolSurface.IsAutoFilled(executionVerb)
+                    && string.IsNullOrEmpty((string)executionArgs["sessionId"]))
+                {
+                    var conversation = ConduitCodexToolSurface.ConversationFrom(parameters["_meta"] as JObject);
+                    if (!string.IsNullOrEmpty(conversation)) executionArgs["sessionId"] = conversation;
+                }
+
+                JObject targetSchema;
+                if (!ConduitMcpCatalog.TryGetSchemaReadOnly(executionVerb, out targetSchema))
+                {
+                    targetSchema = targetVerb.BuildInputSchema();
+                }
+
+                string innerValidationError;
+                if (!ConduitJsonSchemaValidator.Validate(targetSchema, executionArgs, out innerValidationError))
+                {
+                    RespondToolResult(context, id, innerValidationError, true);
+                    return;
+                }
             }
 
             if (ConduitHttpTransport.IsBlockedVerb(executionVerb))
@@ -1189,10 +1205,8 @@ namespace ItsRenji.Conduit
                 return;
             }
 
-            // Answered without the main thread, so it cannot queue behind the work it is reporting on. See
-            // ConduitBridge.TryExecuteThreadFreeCommand for why the set is as small as it is.
             string threadFree;
-            if (ConduitBridge.TryExecuteThreadFreeCommand(executionVerb, command, out threadFree))
+            if (ConduitBridge.TryExecuteThreadFreeVerb(executionVerb, executionArgs, out threadFree))
             {
                 RespondToolResult(context, id, WithConventions(executionVerb, threadFree, caller), false);
                 return;
@@ -1201,7 +1215,7 @@ namespace ItsRenji.Conduit
             if (ConduitHttpTransport.IsImmediateVerb(executionVerb))
             {
                 if (!ConduitHttpTransport.QueueMcpTool(
-                    context, command, id, toolName, executionVerb, caller))
+                    context, executionArgs, id, toolName, executionVerb, caller))
                 {
                     var queueRetry = ConduitJobLedger.SuggestedRetryAfterSeconds;
                     context.Response.AddHeader("Retry-After", queueRetry.ToString(CultureInfo.InvariantCulture));
@@ -1213,14 +1227,10 @@ namespace ItsRenji.Conduit
 
             if (IsModernContext(context))
             {
-                // The modern protocol has no session id. A fresh internal namespace prevents unrelated calls
-                // that reuse a JSON-RPC id from colliding in the durable ledger. This key therefore matches
-                // no open stream by construction, which is why a progress notice falls back to addressing
-                // the client the bearer names instead of the session - see SendProgress.
                 session = "modern:" + Guid.NewGuid().ToString("N");
             }
 
-            AdmitDurableTool(context, id, session, executionVerb, arguments, command, ProgressTokenOf(parameters));
+            AdmitDurableTool(context, id, session, executionVerb, executionArgs, ProgressTokenOf(parameters));
         }
 
         /// <summary>
@@ -1266,25 +1276,20 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Admits a compiling or otherwise unanswerable command to the durable ledger. The structured
-        /// arguments are recorded as the client sent them, before command encoding, so a retry is compared on
-        /// what was asked for rather than on how it happened to be spelled on the wire.
+        /// Admits a durable verb and its validated structured JSON arguments directly to the job ledger.
         /// </summary>
         /// <param name="context">The request being answered.</param>
         /// <param name="id">JSON-RPC id, used as the request identity with its type intact.</param>
         /// <param name="session">Client session.</param>
         /// <param name="verb">Canonical bridge verb.</param>
-        /// <param name="arguments">Structured arguments as supplied.</param>
-        /// <param name="command">Encoded command line.</param>
+        /// <param name="arguments">Validated structured JSON arguments.</param>
         /// <param name="progressToken">Token this caller asked progress under, or null when it asked for none.</param>
         private static void AdmitDurableTool(
-            HttpListenerContext context, JToken id, string session, string verb, JObject arguments, string command,
+            HttpListenerContext context, JToken id, string session, string verb, JObject arguments,
             JToken progressToken)
         {
-            // The encoding revision ties a stored record to the catalogue that produced its command, so a
-            // record written by one catalogue is not silently read as if it came from another.
             var result = ConduitJobLedger.Admit(
-                session, id, verb, arguments, command, "mcp/" + ConduitMcpCatalog.Revision,
+                session, id, verb, arguments, "mcp/" + ConduitMcpCatalog.Revision,
                 ConduitHttpTransport.ClientFor(context));
 
             switch (result.Outcome)
@@ -1433,7 +1438,7 @@ namespace ItsRenji.Conduit
             else
             {
                 JObject published;
-                if (ConduitMcpCatalog.TryGetSchema(name, out published)) schema = published;
+                if (ConduitMcpCatalog.TryGetSchemaReadOnly(name, out published)) schema = published;
             }
 
             var line = "  " + name;
@@ -1737,7 +1742,7 @@ namespace ItsRenji.Conduit
         /// <summary>True when a Content-Type header names exactly application/json.</summary>
         /// <param name="headerValue">Raw header value.</param>
         /// <returns>True when the body may be parsed as JSON.</returns>
-        private static bool IsJsonContentType(string headerValue)
+        internal static bool IsJsonContentType(string headerValue)
         {
             if (string.IsNullOrEmpty(headerValue)) return false;
             var token = headerValue.Split(';')[0].Trim();

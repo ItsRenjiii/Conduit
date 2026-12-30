@@ -41,6 +41,7 @@ const CONDUIT_SCRIPT_WRITE_VERBS = new Set([
     "create-usharp",
     "create-usharp-batch",
     "script-update-or-create",
+    "script-update-or-create-batch",
 ]);
 
 const CONDUIT_SHADER_WRITE_VERBS = new Set([
@@ -523,6 +524,19 @@ function isConduitManagedUnitySource(rawPath) {
 }
 
 /**
+ * Unwraps conduit-run ({ verb, arguments }) so inner bridge verbs cannot bypass doc gating.
+ */
+function unwrapMcpInvocation(toolName, mcpArgs) {
+    const normalizedTool = typeof toolName === "string" ? toolName.trim().toLowerCase() : "";
+    if (normalizedTool === "conduit-run" && mcpArgs && typeof mcpArgs === "object" && typeof mcpArgs.verb === "string") {
+        const innerVerb = mcpArgs.verb.trim().toLowerCase();
+        const innerArgs = mcpArgs.arguments && typeof mcpArgs.arguments === "object" ? mcpArgs.arguments : {};
+        return { effectiveVerb: innerVerb, effectiveArgs: innerArgs };
+    }
+    return { effectiveVerb: normalizedTool, effectiveArgs: mcpArgs };
+}
+
+/**
  * Extracts target script paths from a Conduit MCP script-write call so Editor-only scripts can
  * require conduit-editors instead of the full runtime UdonSharp/networking/performance set.
  */
@@ -534,10 +548,13 @@ function extractTargetPaths(mcpArgs) {
         if (typeof v === "string" && v.trim()) paths.push(normalizePath(v.trim()));
     };
 
+    pushIfString(mcpArgs.assetPath);
+    pushIfString(mcpArgs.file_path);
     pushIfString(mcpArgs.path);
     pushIfString(mcpArgs.filePath);
     pushIfString(mcpArgs.file);
     pushIfString(mcpArgs.scriptPath);
+    pushIfString(mcpArgs.folder);
 
     for (const key of ["edits", "files", "scripts", "items", "entries"]) {
         const arr = mcpArgs[key];
@@ -546,6 +563,8 @@ function extractTargetPaths(mcpArgs) {
             if (typeof item === "string") {
                 pushIfString(item);
             } else if (item && typeof item === "object") {
+                pushIfString(item.assetPath);
+                pushIfString(item.file_path);
                 pushIfString(item.path);
                 pushIfString(item.filePath);
                 pushIfString(item.file);
@@ -661,13 +680,14 @@ function handlePreToolUse(payload) {
     }
 
     // Rule B: Gate Conduit MCP write verbs on full doc reads within the current compaction window.
-    const mcpToolName = typeof args.ToolName === "string" ? args.ToolName : "";
-    if (!mcpToolName) {
+    const rawMcpToolName = typeof args.ToolName === "string" ? args.ToolName : "";
+    if (!rawMcpToolName) {
         emit({ decision: "allow" });
         return;
     }
 
-    const requirement = requiredDocsForConduitTool(mcpToolName, args.Arguments);
+    const { effectiveVerb: mcpToolName, effectiveArgs: mcpArgs } = unwrapMcpInvocation(rawMcpToolName, args.Arguments);
+    const requirement = requiredDocsForConduitTool(mcpToolName, mcpArgs);
     if (!requirement) {
         emit({ decision: "allow" });
         return;
@@ -732,7 +752,7 @@ function handlePreToolUse(payload) {
             .filter(([, entry]) => entry && entry.full && entry.stepIdx > lastCheckpoint)
             .map(([id]) => id)
             .sort();
-        const targets = extractTargetPaths(args.Arguments);
+        const targets = extractTargetPaths(mcpArgs);
         const targetLabel = targets.length > 0 ? targets.join(", ") : mcpToolName;
 
         emit({
@@ -769,7 +789,8 @@ function handlePostToolUse(payload) {
         }
     }
 
-    const mcpToolName = typeof args.ToolName === "string" ? args.ToolName : "";
+    const rawMcpToolName = typeof args.ToolName === "string" ? args.ToolName : "";
+    const { effectiveVerb: mcpToolName } = unwrapMcpInvocation(rawMcpToolName, args.Arguments);
     if (mcpToolName && (CONDUIT_SCRIPT_WRITE_VERBS.has(mcpToolName) || CONDUIT_SHADER_WRITE_VERBS.has(mcpToolName))) {
         if (!state) state = loadState(statePath);
         const lastCheckpoint = findLastCheckpointStep(payload.transcriptPath);

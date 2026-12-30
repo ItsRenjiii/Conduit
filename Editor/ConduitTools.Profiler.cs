@@ -9,6 +9,7 @@ https://www.gnu.org/licenses/gpl-3.0.html
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -157,8 +158,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Enables Unity profiling and opens the Profiler window.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>The profiler and Record states before and after, as read back.</returns>
-        private static string ProfilerStartCommand()
+        internal static string ProfilerStartCommand(ConduitArgs args)
         {
             bool enabledBefore = Profiler.enabled;
             bool recordingBefore = ProfilerDriver.enabled;
@@ -171,8 +173,9 @@ namespace ItsRenji.Conduit
         /// Disables Unity profiling and turns the Profiler window's Record off, which the editor layout would
         /// otherwise save and restore every time Unity opens.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>The profiler and Record states before and after, as read back.</returns>
-        private static string ProfilerStopCommand()
+        internal static string ProfilerStopCommand(ConduitArgs args)
         {
             bool enabledBefore = Profiler.enabled;
             bool recordingBefore = ProfilerDriver.enabled;
@@ -220,8 +223,9 @@ namespace ItsRenji.Conduit
         /// Returns profiler enabled state, whether the Profiler window's Record is on, and basic editor/runtime
         /// context.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A compact JSON profiler status object.</returns>
-        private static string ProfilerGetStatusCommand()
+        internal static string ProfilerGetStatusCommand(ConduitArgs args)
         {
             return "{\"enabled\":" + (Profiler.enabled ? "true" : "false") +
                 ",\"recording\":" + (ProfilerDriver.enabled ? "true" : "false") +
@@ -234,8 +238,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Captures a lightweight frame/timing snapshot.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A compact JSON frame snapshot.</returns>
-        private static string ProfilerCaptureFrameCommand()
+        internal static string ProfilerCaptureFrameCommand(ConduitArgs args)
         {
             _lastProfilerSnapshotJson = "{\"frameCount\":" + Time.frameCount +
                 ",\"realtimeSinceStartup\":" + JsonNumber(Time.realtimeSinceStartup) +
@@ -248,8 +253,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Returns Unity memory counters exposed by UnityEngine.Profiling.Profiler.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A compact JSON memory stats object.</returns>
-        private static string ProfilerGetMemoryStatsCommand()
+        internal static string ProfilerGetMemoryStatsCommand(ConduitArgs args)
         {
             return "{\"totalReservedMemory\":" + Profiler.GetTotalReservedMemoryLong() +
                 ",\"totalAllocatedMemory\":" + Profiler.GetTotalAllocatedMemoryLong() +
@@ -263,8 +269,9 @@ namespace ItsRenji.Conduit
         /// graphics device the editor runs on. The statistics only move while the editor renders, which it does only in
         /// front.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A compact JSON object of the statistics and the device.</returns>
-        private static string ProfilerGetRenderingStatsCommand()
+        internal static string ProfilerGetRenderingStatsCommand(ConduitArgs args)
         {
             return "{\"batches\":" + UnityStats.batches +
                 ",\"drawCalls\":" + UnityStats.drawCalls +
@@ -292,8 +299,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Returns script/GC memory counters available in Unity 2022.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A compact JSON script stats object.</returns>
-        private static string ProfilerGetScriptStatsCommand()
+        internal static string ProfilerGetScriptStatsCommand(ConduitArgs args)
         {
             return "{\"monoUsedSize\":" + Profiler.GetMonoUsedSizeLong() +
                 ",\"monoHeapSize\":" + Profiler.GetMonoHeapSizeLong() +
@@ -304,8 +312,9 @@ namespace ItsRenji.Conduit
         /// Lists the Profiler window's modules in its own order with each one's active state as the window reads it
         /// back, opening the window first when none is open and saying so.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A compact JSON object of the modules, or a JSON error object.</returns>
-        private static string ProfilerListModulesCommand()
+        internal static string ProfilerListModulesCommand(ConduitArgs args)
         {
             bool opened;
             ProfilerWindow window = GetOrOpenProfilerWindow(out opened);
@@ -335,23 +344,34 @@ namespace ItsRenji.Conduit
         /// to be, a name the window does not have is refused with the names it does have, and a state that does not
         /// read back as asked is reported as not applied. Nothing changes on a refusal.
         /// </summary>
-        /// <param name="args">Module name and the state to set, as "&lt;moduleName&gt; | &lt;enabled&gt;".</param>
+        /// <param name="args">Validated command arguments carrying moduleName and enabled.</param>
         /// <returns>One line naming the module and its state before and after, or a refusal.</returns>
-        private static string ProfilerEnableModuleCommand(string args)
+        internal static string ProfilerEnableModuleCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            string wanted = args.GetTrimmedString("moduleName").Trim('"');
+            string rawEnabled = args.GetTrimmedString("enabled");
+            if (wanted.Length == 0 || rawEnabled.Length == 0)
             {
-                return "Usage: profiler-enable-module <moduleName> | <enabled>";
+                return "Usage: profiler-enable-module <moduleName> <enabled>";
             }
 
             bool enabled;
-            if (!TryParseBoolLoose(sections[1], out enabled))
+            if (!TryParseBoolLoose(rawEnabled, out enabled))
             {
-                return "Invalid enabled value: " + sections[1] + ". Nothing changed.";
+                return "Invalid enabled value: " + rawEnabled + ". Nothing changed.";
             }
 
-            string wanted = sections[0].Trim().Trim('"');
+            return SetProfilerModuleEnabled(wanted, enabled);
+        }
+
+        /// <summary>
+        /// Sets a Profiler window module's active state by display name and verifies the read-back state.
+        /// </summary>
+        /// <param name="wanted">Display name of the module to switch.</param>
+        /// <param name="enabled">Desired active state.</param>
+        /// <returns>One line naming the module and its state before and after, or a refusal.</returns>
+        private static string SetProfilerModuleEnabled(string wanted, bool enabled)
+        {
             bool opened;
             ProfilerWindow window = GetOrOpenProfilerWindow(out opened);
             string error;
@@ -403,13 +423,13 @@ namespace ItsRenji.Conduit
         /// Selects a buffered frame in the Profiler window, as clicking it in the chart does, so its panes show that
         /// frame. Reports the selection before and after as the window reads it back, and the frame's counters.
         /// </summary>
-        /// <param name="args">The profiler frame number to select.</param>
+        /// <param name="args">Validated command arguments carrying frame.</param>
         /// <returns>A compact JSON object of the selection and the frame's counters, or a JSON error object.</returns>
-        private static string ProfilerSelectFrameCommand(string args)
+        internal static string ProfilerSelectFrameCommand(ConduitArgs args)
         {
             int frame;
-            string text = (args ?? string.Empty).Trim();
-            if (!int.TryParse(text, out frame))
+            string text = args.GetTrimmedString("frame");
+            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out frame))
             {
                 return "{\"error\":" + JsonQuote("Usage: profiler-select-frame <frame>; '" + text + "' is not a frame number. Nothing changed.") + "}";
             }
@@ -447,8 +467,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Clears profiler frame data through UnityEditorInternal when the editor exposes it.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A confirmation line.</returns>
-        private static string ProfilerClearDataCommand()
+        internal static string ProfilerClearDataCommand(ConduitArgs args)
         {
             var driverType = Type.GetType("UnityEditorInternal.ProfilerDriver,UnityEditor");
             var clearMethod = driverType == null ? null : driverType.GetMethod("ClearAllFrames", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
@@ -465,11 +486,11 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Saves the most recent profiler snapshot to a project-relative or absolute JSON path.
         /// </summary>
-        /// <param name="args">The destination file path.</param>
+        /// <param name="args">Validated command arguments carrying path.</param>
         /// <returns>A confirmation line or validation error.</returns>
-        private static string ProfilerSaveDataCommand(string args)
+        internal static string ProfilerSaveDataCommand(ConduitArgs args)
         {
-            var path = NormalizeProjectRelativePath(args);
+            var path = NormalizeProjectRelativePath(args.GetString("path"));
             if (string.IsNullOrEmpty(path))
             {
                 return "Usage: profiler-save-data <path>";
@@ -488,11 +509,11 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Loads a profiler snapshot JSON file into Conduit's cached profiler payload.
         /// </summary>
-        /// <param name="args">The source file path.</param>
+        /// <param name="args">Validated command arguments carrying path.</param>
         /// <returns>The loaded JSON payload or validation error.</returns>
-        private static string ProfilerLoadDataCommand(string args)
+        internal static string ProfilerLoadDataCommand(ConduitArgs args)
         {
-            var path = NormalizeProjectRelativePath(args);
+            var path = NormalizeProjectRelativePath(args.GetString("path"));
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return "Profiler data file not found: " + path;
@@ -512,24 +533,17 @@ namespace ItsRenji.Conduit
         /// song - then call <c>profiler-record-stop</c>). Restarts cleanly if a session is already active.
         /// </summary>
         /// <param name="args">
-        /// Optional ring length in frames (default 2000, clamped to 60..20000). It sizes the counter rings that
-        /// <c>profiler-record-stop</c> summarises; marks, comparisons and every per-frame read still reach only the
-        /// Profiler's own frame history, which the reply reports as <c>historyFrames</c>.
+        /// Validated command arguments carrying optional frames ring length (default 2000, clamped to 60..20000).
+        /// It sizes the counter rings that <c>profiler-record-stop</c> summarises; marks, comparisons and every
+        /// per-frame read still reach only the Profiler's own frame history, which the reply reports as <c>historyFrames</c>.
         /// </param>
         /// <returns>
         /// A compact JSON object describing the started session, the Profiler's frame history length, any
         /// unsupported counters, and a note when the requested ring is longer than that history.
         /// </returns>
-        private static string ProfilerRecordStartCommand(string args)
+        internal static string ProfilerRecordStartCommand(ConduitArgs args)
         {
-            var capacity = 2000;
-            var trimmed = (args ?? string.Empty).Trim();
-            if (trimmed.Length > 0)
-            {
-                capacity = ParsePositiveInt(trimmed, 2000);
-            }
-
-            capacity = Mathf.Clamp(capacity, 60, 20000);
+            var capacity = Mathf.Clamp(args.GetPositiveInt("frames", 2000), 60, 20000);
 
             // A fresh session must own a clean ring - never leak the previous session's recorders.
             if (_profilerRecorders != null)
@@ -609,9 +623,10 @@ namespace ItsRenji.Conduit
         /// nature is obvious. Always ends the session before returning, putting the profiler and Record back as
         /// the session found them, and reports what that restore changed.
         /// </summary>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A compact JSON report, or a JSON error object when no usable samples were captured; both carry
         /// the restore under 'restored' whenever a session was active.</returns>
-        private static string ProfilerRecordStopCommand()
+        internal static string ProfilerRecordStopCommand(ConduitArgs args)
         {
             if (_profilerRecorders == null)
             {
@@ -725,7 +740,7 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Attributes a spike to specific code: scans the editor profiler's most recent buffered frames and
-        /// picks the one with the highest REAL (shippable) cost - exclusive self-time after removing editor-
+        /// picks the one with the highest real (shippable) cost - exclusive self-time after removing editor-
         /// only and idle markers (<c>EditorLoop</c>, <c>Mono.JIT</c>, <c>Profiler.*</c>, vsync/gfx waits),
         /// which dominate in-editor frame totals but do not exist in a player build. It then returns that
         /// frame's real-work markers ranked by exclusive (self) time; names such as
@@ -733,25 +748,20 @@ namespace ItsRenji.Conduit
         /// identify the culprit. Requires the frame buffer populated (via <c>profiler-start</c> or
         /// <c>profiler-record-start</c>) and a recent reproduction - the editor retains only ~300 frames.
         /// </summary>
-        /// <param name="args">Optional "[topN] [threadIndex] [frame]": markers to return (default 15, 1..1000), the
-        /// thread to inspect (default 0, the main thread) and a frame to report instead of the worst one.</param>
+        /// <param name="args">Validated command arguments carrying optional topN (default 15, 1..1000), threadIndex (default 0), and frame.</param>
         /// <returns>A compact JSON report of the chosen or worst real-cost frame and its top markers, or a JSON error object.</returns>
-        private static string ProfilerFrameHierarchyCommand(string args)
+        internal static string ProfilerFrameHierarchyCommand(ConduitArgs args)
         {
-            var topN = 15;
+            var topN = Mathf.Clamp(args.GetPositiveInt("topN", 15), 1, 1000);
             var threadIndex = 0;
-            var tokens = SplitCommandTokens(args ?? string.Empty);
-            if (tokens.Length >= 1)
+            if (args.HasNonEmpty("threadIndex"))
             {
-                topN = ParsePositiveInt(tokens[0], 15);
+                string rawThread = args.GetTrimmedString("threadIndex");
+                if (!int.TryParse(rawThread, NumberStyles.Integer, CultureInfo.InvariantCulture, out threadIndex) || threadIndex < 0)
+                {
+                    return "{\"error\":" + JsonQuote("'" + rawThread + "' is not a non-negative thread index.") + "}";
+                }
             }
-
-            if (tokens.Length >= 2)
-            {
-                threadIndex = ParsePositiveInt(tokens[1], 0);
-            }
-
-            topN = Mathf.Clamp(topN, 1, 1000);
 
             var first = ProfilerFirstFrame();
             var last = ProfilerLastFrame();
@@ -760,12 +770,13 @@ namespace ItsRenji.Conduit
                 return "{\"error\":\"No profiler frames buffered. Run profiler-start (or profiler-record-start), reproduce the spike in play mode, then call this again promptly - the editor only retains roughly the last ~300 frames.\"}";
             }
 
-            if (tokens.Length >= 3)
+            if (args.HasNonEmpty("frame"))
             {
+                string rawFrame = args.GetTrimmedString("frame");
                 int chosen;
-                if (!int.TryParse(tokens[2], out chosen))
+                if (!int.TryParse(rawFrame, NumberStyles.Integer, CultureInfo.InvariantCulture, out chosen))
                 {
-                    return "{\"error\":" + JsonQuote("'" + tokens[2] + "' is not a frame number.") + "}";
+                    return "{\"error\":" + JsonQuote("'" + rawFrame + "' is not a frame number.") + "}";
                 }
 
                 if (chosen < first || chosen > last)
@@ -1412,98 +1423,5 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-            /// <summary>
-        /// Routes the Profiler verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchProfiler(string verb, string command, string[] parts)
-        {
-            if (verb == "profiler-start")
-            {
-                return ProfilerStartCommand();
-            }
-
-            if (verb == "profiler-stop")
-            {
-                return ProfilerStopCommand();
-            }
-
-            if (verb == "profiler-get-status")
-            {
-                return ProfilerGetStatusCommand();
-            }
-
-            if (verb == "profiler-capture-frame")
-            {
-                return ProfilerCaptureFrameCommand();
-            }
-
-            if (verb == "profiler-get-memory-stats")
-            {
-                return ProfilerGetMemoryStatsCommand();
-            }
-
-            if (verb == "profiler-get-rendering-stats")
-            {
-                return ProfilerGetRenderingStatsCommand();
-            }
-
-            if (verb == "profiler-get-script-stats")
-            {
-                return ProfilerGetScriptStatsCommand();
-            }
-
-            if (verb == "profiler-list-modules")
-            {
-                return ProfilerListModulesCommand();
-            }
-
-            if (verb == "profiler-enable-module")
-            {
-                return ProfilerEnableModuleCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "profiler-clear-data")
-            {
-                return ProfilerClearDataCommand();
-            }
-
-            if (verb == "profiler-save-data")
-            {
-                return ProfilerSaveDataCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "profiler-load-data")
-            {
-                return ProfilerLoadDataCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "profiler-record-start")
-            {
-                return ProfilerRecordStartCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "profiler-record-stop")
-            {
-                return ProfilerRecordStopCommand();
-            }
-
-            if (verb == "profiler-frame-hierarchy")
-            {
-                return ProfilerFrameHierarchyCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "profiler-select-frame")
-            {
-                return ProfilerSelectFrameCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
-        }
     }
 }

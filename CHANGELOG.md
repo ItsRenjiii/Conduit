@@ -2,6 +2,30 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.1.0 - 2026-12-30
+
+### Added
+
+- Added `script-update-or-create-batch` (`ConduitTools.Script.cs`) for creating or whole-file rewriting any number of C# `.cs` files atomically in one call with one compile and full `.conduit/history` pre- and post-write snapshotting, UTF-8 BOM preservation, UdonSharp auto-compile suppression, read-hash registration for immediate follow-up `udon-batch-edit` calls, and refusal of brand-new unlinked `UdonSharpBehaviour` scripts in Worlds projects.
+- Added the declarative typed-JSON dispatch registry (`Editor/ConduitVerbRegistry.cs` and `Editor/ConduitVerbRegistry.Catalog.cs`) binding all 308 bridge verbs directly to compiled static `Func<ConduitArgs, string>` delegates with zero intermediate command strings, zero positional token sliding, and explicit `ConduitVerbKind` (`Read`, `Control`, `Authoring`) classification.
+- Added `Editor/Tests/ConduitJsonDispatchAdversarialGate.cs` (`Tools/Conduit Gates/Verify JSON dispatch adversarial contract`, 11/11 checks) verifying pipe (` | `), backslash, quote, omitted middle optional, empty-string field clearing, unescaped regex alternation (`|`), and `.conduit/history` diff/restore round-trips.
+
+### Changed
+
+- Cut all internal dispatch, `ConduitMcpEndpoint`, `ConduitHttpTransport` (`POST /command`, `application/json`, `8 MiB` body cap, `415` on non-JSON `Content-Type`), `conduit-run` (`{ verb, arguments }`), and `ConduitJobLedger` (`SCHEMA_VERSION = 2`, structured `{ verb, args }` records with automatic pruning of retired v1 records and seamless cross-version `waiting_for_reload` socket handoff upgrade) over to end-to-end structured JSON while keeping every existing MCP tool `inputSchema` and `.conduit/history` (`versions.pack`) 100% compatible.
+- Measured end-to-end dispatch and catalogue build speedups on Unity 2022.3.22f1: `ConduitMcpCatalog` build `3.05x` faster (`12.83 ms` -> `4.20 ms`), `udon-batch-edit` argument pipeline `5.54x` faster (`116.4 µs` -> `21.0 µs`), `rename-object` `2.11x` faster (`0 B` managed GC delta), `unity-tool-list` `2.05x` faster, and `ping` `1.82x` faster (`0 B` managed GC delta).
+- Updated `Harness/conduit-antigravity-gate.mjs` (`9/9` automated enforcement tests) to inspect structured `conduit-run` `{ verb, arguments }` payloads, cover `script-update-or-create-batch` across both runtime UdonSharp references and native file-tool protection, and auto-satisfy `conduit-bridge-authoring` split references.
+
+### Fixed
+
+- Fixed `script-read` and `profiler-get-script-stats` emitting false authoring reminders by replacing prefix-regex authoring heuristics with declarative `ConduitVerbKind` metadata on every verb.
+- Fixed `gameobject-create` and `assets-prefab-instantiate` pre-validating optional `parent` targets before creating or instantiating scene objects so an invalid parent never leaves a stray root GameObject behind.
+- Fixed `ConduitReloadResponseHandoff` reconciling held HTTP sockets against `ConduitJobLedger` after domain reloads across schema upgrades.
+
+### Removed
+
+- Removed legacy pipe-delimited string-command parsing (`Editor/ConduitSectionCodec.cs`, `Editor/ConduitToolCatalog.cs`, `ClassifyParseMode`, and all `Repair*` schema patches).
+
 ## 1.0.29 - 2026-12-29
 
 ### Fixed

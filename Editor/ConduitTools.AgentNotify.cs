@@ -183,8 +183,9 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Lists the sessions running on this machine and whether each can be reported to.</summary>
+        /// <param name="args">Typed arguments (unused; verb takes no parameters).</param>
         /// <returns>A report of what is reachable and what is missing for the rest.</returns>
-        private static string AgentSessionListCommand()
+        internal static string AgentSessionListCommand(ConduitArgs args)
         {
             var report = new StringBuilder();
             List<JObject> running = ConduitAgentInbox.LiveSessions();
@@ -262,19 +263,18 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Sends one notice to a named session, which is how the reporting path gets exercised without
-        /// waiting for a long build.
+        /// waiting for a long build. Preserves pipes, newlines, quotes, and backslashes in <c>text</c> verbatim.
         /// </summary>
-        /// <param name="args">Session id, then the message, separated by a section pipe.</param>
+        /// <param name="args">Typed arguments carrying <c>sessionId</c> and <c>text</c>.</param>
         /// <returns>The delivery state and what it means.</returns>
-        private static string AgentNotifyCommand(string args)
+        internal static string AgentNotifyCommand(ConduitArgs args)
         {
-            string[] sections = SplitCommandSections(args ?? string.Empty);
-            string sessionId = sections.Length > 0 ? sections[0].Trim() : string.Empty;
-            string body = sections.Length > 1 ? sections[1].Trim() : string.Empty;
+            string sessionId = args.GetTrimmedString("sessionId");
+            string body = args.GetString("text");
 
-            if (sessionId.Length == 0 || body.Length == 0)
+            if (sessionId.Length == 0 || string.IsNullOrWhiteSpace(body))
             {
-                return "Usage: agent-notify <sessionId> | <text>. Pass your own session id; "
+                return "Usage: agent-notify <sessionId> <text>. Pass your own session id; "
                     + "agent-session-list shows which sessions can be reported to.";
             }
 
@@ -291,27 +291,5 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-
-        /// <summary>
-        /// Routes the agent-notification verbs. Returns null when the verb belongs to another area.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchAgentNotify(string verb, string command, string[] parts)
-        {
-            if (verb == "agent-session-list")
-            {
-                return AgentSessionListCommand();
-            }
-
-            if (verb == "agent-notify")
-            {
-                return AgentNotifyCommand(GetVerbatimCommandRemainder(command, parts[0]));
-            }
-
-            return null;
-        }
     }
 }

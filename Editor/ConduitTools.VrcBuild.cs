@@ -24,8 +24,8 @@ namespace ItsRenji.Conduit
     /// the window aloud.
     /// <para>
     /// Every SDK member is reached through a resolved type rather than a compile-time reference, because
-    /// Conduit ships into projects that have no Worlds SDK and this file still has to compile there. The
-    /// verb itself is gated on a Worlds project by <c>WorldsOnlyVerbs</c>.
+    /// Conduit ships into projects that have no VRChat SDK and this file still has to compile there. Each
+    /// verb is gated on its required SDK scope by <see cref="ConduitVerbRegistry"/>.
     /// </para>
     /// </summary>
     internal static partial class ConduitBridge
@@ -83,8 +83,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Reads the active VRChat SDK login and publish permissions without exposing any credentials.
         /// </summary>
+        /// <param name="args">Unused arguments payload.</param>
         /// <returns>Account login state, publish flags, active build target, and panel state.</returns>
-        private static string VrcAccountInfoCommand()
+        internal static string VrcAccountInfoCommand(ConduitArgs args)
         {
             Type apiUserType = FindLoadedType("VRC.Core.APIUser");
             if (apiUserType == null)
@@ -138,11 +139,11 @@ namespace ItsRenji.Conduit
         /// reports every alert with its subject and whether a fix is offered. Read-only: no fix callback is
         /// ever invoked, and the pass itself mutates nothing.
         /// </summary>
-        /// <param name="args">Optional avatar target (with or without leading pipe) on Avatars projects.</param>
+        /// <param name="args">Typed arguments carrying optional <c>target</c> avatar on Avatars projects.</param>
         /// <returns>A severity-ordered report, or the reason validation could not run.</returns>
-        private static string VrcValidateCommand(string args)
+        internal static string VrcValidateCommand(ConduitArgs args)
         {
-            string targetArg = StripLeadingPipe(args);
+            string targetArg = args.GetTrimmedString("target");
 
             Type panelType;
             UnityEngine.Object panel;
@@ -372,20 +373,6 @@ namespace ItsRenji.Conduit
             return true;
         }
 
-        /// <summary>Strips an optional leading section pipe and surrounding whitespace.</summary>
-        /// <param name="raw">Raw command remainder.</param>
-        /// <returns>Trimmed argument text.</returns>
-        private static string StripLeadingPipe(string raw)
-        {
-            string value = (raw ?? string.Empty).Trim();
-            if (value.StartsWith("|", StringComparison.Ordinal))
-            {
-                value = value.Substring(1).Trim();
-            }
-
-            return value;
-        }
-
         /// <summary>
         /// Renders the collected alerts, blocking channel first, with the verdict on the opening line.
         /// </summary>
@@ -513,8 +500,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Reports the world fields an upload sends, split by the kind of tag each one really is.
         /// </summary>
+        /// <param name="args">Unused arguments payload.</param>
         /// <returns>The current metadata, or the reason it could not be read.</returns>
-        private static string VrcWorldInfoCommand()
+        internal static string VrcWorldInfoCommand(ConduitArgs args)
         {
             Type state = FindLoadedType(VRC_WORLD_STATE_TYPE);
             if (state == null)
@@ -589,19 +577,13 @@ namespace ItsRenji.Conduit
         /// Writes the world fields an upload sends. Every value is validated before anything is stored, so a
         /// rejected payload leaves the previous metadata exactly as it was.
         /// </summary>
-        /// <param name="args">Flat JSON naming the fields to change, with or without a leading section pipe.</param>
+        /// <param name="args">Typed arguments carrying <c>worldJson</c> naming the fields to change.</param>
         /// <returns>Per-field old to new evidence, or a refusal naming what was wrong.</returns>
-        private static string VrcWorldSetCommand(string args)
+        internal static string VrcWorldSetCommand(ConduitArgs args)
         {
-            string payload = (args ?? string.Empty).Trim();
-
-            // Accepted with or without the section pipe, because the signature publishes one and a caller
-            // reading the payload back out of a report will not have it.
-            if (payload.StartsWith("|", StringComparison.Ordinal)) payload = payload.Substring(1).Trim();
-
-            if (payload.Length == 0)
+            if (!args.HasNonEmpty("worldJson") || args.GetTrimmedString("worldJson").Length == 0)
             {
-                return "Usage: vrc-world-set | <json>. Keys: name, description, capacity, "
+                return "Usage: vrc-world-set <worldJson>. Keys: name, description, capacity, "
                     + "recommendedCapacity, thumbnailPath, tags[], contentWarnings[], debugAllowed. "
                     + "Run vrc-world-info to see the current values.";
             }
@@ -613,8 +595,11 @@ namespace ItsRenji.Conduit
             }
 
             JObject requested;
-            try { requested = JObject.Parse(payload); }
-            catch (Exception ex) { return "The payload is not a JSON object: " + ex.Message; }
+            string jsonError;
+            if (!args.TryGetJsonObject("worldJson", out requested, out jsonError) || requested == null)
+            {
+                return jsonError ?? "The payload is not a JSON object.";
+            }
 
             // Resolved in full before a single write, so one bad value cannot leave half the metadata changed.
             var planned = new List<string[]>();
@@ -990,37 +975,5 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-
-        /// <summary>
-        /// Routes the VRChat build-pipeline verbs. Returns null when the verb belongs to another area.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, unused while these verbs take no arguments.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchVrcBuild(string verb, string command, string[] parts)
-        {
-            if (verb == "vrc-account-info")
-            {
-                return VrcAccountInfoCommand();
-            }
-
-            if (verb == "vrc-validate")
-            {
-                return VrcValidateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-world-info")
-            {
-                return VrcWorldInfoCommand();
-            }
-
-            if (verb == "vrc-world-set")
-            {
-                return VrcWorldSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            return null;
-        }
     }
 }

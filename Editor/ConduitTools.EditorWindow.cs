@@ -9,6 +9,7 @@ https://www.gnu.org/licenses/gpl-3.0.html
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using UnityEditor;
@@ -40,11 +41,11 @@ namespace ItsRenji.Conduit
         /// Lists the editor windows currently open, with the screen rectangle each occupies and the editor's
         /// DPI scale.
         /// </summary>
-        /// <param name="args">Optional case-insensitive filter matched against type name and title.</param>
+        /// <param name="args">Validated command arguments carrying optional case-insensitive filter matched against type name and title.</param>
         /// <returns>A compact JSON array of open windows.</returns>
-        private static string EditorWindowListCommand(string args)
+        internal static string EditorWindowListCommand(ConduitArgs args)
         {
-            string filter = (args ?? string.Empty).Trim().Trim('"');
+            string filter = args.GetTrimmedString("filter").Trim('"');
             EditorWindow focused = EditorWindow.focusedWindow;
 
             var matched = new List<EditorWindow>();
@@ -98,18 +99,18 @@ namespace ItsRenji.Conduit
         /// Lists the labelled controls inside an editor window, so a caller can click one by name instead of
         /// hunting for it in a screenshot.
         /// </summary>
-        /// <param name="args">Window selector, optionally followed by a pipe and a style/text filter.</param>
+        /// <param name="args">Validated command arguments carrying window and optional style/text filter.</param>
         /// <returns>A JSON list of controls with style, text and window-local rect.</returns>
-        private static string EditorWindowControlsCommand(string args)
+        internal static string EditorWindowControlsCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length == 0 || sections[0].Trim().Length == 0)
+            string windowSelector = args.GetTrimmedString("window");
+            if (windowSelector.Length == 0)
             {
-                return "Usage: editor-window-controls <window> [| filter]";
+                return "Usage: editor-window-controls <window> [filter]";
             }
 
             EditorWindow window;
-            string error = TryFindEditorWindow(sections[0], out window);
+            string error = TryFindEditorWindow(windowSelector, out window);
             if (error != null)
             {
                 return error;
@@ -122,7 +123,7 @@ namespace ItsRenji.Conduit
                 return error;
             }
 
-            string filter = sections.Length > 1 ? sections[1].Trim().Trim('"') : string.Empty;
+            string filter = args.GetTrimmedString("filter").Trim('"');
             var builder = new StringBuilder();
             builder.Append("{\"window\":").Append(JsonQuote(window.GetType().Name));
             builder.Append(",\"controls\":[");
@@ -161,41 +162,44 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Clicks a control in an editor window, addressed either by its LABEL or by a window-local
+        /// Clicks a control in an editor window, addressed either by its label or by a window-local
         /// position, by sending the MouseDown/MouseUp pair the editor itself would.
         /// </summary>
-        /// <param name="args">Window selector, then a label (optionally `Label#index`) or an `x y` pair.</param>
+        /// <param name="args">Validated command arguments carrying window and label (optionally `Label#index`, or an `x y` pair).</param>
         /// <returns>A report naming what was clicked and where.</returns>
-        private static string EditorWindowClickCommand(string args)
+        internal static string EditorWindowClickCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            string windowSelector = args.GetTrimmedString("window");
+            string labelArg = args.GetTrimmedString("label");
+            if (windowSelector.Length == 0 || labelArg.Length == 0)
             {
-                return "Usage: editor-window-click <window> | <label>   (or: <window> | <x> <y>)";
+                return "Usage: editor-window-click <window> <label>   (or: <window> \"<x> <y>\")";
             }
 
             EditorWindow window;
-            string error = TryFindEditorWindow(sections[0], out window);
+            string error = TryFindEditorWindow(windowSelector, out window);
             if (error != null)
             {
                 return error;
             }
 
-            var tokens = SplitCommandTokens(sections[1]);
+            var tokens = SplitCommandTokens(labelArg);
             float x;
             float y;
             string what;
 
             // Two numbers means a raw position; anything else is treated as a label, which is the form that
             // survives a window being resized or re-laid-out.
-            if (tokens.Length >= 2 && float.TryParse(tokens[0], out x) && float.TryParse(tokens[1], out y))
+            if (tokens.Length >= 2
+                && float.TryParse(tokens[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
+                && float.TryParse(tokens[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y))
             {
                 what = "position";
             }
             else
             {
                 EditorControl control;
-                error = ResolveControlByLabel(window, sections[1].Trim().Trim('"'), out control);
+                error = ResolveControlByLabel(window, labelArg.Trim('"'), out control);
                 if (error != null)
                 {
                     return error;
@@ -208,7 +212,7 @@ namespace ItsRenji.Conduit
                 // clicking it looks like a successful no-op and sends the caller hunting for the wrong fault.
                 if (!control.Enabled)
                 {
-                    return "'" + control.Text + "' [" + control.Style + "] is DISABLED, so clicking it would do nothing. "
+                    return "'" + control.Text + "' [" + control.Style + "] is disabled, so clicking it would do nothing. "
                            + "Whatever greys it out has to change first.";
                 }
 
@@ -254,39 +258,35 @@ namespace ItsRenji.Conduit
         /// Sends a key press to an open editor window, for controls that respond to the keyboard: text
         /// fields, list navigation, and window shortcut keys.
         /// </summary>
-        /// <param name="args">Window selector, then the key name, with an optional modifier list.</param>
+        /// <param name="args">Validated command arguments carrying window, key, and optional modifiers array.</param>
         /// <returns>A report naming the resolved window and whether the key was consumed.</returns>
-        private static string EditorWindowKeyCommand(string args)
+        internal static string EditorWindowKeyCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            string windowSelector = args.GetTrimmedString("window");
+            string keyName = args.GetTrimmedString("key").Trim('"');
+            if (windowSelector.Length == 0 || keyName.Length == 0)
             {
-                return "Usage: editor-window-key <window> | <key> [shift|ctrl|alt|cmd ...]";
+                return "Usage: editor-window-key <window> <key> [modifiers:shift|ctrl|alt|cmd...]";
             }
 
             EditorWindow window;
-            string error = TryFindEditorWindow(sections[0], out window);
+            string error = TryFindEditorWindow(windowSelector, out window);
             if (error != null)
             {
                 return error;
             }
 
-            var tokens = SplitCommandTokens(sections[1]);
-            if (tokens.Length == 0)
-            {
-                return "Missing key name. Usage: editor-window-key <window> | <key> [shift|ctrl|alt|cmd ...]";
-            }
-
             KeyCode key;
-            if (!TryParseEnum(tokens[0], out key))
+            if (!TryParseEnum(keyName, out key))
             {
-                return "Unknown key '" + tokens[0] + "'. Use a UnityEngine.KeyCode name, e.g. Return, Escape, A, Delete.";
+                return "Unknown key '" + keyName + "'. Use a UnityEngine.KeyCode name, e.g. Return, Escape, A, Delete.";
             }
 
+            string[] modifierTokens = args.GetStringArray("modifiers");
             EventModifiers modifiers = EventModifiers.None;
-            for (var i = 1; i < tokens.Length; i++)
+            for (var i = 0; i < modifierTokens.Length; i++)
             {
-                switch (tokens[i].ToLowerInvariant())
+                switch (modifierTokens[i].Trim().ToLowerInvariant())
                 {
                     case "shift":   modifiers |= EventModifiers.Shift;   break;
                     case "ctrl":
@@ -295,7 +295,7 @@ namespace ItsRenji.Conduit
                     case "cmd":
                     case "command": modifiers |= EventModifiers.Command; break;
                     default:
-                        return "Unknown modifier '" + tokens[i] + "'. Use shift, ctrl, alt, or cmd.";
+                        return "Unknown modifier '" + modifierTokens[i] + "'. Use shift, ctrl, alt, or cmd.";
                 }
             }
 
@@ -312,21 +312,21 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Lists a window's overlays with their identity and display state. Overlays are a third UI system,
         /// separate from both IMGUI and the window's UI Toolkit tree, so they need their own reader: an
-        /// overlay is NOT reachable from `rootVisualElement`, and a hidden one still exists and can be
+        /// overlay is not reachable from `rootVisualElement`, and a hidden one still exists and can be
         /// switched back on.
         /// </summary>
-        /// <param name="args">Window selector, optionally followed by a pipe and a name/id filter.</param>
+        /// <param name="args">Validated command arguments carrying window and optional name/id filter.</param>
         /// <returns>A JSON list of overlays.</returns>
-        private static string EditorWindowOverlaysCommand(string args)
+        internal static string EditorWindowOverlaysCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length == 0 || sections[0].Trim().Length == 0)
+            string windowSelector = args.GetTrimmedString("window");
+            if (windowSelector.Length == 0)
             {
-                return "Usage: editor-window-overlays <window> [| filter]";
+                return "Usage: editor-window-overlays <window> [filter]";
             }
 
             EditorWindow window;
-            string error = TryFindEditorWindow(sections[0], out window);
+            string error = TryFindEditorWindow(windowSelector, out window);
             if (error != null)
             {
                 return error;
@@ -339,7 +339,7 @@ namespace ItsRenji.Conduit
                 return error;
             }
 
-            string filter = sections.Length > 1 ? sections[1].Trim().Trim('"') : string.Empty;
+            string filter = args.GetTrimmedString("filter").Trim('"');
             var builder = new StringBuilder();
             builder.Append("{\"window\":").Append(JsonQuote(window.GetType().Name)).Append(",\"overlays\":[");
 
@@ -377,18 +377,21 @@ namespace ItsRenji.Conduit
         /// Turns an overlay on or off, or collapses/floats it, reporting the value before and after so the
         /// caller can see the change actually landed rather than trusting a bare success.
         /// </summary>
-        /// <param name="args">Window selector, overlay id or name, then `property value`.</param>
+        /// <param name="args">Validated command arguments carrying window, overlayIdOrName, aspect, and value.</param>
         /// <returns>A report with before and after values.</returns>
-        private static string EditorWindowOverlaySetCommand(string args)
+        internal static string EditorWindowOverlaySetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            string windowSelector = args.GetTrimmedString("window");
+            string wanted = args.GetTrimmedString("overlayIdOrName").Trim('"');
+            string property = args.GetTrimmedString("aspect");
+            string rawValue = args.GetTrimmedString("value");
+            if (windowSelector.Length == 0 || wanted.Length == 0 || property.Length == 0 || rawValue.Length == 0)
             {
-                return "Usage: editor-window-overlay-set <window> | <overlayIdOrName> | <displayed|collapsed|floating> <true|false>";
+                return "Usage: editor-window-overlay-set <window> <overlayIdOrName> <displayed|collapsed|floating> <true|false>";
             }
 
             EditorWindow window;
-            string error = TryFindEditorWindow(sections[0], out window);
+            string error = TryFindEditorWindow(windowSelector, out window);
             if (error != null)
             {
                 return error;
@@ -401,7 +404,6 @@ namespace ItsRenji.Conduit
                 return error;
             }
 
-            string wanted = sections[1].Trim().Trim('"');
             object target = null;
             foreach (object overlay in overlays)
             {
@@ -419,17 +421,10 @@ namespace ItsRenji.Conduit
                        + ". Run editor-window-overlays to see what is there.";
             }
 
-            var tokens = SplitCommandTokens(sections[2]);
-            if (tokens.Length < 2)
-            {
-                return "Missing property and value. Usage: ... | <displayed|collapsed|floating> <true|false>";
-            }
-
-            string property = tokens[0];
             bool value;
-            if (!bool.TryParse(tokens[1], out value))
+            if (!bool.TryParse(rawValue, out value))
             {
-                return "Value must be true or false. Got: " + tokens[1];
+                return "Value must be true or false. Got: " + rawValue;
             }
 
             const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
@@ -456,9 +451,9 @@ namespace ItsRenji.Conduit
         /// own state rather than scraped from the Tools and Grid overlays, because the overlays are only a
         /// view onto these values and reading the source cannot go stale or mis-parse.
         /// </summary>
-        /// <param name="args">Unused.</param>
+        /// <param name="args">Validated command arguments (unused).</param>
         /// <returns>A JSON object of tool, snap and scene view state.</returns>
-        private static string SceneToolStateCommand(string args)
+        internal static string SceneToolStateCommand(ConduitArgs args)
         {
             var builder = new StringBuilder();
             builder.Append("{\"tool\":").Append(JsonQuote(Tools.current.ToString()));
@@ -507,18 +502,18 @@ namespace ItsRenji.Conduit
         /// Closes one open editor window, reporting what it closed and whether that edited the docked layout.
         /// </summary>
         /// <remarks>
-        /// The type, title and docked state are read BEFORE the close because a closed window cannot describe
+        /// The type, title and docked state are read before the close because a closed window cannot describe
         /// itself, and the outcome is confirmed by looking for a live window with the same instance id: a
         /// destroyed <see cref="UnityEngine.Object"/> compares equal to null rather than to the window it was,
-        /// so testing the reference afterwards would report every attempt as a success. Closing a DOCKED tab
+        /// so testing the reference afterwards would report every attempt as a success. Closing a docked tab
         /// removes it from the layout Unity saves rather than hiding it, so the result says so instead of
         /// leaving a caller to discover it later.
         /// </remarks>
-        /// <param name="args">Window selector, matched as the other window verbs match it.</param>
+        /// <param name="args">Validated command arguments carrying window.</param>
         /// <returns>What was closed, or what could not be.</returns>
-        private static string EditorWindowCloseCommand(string args)
+        internal static string EditorWindowCloseCommand(ConduitArgs args)
         {
-            string selector = (args ?? string.Empty).Trim();
+            string selector = args.GetTrimmedString("window");
             if (selector.Length == 0)
             {
                 return "Usage: editor-window-close <window>";
@@ -1043,58 +1038,5 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-            /// <summary>
-        /// Routes the EditorWindow verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchEditorWindow(string verb, string command, string[] parts)
-        {
-            if (verb == "editor-window-list")
-            {
-                return EditorWindowListCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "editor-window-overlays")
-            {
-                return EditorWindowOverlaysCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "editor-window-overlay-set")
-            {
-                return EditorWindowOverlaySetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-tool-state")
-            {
-                return SceneToolStateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "editor-window-controls")
-            {
-                return EditorWindowControlsCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "editor-window-click")
-            {
-                return EditorWindowClickCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "editor-window-close")
-            {
-                return EditorWindowCloseCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "editor-window-key")
-            {
-                return EditorWindowKeyCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
-        }
     }
 }

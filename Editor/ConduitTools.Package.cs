@@ -22,20 +22,20 @@ namespace ItsRenji.Conduit
         #region Package Commands
 
         /// <summary>
-        /// Adds a package by registry name, Git URL, tarball, or local package path.
+        /// Adds a package by registry name, Git URL, tarball, or local package path (<c>package-add</c>).
         /// </summary>
-        /// <param name="args">The package identifier or URL.</param>
-        /// <returns>A compact JSON package result or a Package Manager error.</returns>
-        private static string PackageAddCommand(string args)
+        /// <param name="args">Validated command arguments carrying required <c>packageNameOrUrl</c>.</param>
+        /// <returns>A compact JSON package result (with post-compile report when deferred) or a Package Manager error.</returns>
+        internal static string PackageAddCommand(ConduitArgs args)
         {
-            var packageNameOrUrl = (args ?? string.Empty).Trim().Trim('"');
+            string packageNameOrUrl = args.GetTrimmedString("packageNameOrUrl");
             if (string.IsNullOrWhiteSpace(packageNameOrUrl))
             {
                 return "Usage: package-add <packageNameOrUrl>";
             }
 
-            var request = Client.Add(packageNameOrUrl);
-            var error = WaitForPackageRequest(request, "add package");
+            AddRequest request = Client.Add(packageNameOrUrl);
+            string error = WaitForPackageRequest(request, "add package");
             if (error != null)
             {
                 return error;
@@ -44,23 +44,25 @@ namespace ItsRenji.Conduit
             // Resolving a package rewrites the assembly set, so a compile and domain reload follow the
             // request completing. Withhold the response until they settle, or the caller's next command
             // queues behind work this one started and times out in a way that reads like a bridge fault.
-            var added = JsonPackageInfo(request.Result);
-            if (TryDeferUntilReload("__deferred-note " + added))
+            string added = JsonPackageInfo(request.Result);
+            if (TryDeferWithReloadNote(added))
             {
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty;
             }
 
             return added;
         }
 
         /// <summary>
-        /// Lists installed Unity packages.
+        /// Lists installed Unity packages (<c>package-list</c>).
         /// </summary>
-        /// <param name="args">Optional offline token; any value equal to offline enables offline mode.</param>
+        /// <param name="args">Validated command arguments carrying optional <c>offline</c> (<c>"offline"</c> or <c>"true"</c> enables offline mode).</param>
         /// <returns>A compact JSON array of package info.</returns>
-        private static string PackageListCommand(string args)
+        internal static string PackageListCommand(ConduitArgs args)
         {
-            var offline = string.Equals((args ?? string.Empty).Trim(), "offline", StringComparison.OrdinalIgnoreCase);
+            string offlineText = args.GetTrimmedString("offline");
+            bool offline = string.Equals(offlineText, "offline", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(offlineText, "true", StringComparison.OrdinalIgnoreCase);
             var request = Client.List(offline, true);
             var error = WaitForPackageRequest(request, "list packages");
             if (error != null)
@@ -87,20 +89,20 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Removes an installed package by package name.
+        /// Removes an installed package by package name (<c>package-remove</c>).
         /// </summary>
-        /// <param name="args">The package name to remove.</param>
-        /// <returns>A confirmation line or Package Manager error.</returns>
-        private static string PackageRemoveCommand(string args)
+        /// <param name="args">Validated command arguments carrying required <c>packageName</c>.</param>
+        /// <returns>A confirmation line (with post-compile report when deferred) or Package Manager error.</returns>
+        internal static string PackageRemoveCommand(ConduitArgs args)
         {
-            var packageName = (args ?? string.Empty).Trim().Trim('"');
+            string packageName = args.GetTrimmedString("packageName");
             if (string.IsNullOrWhiteSpace(packageName))
             {
                 return "Usage: package-remove <packageName>";
             }
 
-            var request = Client.Remove(packageName);
-            var error = WaitForPackageRequest(request, "remove package");
+            RemoveRequest request = Client.Remove(packageName);
+            string error = WaitForPackageRequest(request, "remove package");
             if (error != null)
             {
                 return error;
@@ -108,23 +110,23 @@ namespace ItsRenji.Conduit
 
             // Removing a package rewrites the assembly set, so a compile and domain reload follow it, the
             // same as package-add. Withhold the response until they settle.
-            var removed = "Removed package " + packageName + ".";
-            if (TryDeferUntilReload("__deferred-note " + removed))
+            string removed = "Removed package " + packageName + ".";
+            if (TryDeferWithReloadNote(removed))
             {
-                return string.Empty; // withheld; CompletePendingDeferred writes the real result post-reload
+                return string.Empty;
             }
 
             return removed;
         }
 
         /// <summary>
-        /// Searches the Unity package registry and filters results locally for the requested query.
+        /// Searches the Unity package registry and filters results locally for the requested query (<c>package-search</c>).
         /// </summary>
-        /// <param name="args">The package search text.</param>
+        /// <param name="args">Validated command arguments carrying required <c>query</c>.</param>
         /// <returns>A compact JSON array of matching package info.</returns>
-        private static string PackageSearchCommand(string args)
+        internal static string PackageSearchCommand(ConduitArgs args)
         {
-            var query = (args ?? string.Empty).Trim().Trim('"');
+            string query = args.GetTrimmedString("query");
             if (string.IsNullOrWhiteSpace(query))
             {
                 return "Usage: package-search <query>";
@@ -218,38 +220,6 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-            /// <summary>
-        /// Routes the Package verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchPackage(string verb, string command, string[] parts)
-        {
-            if (verb == "package-add")
-            {
-                return PackageAddCommand(GetCommandRemainder(command, parts[0]));
-            }
 
-            if (verb == "package-list")
-            {
-                return PackageListCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "package-remove")
-            {
-                return PackageRemoveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "package-search")
-            {
-                return PackageSearchCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
-        }
     }
 }

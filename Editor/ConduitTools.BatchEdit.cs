@@ -65,33 +65,29 @@ namespace ItsRenji.Conduit
         #region Batch Edit Command
 
         /// <summary>
-        /// Validates and applies a JSON batch of exact-string edits. EVERY edit is resolved against its
-        /// file's ORIGINAL content before a single byte is written, so one failure anywhere refuses the
-        /// whole batch with nothing changed. On success the response is withheld until the one resulting
-        /// compile and domain reload settle, then returns the per-edit evidence plus the post-compile report:
-        /// every edit's diff, or one line per edit when the report section asks for a summary. A refusal
-        /// reads the same whichever report was asked for.
+        /// Validates and applies a JSON batch of exact-string C# edits (<c>udon-batch-edit</c>). Every edit
+        /// is resolved against its file's original content before a single byte is written, so one failure
+        /// anywhere refuses the whole batch with nothing changed. On success the response is withheld until
+        /// the single resulting compile and domain reload settle, returning per-edit evidence plus the
+        /// post-compile report.
         /// </summary>
-        /// <param name="args">
-        /// Optionally pipe-prefixed JSON array [{"file_path","old_string","new_string","replace_all"?}, ...], or the
-        /// project path of a .json file holding one, optionally followed by a report section, "| full" or "| summary".
-        /// </param>
+        /// <param name="args">Validated command arguments carrying required <c>edits</c> (array or project <c>.json</c> path) and optional <c>report</c> (<c>full</c> or <c>summary</c>).</param>
         /// <returns>Per-edit evidence and the post-compile report, or a precise refusal.</returns>
-        private static string UdonBatchEditCommand(string args)
+        internal static string UdonBatchEditCommand(ConduitArgs args)
         {
             return RunBatchEdit("udon-batch-edit", args, false);
         }
 
         /// <summary>
-        /// The shared batch edit: parses, validates every edit against its file's original content, then writes
+        /// The shared batch edit engine: validates every edit against its file's original content, then writes
         /// the batch through file history. C# batches end in one script compile and are refused in Play Mode;
-        /// shader batches end in a synchronous import and the shader compiler's verdict, in any editor state.
+        /// shader batches end in a synchronous import and the shader compiler's verdict in any editor state.
         /// </summary>
-        /// <param name="verb">The calling verb, named in usage text, refusals and history.</param>
-        /// <param name="args">The verb's arguments, as UdonBatchEditCommand describes them.</param>
-        /// <param name="shaderSources">True for shader-batch-edit, false for udon-batch-edit.</param>
+        /// <param name="verb">The calling verb, named in usage text, refusals, and history.</param>
+        /// <param name="args">Validated command arguments carrying <c>edits</c> and optional <c>report</c>.</param>
+        /// <param name="shaderSources">True for <c>shader-batch-edit</c>, false for <c>udon-batch-edit</c>.</param>
         /// <returns>Per-edit evidence and the verdict, or a precise refusal.</returns>
-        private static string RunBatchEdit(string verb, string args, bool shaderSources)
+        private static string RunBatchEdit(string verb, ConduitArgs args, bool shaderSources)
         {
             if (!shaderSources)
             {
@@ -99,30 +95,43 @@ namespace ItsRenji.Conduit
                 if (playModeRefusal != null) return playModeRefusal;
             }
 
-            // The signature is "<verb> <| edits> [| report:full|summary]", so the MCP layer sends the JSON
-            // verbatim with any report section after it; a raw hand-typed call without the leading pipe is
-            // accepted too.
-            string payload = (args ?? string.Empty).Trim();
-            if (payload.StartsWith("|", StringComparison.Ordinal))
+            string report = args.GetNonEmptyString("report", BATCH_REPORT_FULL);
+            if (report != BATCH_REPORT_FULL && report != BATCH_REPORT_SUMMARY)
             {
-                payload = payload.Substring(1).Trim();
+                return "Unknown report '" + report + "' after the edits: use full or summary. Nothing was written.";
             }
 
-            if (payload.Length == 0)
+            string usage = "Usage: " + verb + " <edits> [report:full|summary]  where edits is [{\"file_path\",\"old_string\",\"new_string\",\"replace_all\"?}, ...] or the project path of a .json file holding that array, written by hand with the agent's own file tool";
+            JToken editsToken = args.GetToken("edits");
+            if (editsToken == null || editsToken.Type == JTokenType.Null)
             {
-                return "Usage: " + verb + " | <edits> [| report:full|summary]  where edits is [{\"file_path\",\"old_string\",\"new_string\",\"replace_all\"?}, ...] or the project path of a .json file holding that array, written by hand with the agent's own file tool";
-            }
-
-            string reportError = SplitBatchEditReport(payload, out string editsJson, out string report);
-            if (reportError != null)
-            {
-                return reportError;
+                return usage;
             }
 
             List<BatchEditSpec> edits;
             try
             {
-                edits = ParseBatchEditPayload(ReadBatchEditPayload(editsJson), shaderSources);
+                JArray array;
+                if (editsToken is JArray directArray)
+                {
+                    array = directArray;
+                }
+                else if (editsToken.Type == JTokenType.String)
+                {
+                    string rawEdits = (string)editsToken;
+                    if (string.IsNullOrWhiteSpace(rawEdits))
+                    {
+                        return usage;
+                    }
+
+                    array = JArray.Parse(ReadBatchEditPayload(rawEdits));
+                }
+                else
+                {
+                    return "Invalid edits: expected a non-empty array of edit objects or a project .json file path. Nothing was written.";
+                }
+
+                edits = ParseBatchEditPayload(array, shaderSources);
             }
             catch (Exception ex)
             {
@@ -328,10 +337,10 @@ namespace ItsRenji.Conduit
                 ArmAutoCompileRestoreFallback();
             }
 
-            if (TryDeferUntilReload("__deferred-note " + summary))
+            if (TryDeferWithReloadNote(summary))
             {
                 CompilationPipeline.RequestScriptCompilation();
-                return string.Empty; // Withheld; the deferred completion returns the summary plus the post-compile report.
+                return string.Empty;
             }
 
             CompilationPipeline.RequestScriptCompilation();
@@ -416,17 +425,17 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Parses and strictly validates the edits payload. Its keys are the ones an agent's own edit tools use
-        /// (file_path, old_string, new_string, replace_all), and unknown keys are refused by name so a typo fails
-        /// loudly instead of silently sending an edit with an empty search string.
+        /// Validates a parsed <see cref="JArray"/> of batch edits without string re-serialization. Its keys are
+        /// the ones an agent's own edit tools use (<c>file_path</c>, <c>old_string</c>, <c>new_string</c>,
+        /// <c>replace_all</c>), and unknown keys are refused by name so a typo fails loudly instead of silently
+        /// sending an edit with an empty search string.
         /// </summary>
-        /// <param name="payload">The JSON array text.</param>
-        /// <param name="shaderSources">True for shader-batch-edit, which takes shader sources and refuses C#.</param>
+        /// <param name="array">Parsed JSON array of edit objects.</param>
+        /// <param name="shaderSources">True for <c>shader-batch-edit</c>, which takes shader sources and refuses C#.</param>
         /// <returns>The validated edit list, in payload order.</returns>
-        private static List<BatchEditSpec> ParseBatchEditPayload(string payload, bool shaderSources)
+        private static List<BatchEditSpec> ParseBatchEditPayload(JArray array, bool shaderSources)
         {
-            JArray array = JArray.Parse(payload);
-            if (array.Count == 0)
+            if (array == null || array.Count == 0)
             {
                 throw new InvalidOperationException("the edits array is empty.");
             }
@@ -513,48 +522,6 @@ namespace ItsRenji.Conduit
             return edits;
         }
 
-        /// <summary>
-        /// Takes the optional report section off the end of the payload. The edits are raw JSON whose strings
-        /// may hold a pipe, so the section is read only from the very end and only when the text before it
-        /// closes the array or names a .json file: a JSON array always ends in ']', so a payload ending in one is
-        /// taken whole and no valid payload can be misread. An empty section reads as an omitted one.
-        /// </summary>
-        /// <param name="payload">Everything after the leading pipe.</param>
-        /// <param name="editsJson">Receives the edits JSON.</param>
-        /// <param name="report">Receives the report mode, full unless the section asks for summary.</param>
-        /// <returns>Null when the payload splits cleanly, otherwise the refusal.</returns>
-        private static string SplitBatchEditReport(string payload, out string editsJson, out string report)
-        {
-            editsJson = payload;
-            report = BATCH_REPORT_FULL;
-
-            string trimmed = payload.TrimEnd();
-            int pipe = trimmed.LastIndexOf('|');
-            if (pipe < 0 || trimmed.EndsWith("]", StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            string head = trimmed.Substring(0, pipe).TrimEnd();
-            if (!head.EndsWith("]", StringComparison.Ordinal) && !head.TrimEnd('"').EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-            {
-                return null;
-            }
-
-            string section = trimmed.Substring(pipe + 1).Trim();
-            if (section.Length > 0 && section != BATCH_REPORT_FULL && section != BATCH_REPORT_SUMMARY)
-            {
-                return "Unknown report '" + section + "' after the edits: use full or summary. Nothing was written.";
-            }
-
-            editsJson = head;
-            if (section.Length > 0)
-            {
-                report = section;
-            }
-
-            return null;
-        }
 
         #endregion
 

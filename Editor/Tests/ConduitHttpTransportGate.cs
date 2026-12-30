@@ -131,6 +131,13 @@ namespace ItsRenji.Conduit.Tests
         /// <param name="chunked">True to send without a declared length.</param>
         /// <param name="timeoutMs">Client timeout.</param>
         /// <returns>The reply.</returns>
+        internal static byte[] JsonCommandBytes(string verb, JObject arguments = null)
+        {
+            var payload = new JObject { ["verb"] = verb };
+            if (arguments != null) payload["arguments"] = arguments;
+            return Encoding.UTF8.GetBytes(payload.ToString(Newtonsoft.Json.Formatting.None));
+        }
+
         internal static Reply Send(
             Descriptor descriptor,
             string method,
@@ -139,7 +146,8 @@ namespace ItsRenji.Conduit.Tests
             string token,
             byte[] body,
             bool chunked,
-            int timeoutMs)
+            int timeoutMs,
+            string contentType = "application/json")
         {
             try
             {
@@ -152,6 +160,7 @@ namespace ItsRenji.Conduit.Tests
 
                 if (body != null)
                 {
+                    if (contentType != null) request.ContentType = contentType;
                     if (chunked) request.SendChunked = true;
                     else request.ContentLength = body.Length;
 
@@ -191,13 +200,14 @@ namespace ItsRenji.Conduit.Tests
         /// <param name="descriptor">Connection facts.</param>
         /// <param name="command">Command line.</param>
         /// <returns>The reply, or a timeout reply.</returns>
-        private static Reply SendCommandPumped(Descriptor descriptor, string command)
+        private static Reply SendCommandPumped(Descriptor descriptor, string verb, JObject arguments = null)
         {
             Reply reply = null;
+            var payload = JsonCommandBytes(verb, arguments);
             var worker = new Thread(() =>
             {
                 reply = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
-                    Encoding.UTF8.GetBytes(command), false, PUMPED_TIMEOUT_MS);
+                    payload, false, PUMPED_TIMEOUT_MS);
             });
 
             worker.IsBackground = true;
@@ -258,19 +268,25 @@ namespace ItsRenji.Conduit.Tests
         /// <param name="sessionId">Client session.</param>
         /// <param name="requestId">Client request id.</param>
         /// <returns>The reply.</returns>
-        internal static Reply SendDurable(Descriptor descriptor, string command, string sessionId, string requestId)
+        internal static Reply SendDurable(
+            Descriptor descriptor,
+            string verb,
+            JObject arguments,
+            string sessionId,
+            string requestId)
         {
             try
             {
                 var request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + descriptor.Port + "/command");
                 request.Method = "POST";
+                request.ContentType = "application/json";
                 request.Timeout = DIRECT_TIMEOUT_MS;
                 request.Headers.Add("X-Conduit-Project", descriptor.Identity);
                 request.Headers.Add("Authorization", "Bearer " + descriptor.Token);
                 request.Headers.Add("Mcp-Session-Id", sessionId);
                 request.Headers.Add("X-Conduit-Request-Id", requestId);
 
-                var body = Encoding.UTF8.GetBytes(command);
+                var body = JsonCommandBytes(verb, arguments);
                 request.ContentLength = body.Length;
                 using (var stream = request.GetRequestStream()) stream.Write(body, 0, body.Length);
 
@@ -399,7 +415,7 @@ namespace ItsRenji.Conduit.Tests
             // deliberately does not pump the drain here, so a reply arriving at all is proof the verb was
             // never parked for a tick that is not coming. Before it was routed as thread free, this timed out.
             var busyStatus = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
-                Encoding.UTF8.GetBytes("status"), false, DIRECT_TIMEOUT_MS);
+                JsonCommandBytes("status"), false, DIRECT_TIMEOUT_MS);
             ok &= Check(report, "status answers without the main thread",
                 busyStatus.Status == 200
                     && busyStatus.Body.IndexOf("isUdonSharpCreatePending", StringComparison.Ordinal) >= 0
@@ -409,7 +425,7 @@ namespace ItsRenji.Conduit.Tests
             // Its JSON twin has to answer the same way, or the pair splits into one verb that survives a busy
             // editor and one that does not, which is the worse failure: a caller cannot tell which it holds.
             var busyState = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
-                Encoding.UTF8.GetBytes("editor-application-get-state"), false, DIRECT_TIMEOUT_MS);
+                JsonCommandBytes("editor-application-get-state"), false, DIRECT_TIMEOUT_MS);
             ok &= Check(report, "editor-application-get-state answers without the main thread",
                 busyState.Status == 200
                     && busyState.Body.IndexOf("timeSinceStartup", StringComparison.Ordinal) >= 0
@@ -449,14 +465,20 @@ namespace ItsRenji.Conduit.Tests
             var wrongRoute = Send(descriptor, "GET", "/nope", descriptor.Identity, descriptor.Token, null, false, DIRECT_TIMEOUT_MS);
             ok &= Check(report, "unknown endpoint", wrongRoute.Status == 404, wrongRoute.Status + " " + wrongRoute.Body);
 
+            var plainTextRefused = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
+                Encoding.UTF8.GetBytes("ping"), false, DIRECT_TIMEOUT_MS, "text/plain");
+            ok &= Check(report, "non-JSON Content-Type on /command is refused",
+                plainTextRefused.Status == 415 && plainTextRefused.Body.Contains("content_type_refused"),
+                plainTextRefused.Status + " " + Outcome(plainTextRefused.Body));
+
             // Declared length and chunked are separate paths: a chunked body declares no length up front, so
-            // the declared-length check cannot be the only one.
+            // the declared-length check cannot be the only one.Transport cap is 8 MiB for batch payloads.
             var oversize = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
-                new byte[300 * 1024], false, DIRECT_TIMEOUT_MS);
+                new byte[9 * 1024 * 1024], false, DIRECT_TIMEOUT_MS);
             ok &= Check(report, "declared body over cap", oversize.Status == 413, oversize.Status + " " + oversize.Body);
 
             var chunkedOversize = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
-                new byte[640 * 1024], true, DIRECT_TIMEOUT_MS);
+                new byte[9 * 1024 * 1024], true, DIRECT_TIMEOUT_MS);
             ok &= Check(report, "chunked body over cap", chunkedOversize.Status == 413, chunkedOversize.Status + " " + chunkedOversize.Body);
 
             // Strict decoding: a replacement character would change the command that gets run.
@@ -471,41 +493,34 @@ namespace ItsRenji.Conduit.Tests
             // Durable verbs need caller identity. Without it two clients share one idempotency namespace and
             // a retry cannot be told from a second deliberate call, so it is refused rather than defaulted.
             var durableNoIdentity = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
-                Encoding.UTF8.GetBytes("console-clear-logs"), false, DIRECT_TIMEOUT_MS);
+                JsonCommandBytes("console-clear-logs"), false, DIRECT_TIMEOUT_MS);
             ok &= Check(report, "durable verb without caller identity",
                 durableNoIdentity.Status == 400 && durableNoIdentity.Body.Contains("caller_identity_required"),
                 durableNoIdentity.Status + " " + Outcome(durableNoIdentity.Body));
 
-            // An editor-state verb is job-aware: it parks its job for the reload it causes and is finished
-            // from the lifecycle callback, so it takes the ordinary durable path rather than being refused
-            // outright. Sent WITHOUT caller identity, which settles the routing at the identity check - a
-            // refused verb answers 409 before admission is reached, a durable one answers 400 here - and
-            // proves it without entering play mode.
             var lifecycle = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
-                Encoding.UTF8.GetBytes("play"), false, DIRECT_TIMEOUT_MS);
+                JsonCommandBytes("play"), false, DIRECT_TIMEOUT_MS);
             ok &= Check(report, "an editor-state verb takes the durable path, not a refusal",
                 lifecycle.Status == 400 && lifecycle.Body.Contains("caller_identity_required"),
                 lifecycle.Status + " " + Outcome(lifecycle.Body));
 
-            // The durable lifecycle: admit once, retry onto the same job, reuse the id for different work and
-            // be refused, and collect the stored result afterwards.
             var session = "gate-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-            var admitted = SendDurable(descriptor, "console-clear-logs", session, "req-1");
+            var admitted = SendDurable(descriptor, "console-clear-logs", null, session, "req-1");
             var jobId = JobIdOf(admitted.Body);
             ok &= Check(report, "durable admission", admitted.Status == 202 && jobId != null,
                 admitted.Status + " " + Outcome(admitted.Body));
 
-            var retried = SendDurable(descriptor, "console-clear-logs", session, "req-1");
+            var retried = SendDurable(descriptor, "console-clear-logs", null, session, "req-1");
             ok &= Check(report, "retry resolves onto the same job",
                 (retried.Status == 202 || retried.Status == 200) && JobIdOf(retried.Body) == jobId,
                 retried.Status + " " + Outcome(retried.Body) + " sameJob=" + (JobIdOf(retried.Body) == jobId));
 
-            var conflicted = SendDurable(descriptor, "mcp-refresh-tools", session, "req-1");
+            var conflicted = SendDurable(descriptor, "mcp-refresh-tools", null, session, "req-1");
             ok &= Check(report, "same request id for different work conflicts",
                 conflicted.Status == 409 && conflicted.Body.Contains("idempotency_conflict"),
                 conflicted.Status + " " + Outcome(conflicted.Body));
 
-            var second = SendDurable(descriptor, "console-clear-logs", session, "req-2");
+            var second = SendDurable(descriptor, "console-clear-logs", null, session, "req-2");
             ok &= Check(report, "a deliberate repeat is a new job",
                 second.Status == 202 && JobIdOf(second.Body) != jobId,
                 second.Status + " " + Outcome(second.Body));
@@ -566,7 +581,7 @@ namespace ItsRenji.Conduit.Tests
                 var thread = new Thread(() =>
                 {
                     var reply = Send(descriptor, "POST", "/command", descriptor.Identity, descriptor.Token,
-                        Encoding.UTF8.GetBytes("ping"), false, BURST_TIMEOUT_MS);
+                        JsonCommandBytes("ping"), false, BURST_TIMEOUT_MS);
                     statuses[slot] = reply.Status;
                 });
 

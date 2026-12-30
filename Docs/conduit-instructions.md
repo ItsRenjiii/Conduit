@@ -6,8 +6,8 @@ engineer wrote all of it. This is about form and rigour, not architecture - matc
 the conventions already present in the files you touch.
 
 **Conduit's own source verbs are the PROTECTED path, and nothing else is.** Every write through
-`udon-batch-edit`, `script-update-or-create`, `shader-batch-edit` and `shader-update-or-create` is
-versioned as it happens, and `file-history` and
+`udon-batch-edit`, `script-update-or-create`, `script-update-or-create-batch`, `shader-batch-edit` and
+`shader-update-or-create` is versioned as it happens, and `file-history` and
 `file-restore` read it back or put it back - with the time, the operation and which agent made it. A
 shell redirect or a native write leaves no version at all: Unity never held the previous bytes, so once
 they are overwritten nothing anywhere can recover them. Reach for the verb because it is the only write
@@ -271,7 +271,7 @@ this decision for you, and every subject file states its own boundary at the top
 - **`conduit-bridge-authoring.md`** - The RULES for writing Conduit's own code, and nothing describing what that code currently does: the contract every command must meet, how a blocking verb answers and survives a domain reload, how work outliving its own call reports back, the traps in writing values and references, and how a change reaches a connected client. Use when adding or changing a Conduit bridge command or the MCP server. Do not use to look up what an existing verb accepts, which the catalogue publishes from the verb's own signature, or how a class works, which is that class's summary.
 - **`conduit-todo.md`** - The Conduit backlog, and ONLY what is unfinished: open bridge bugs, undiagnosed conditions, unanswered questions, and wanted verbs. Use when picking up work on Conduit itself, or when one of the known open conditions appears while working. Do not use for ordinary project work.
 - **`conduit-doc-style.md`** - House rules for writing the Conduit convention documents themselves: what belongs in the injected index versus a subject file, bullet length, keeping the discriminator and cutting the narration, and deleting resolved entries. Use when adding to, editing, or reorganising any conduit-*.md file. Do not use when merely reading them.
-- **`conduit-guide.md`** - User and setup guide for the Conduit Unity window: opening ItsRenji/Conduit, connecting Claude Desktop, Cursor, Antigravity, Codex, and OpenCode, what each card button and status chip means, where skills and hooks live, how automatic skill/hook syncing works, and configuring the File History storage budget. Use when helping a user set up or use Conduit. Do not use for authoring Conduit bridge code, which is conduit-bridge-authoring.
+- **`conduit-guide.md`** - User and setup guide for the Conduit Unity window: opening ItsRenji/Conduit, connecting Claude Desktop, Cursor, Antigravity, Codex, and OpenCode, what each card button and status chip means, where skills and hooks live, how automatic skill/hook syncing works, configuring the File History storage budget, and troubleshooting connection or sync issues. Use when helping a user set up, operate, or troubleshoot Conduit. Do not use for authoring Conduit bridge code, which is conduit-bridge-authoring.
 <!-- CONDUIT-SUBJECTS:END -->
 
 The block above is GENERATED from `ConduitSkills.Subjects`, which is the single registration point for a
@@ -317,8 +317,7 @@ authoritative: where there is no skill to invoke, you are still required to read
   runs against the truncated path and reports success having done nothing, or edits the wrong file. Prefer
   the dedicated Edit / Write / Grep / Glob tools, which take a path as one value and cannot split it. When
   shell genuinely is the right tool, quote every expansion (`"$f"`) and pair `grep -rlZ` with `xargs -0`.
-- **A path containing a space is safe through the typed MCP tools.** The top-level tokenizer is
-  quote-aware and the verbs that subdivide a pipe section parse it from the right, so
-  a path such as `D:/Worlds/My Project/Temp/board.png` arrives whole. When hand-typing a RAW bridge command, quote a
-  spaced value (`reimport "Assets/Scenes/Drink System.unity"`), because an unquoted space still separates
-  two arguments.
+- **Paths and values containing spaces, pipes, backslashes, or quotes are safe through every MCP tool and
+  `conduit-run`.** Arguments travel end-to-end as structured JSON properties with no pipe-delimited command
+  string in between, so paths such as `D:/Worlds/My Project/Temp/board.png` and strings containing `|` or
+  `\` arrive verbatim.

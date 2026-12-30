@@ -48,36 +48,33 @@ namespace ItsRenji.Conduit
         #region Shader Commands
 
         /// <summary>
-        /// Exact-string edits across shader sources, with the batch contract of udon-batch-edit: every edit
-        /// resolved before anything is written, the read-before-edit gate, and versioned history. Instead of a
-        /// script compile it imports the edited files and returns the shader verdict for every shader the
-        /// import reached, including the shaders that use an edited include.
+        /// Exact-string edits across shader sources (<c>shader-batch-edit</c>), with the batch contract of
+        /// <c>udon-batch-edit</c>: every edit resolved before anything is written, the read-before-edit gate,
+        /// and versioned history. Instead of a script compile it imports the edited files and returns the
+        /// shader verdict for every shader the import reached, including shaders that use an edited include.
         /// </summary>
-        /// <param name="args">Pipe-prefixed edits array or .json path, optionally followed by a report section.</param>
+        /// <param name="args">Validated command arguments carrying required <c>edits</c> and optional <c>report</c>.</param>
         /// <returns>Per-edit evidence and the shader verdict, or a precise refusal.</returns>
-        private static string ShaderBatchEditCommand(string args)
+        internal static string ShaderBatchEditCommand(ConduitArgs args)
         {
             return RunBatchEdit("shader-batch-edit", args, true);
         }
 
         /// <summary>
-        /// Creates or overwrites one shader source file, retaining the previous version in file history, then
-        /// imports it and returns the shader verdict. Byte-identical requests are refused.
+        /// Creates or overwrites one shader source file (<c>shader-update-or-create</c>), retaining the previous
+        /// version in file history, then imports it and returns the shader compiler verdict. Byte-identical
+        /// requests return without writing or importing. Works in Play Mode.
         /// </summary>
-        /// <param name="args">Asset path, then everything after the first pipe as the file content.</param>
+        /// <param name="args">Validated command arguments carrying required <c>assetPath</c> and verbatim <c>content</c>.</param>
         /// <returns>The write evidence and shader verdict, or a validation error.</returns>
-        private static string ShaderUpdateOrCreateCommand(string args)
+        internal static string ShaderUpdateOrCreateCommand(ConduitArgs args)
         {
-            // Split on the first pipe only: shader source contains '|' in logical and bitwise expressions.
-            int pipeIndex = args.IndexOf('|');
-            if (pipeIndex < 0) return "Usage: shader-update-or-create <assetPath> | <content>";
-
-            string assetPath = NormalizeAssetPath(args.Substring(0, pipeIndex));
-
-            // Same trimming as script-update-or-create: the separator's whitespace goes, a trailing newline
-            // stays, so a written file ends exactly as a hand-authored one does.
-            string content = args.Substring(pipeIndex + 1).TrimStart().TrimEnd(' ', '\t');
-            if (content.Length == 0) return "Usage: shader-update-or-create <assetPath> | <content>";
+            string assetPath = NormalizeAssetPath(args.GetString("assetPath"));
+            string content = args.GetString("content");
+            if (string.IsNullOrEmpty(assetPath) || string.IsNullOrWhiteSpace(content))
+            {
+                return "Usage: shader-update-or-create <assetPath> <content>";
+            }
 
             if (!IsShaderSourceFile(assetPath))
             {

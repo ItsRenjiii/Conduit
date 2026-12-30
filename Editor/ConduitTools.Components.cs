@@ -24,30 +24,33 @@ namespace ItsRenji.Conduit
     internal static partial class ConduitBridge
     {
 
+        #region Component Commands
+
         /// <summary>
         /// Adds a component type to a target GameObject.
         /// </summary>
-        /// <param name="args">Pipe-separated GameObject target and component type name.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>typeName</c>.</param>
         /// <returns>A JSON component reference or a validation error.</returns>
-        private static string GameObjectComponentAddCommand(string args)
+        internal static string GameObjectComponentAddCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            var targetSpec = args.GetString("target");
+            var typeName = args.GetTrimmedString("typeName");
+            if (string.IsNullOrWhiteSpace(targetSpec) || typeName.Length == 0)
             {
-                return "Usage: gameobject-component-add <target> | <typeName>";
+                return "Usage: gameobject-component-add <target> <typeName>";
             }
 
             GameObject gameObject;
-            var error = TryFindGameObject(sections[0], out gameObject);
+            var error = TryFindGameObject(targetSpec, out gameObject);
             if (error != null)
             {
                 return error;
             }
 
-            var type = FindTypeLoose(sections[1]);
+            var type = FindTypeLoose(typeName);
             if (type == null || !typeof(Component).IsAssignableFrom(type))
             {
-                return "Component type not found: " + sections[1];
+                return "Component type not found: " + typeName;
             }
 
             RecordCompleteUndo(gameObject, "Add Component");
@@ -73,18 +76,17 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Destroys a component selected by type, index, or instance ID.
         /// </summary>
-        /// <param name="args">Pipe-separated GameObject target and component selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>component</c>.</param>
         /// <returns>A confirmation line or a validation error.</returns>
-        private static string GameObjectComponentDestroyCommand(string args)
+        internal static string GameObjectComponentDestroyCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("target") || !args.HasNonEmpty("component"))
             {
-                return "Usage: gameobject-component-destroy <target> | <component>";
+                return "Usage: gameobject-component-destroy <target> <component>";
             }
 
             Component component;
-            var error = ResolveComponentFromSections(sections, out component);
+            var error = ResolveTargetComponent(args, out component);
             if (error != null)
             {
                 return error;
@@ -102,12 +104,12 @@ namespace ItsRenji.Conduit
         /// A missing component has neither a type nor a usable index, so it cannot be addressed through
         /// gameobject-component-destroy, and Unity refuses to save a prefab that still contains one.
         /// </summary>
-        /// <param name="args">GameObject target, in the active scene or an open prefab stage.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> in a loaded scene or open prefab stage.</param>
         /// <returns>The removed count and the objects it came from, or a validation error.</returns>
-        private static string GameObjectRemoveMissingScriptsCommand(string args)
+        internal static string GameObjectRemoveMissingScriptsCommand(ConduitArgs args)
         {
             GameObject gameObject;
-            var error = TryFindGameObject(args, out gameObject);
+            var error = TryFindGameObject(args.GetString("target"), out gameObject);
             if (error != null)
             {
                 return error;
@@ -150,20 +152,20 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Reads a component's reference metadata, its editor JSON serialization, and its serialized properties.
+        /// Reads a component's reference metadata, its corrected editor JSON serialization, its serialized
+        /// properties, and its UnityEvent persistent calls.
         /// </summary>
-        /// <param name="args">Pipe-separated GameObject target and component selector.</param>
-        /// <returns>A compact JSON component payload.</returns>
-        private static string GameObjectComponentGetCommand(string args)
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>component</c>.</param>
+        /// <returns>A compact JSON component payload, or a lookup error.</returns>
+        internal static string GameObjectComponentGetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("target") || !args.HasNonEmpty("component"))
             {
-                return "Usage: gameobject-component-get <target> | <component>";
+                return "Usage: gameobject-component-get <target> <component>";
             }
 
             Component component;
-            var error = ResolveComponentFromSections(sections, out component);
+            var error = ResolveTargetComponent(args, out component);
             if (error != null)
             {
                 return error;
@@ -177,13 +179,13 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Lists loaded component types assignable to UnityEngine.Component.
+        /// Lists loaded non-abstract component types assignable to <see cref="Component"/>.
         /// </summary>
-        /// <param name="args">Optional case-insensitive type-name filter.</param>
+        /// <param name="args">Typed arguments carrying optional case-insensitive <c>filter</c>.</param>
         /// <returns>A compact JSON array of component type names.</returns>
-        private static string GameObjectComponentListAllCommand(string args)
+        internal static string GameObjectComponentListAllCommand(ConduitArgs args)
         {
-            var filter = (args ?? string.Empty).Trim().Trim('"');
+            var filter = args.GetTrimmedString("filter");
             var names = new List<string>();
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
@@ -191,6 +193,10 @@ namespace ItsRenji.Conduit
                 try
                 {
                     types = assembly.GetTypes();
+                }
+                catch (ReflectionTypeLoadException ex)
+                {
+                    types = ex.Types;
                 }
                 catch
                 {
@@ -205,21 +211,22 @@ namespace ItsRenji.Conduit
                     }
 
                     if (!string.IsNullOrEmpty(filter) &&
-                        type.FullName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        (type.FullName == null || type.FullName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) &&
                         type.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0)
                     {
                         continue;
                     }
 
-                    names.Add(type.FullName);
-                    if (names.Count >= DefaultJsonResultLimit)
-                    {
-                        return JsonStringArray(names);
-                    }
+                    names.Add(type.FullName ?? type.Name);
                 }
             }
 
             names.Sort(StringComparer.OrdinalIgnoreCase);
+            if (names.Count > DefaultJsonResultLimit)
+            {
+                names.RemoveRange(DefaultJsonResultLimit, names.Count - DefaultJsonResultLimit);
+            }
+
             return JsonStringArray(names);
         }
 
@@ -230,12 +237,12 @@ namespace ItsRenji.Conduit
         /// one) so a caller can pick an exact selector for component-get / -modify / set-reference instead of
         /// guessing. A missing-script slot is reported with its index so it can still be addressed.
         /// </summary>
-        /// <param name="args">A GameObject path, name, or instance id.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
         /// <returns>A compact JSON object with the owning GameObject and its ordered component list.</returns>
-        private static string GameObjectComponentListCommand(string args)
+        internal static string GameObjectComponentListCommand(ConduitArgs args)
         {
             GameObject gameObject;
-            var error = TryFindGameObject(args, out gameObject);
+            var error = TryFindGameObject(args.GetString("target"), out gameObject);
             if (error != null)
             {
                 return error;
@@ -293,25 +300,28 @@ namespace ItsRenji.Conduit
         /// proxies and native engine components (Collider, Rigidbody, RectTransform) and every field is reported
         /// as Unity reads it back.
         /// </summary>
-        /// <param name="args">Pipe-separated GameObject target, component selector, and JSON object.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>component</c>, and <c>json</c>.</param>
         /// <returns>A per-field report of set, unchanged, not applied and unknown fields, or a validation error.</returns>
-        private static string GameObjectComponentModifyCommand(string args)
+        internal static string GameObjectComponentModifyCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("target") || !args.HasNonEmpty("component") || !args.HasNonEmpty("json"))
             {
-                return "Usage: gameobject-component-modify <target> | <component> | <json>";
+                return "Usage: gameobject-component-modify <target> <component> <json>";
             }
 
             Component component;
-            var error = ResolveComponentFromSections(sections, out component);
+            var error = ResolveTargetComponent(args, out component);
             if (error != null)
             {
                 return error;
             }
 
-            return ModifySerializedFields(component, sections[2], "Modify Component");
+            return ModifySerializedFields(component, args.GetString("json"), "Modify Component");
         }
+
+        #endregion
+
+        #region Serialized Field Modification
 
         /// <summary>
         /// Writes a flat <c>{"field": value}</c> payload onto any serialized object field by field, and reports each
@@ -542,23 +552,29 @@ namespace ItsRenji.Conduit
 
 
 
+        #endregion
+
+        #region Component Lookup Helpers
+
         /// <summary>
-        /// Resolves a component from a split command argument array.
+        /// Resolves a component from typed <c>target</c> and <c>component</c> arguments.
         /// </summary>
-        /// <param name="sections">The split command sections containing target and component selector.</param>
-        /// <param name="component">The resolved component.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>component</c>.</param>
+        /// <param name="component">The resolved component on success.</param>
         /// <returns>An error string when lookup fails, otherwise null.</returns>
-        private static string ResolveComponentFromSections(string[] sections, out Component component)
+        private static string ResolveTargetComponent(ConduitArgs args, out Component component)
         {
             component = null;
             GameObject gameObject;
-            var error = TryFindGameObject(sections[0], out gameObject);
+            var error = TryFindGameObject(args.GetString("target"), out gameObject);
             if (error != null)
             {
                 return error;
             }
 
-            return TryFindComponent(gameObject, sections[1], out component);
+            return TryFindComponent(gameObject, args.GetTrimmedString("component"), out component);
         }
+
+        #endregion
     }
 }

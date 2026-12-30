@@ -28,26 +28,27 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Creates a material asset with the requested shader.
         /// </summary>
-        /// <param name="args">Pipe-separated material path and shader name.</param>
+        /// <param name="args">Typed arguments carrying <c>assetPath</c> and <c>shaderName</c>.</param>
         /// <returns>A confirmation line or a validation error.</returns>
-        private static string AssetsMaterialCreateCommand(string args)
+        internal static string AssetsMaterialCreateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            var rawAssetPath = args.GetString("assetPath");
+            var rawShaderName = args.GetTrimmedString("shaderName").Trim('"');
+            if (string.IsNullOrWhiteSpace(rawAssetPath) || string.IsNullOrWhiteSpace(rawShaderName))
             {
-                return "Usage: assets-material-create <assetPath> | <shaderName>";
+                return "Usage: assets-material-create <assetPath> <shaderName>";
             }
 
-            var assetPath = NormalizeAssetPath(sections[0]);
+            var assetPath = NormalizeAssetPath(rawAssetPath);
             if (!assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) || !assetPath.EndsWith(".mat", StringComparison.OrdinalIgnoreCase))
             {
                 return "Material path must be an Assets/*.mat path.";
             }
 
-            var shader = Shader.Find(sections[1].Trim().Trim('"'));
+            var shader = Shader.Find(rawShaderName);
             if (shader == null)
             {
-                return "Shader not found: " + sections[1];
+                return "Shader not found: " + rawShaderName;
             }
 
             EnsureAssetFolder(Path.GetDirectoryName(assetPath));
@@ -61,24 +62,23 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Assigns a texture asset to a named shader texture property on a material asset.
         /// </summary>
-        /// <param name="args">Pipe-separated material path, shader property name, and texture asset path.</param>
+        /// <param name="args">Typed arguments carrying <c>materialPath</c>, <c>propertyName</c>, and <c>texturePath</c>.</param>
         /// <returns>A confirmation line or a validation error.</returns>
-        private static string AssetsMaterialSetTextureCommand(string args)
+        internal static string AssetsMaterialSetTextureCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.Has("materialPath") || !args.Has("propertyName") || !args.Has("texturePath"))
             {
-                return "Usage: assets-material-set-texture <materialPath> | <propertyName> | <texturePath>";
+                return "Usage: assets-material-set-texture <materialPath> <propertyName> <texturePath>";
             }
 
-            var materialPath = NormalizeAssetPath(sections[0]);
+            var materialPath = NormalizeAssetPath(args.GetString("materialPath"));
             var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
             if (material == null)
             {
                 return "Material not found: " + materialPath;
             }
 
-            var propertyName = sections[1].Trim();
+            var propertyName = args.GetTrimmedString("propertyName");
             if (string.IsNullOrWhiteSpace(propertyName))
             {
                 return "Missing shader texture property name.";
@@ -89,7 +89,7 @@ namespace ItsRenji.Conduit
                 return "Material " + materialPath + " does not have shader property " + propertyName + ".";
             }
 
-            var texturePath = NormalizeAssetPath(sections[2]);
+            var texturePath = NormalizeAssetPath(args.GetString("texturePath"));
             var texture = AssetDatabase.LoadAssetAtPath<Texture>(texturePath);
             if (texture == null)
             {
@@ -138,25 +138,24 @@ namespace ItsRenji.Conduit
         /// so the caller can re-wire without a follow-up read.
         /// </para>
         /// </summary>
-        /// <param name="args">Pipe-separated material path, shader name or asset path, and optional keyword list.</param>
+        /// <param name="args">Typed arguments carrying <c>materialPath</c>, <c>shaderNameOrPath</c>, and optional comma-separated <c>keywords</c>.</param>
         /// <returns>An evidence-based report of what carried over, what was dropped, and what is left empty.</returns>
-        private static string AssetsMaterialSetShaderCommand(string args)
+        internal static string AssetsMaterialSetShaderCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("materialPath") || !args.HasNonEmpty("shaderNameOrPath"))
             {
-                return "Usage: assets-material-set-shader <materialPath> | <shaderNameOrPath> [| <keyword,keyword,...>]";
+                return "Usage: assets-material-set-shader <materialPath> <shaderNameOrPath> [keywords]";
             }
 
-            var materialPath = NormalizeAssetPath(sections[0]);
+            var materialPath = NormalizeAssetPath(args.GetString("materialPath"));
             var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
             if (material == null)
             {
                 return "Material not found: " + materialPath;
             }
 
-            // Resolved BEFORE anything mutates, so an unknown shader leaves the material untouched.
-            var shaderToken = sections[1].Trim().Trim('"');
+            // Resolved before anything mutates, so an unknown shader leaves the material untouched.
+            var shaderToken = args.GetTrimmedString("shaderNameOrPath").Trim('"');
             var shader = Shader.Find(shaderToken);
             if (shader == null)
             {
@@ -169,9 +168,10 @@ namespace ItsRenji.Conduit
             }
 
             string[] requestedKeywords = null;
-            if (sections.Length >= 3 && !string.IsNullOrWhiteSpace(sections[2]))
+            var rawKeywords = args.GetTrimmedString("keywords");
+            if (rawKeywords.Length > 0)
             {
-                requestedKeywords = sections[2].Split(',');
+                requestedKeywords = rawKeywords.Split(',');
                 for (var i = 0; i < requestedKeywords.Length; i++)
                 {
                     requestedKeywords[i] = requestedKeywords[i].Trim().Trim('"');
@@ -278,14 +278,15 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Returns compact shader metadata available through Unity's public Shader API.
         /// </summary>
-        /// <param name="args">A shader name or shader asset path.</param>
+        /// <param name="args">Typed arguments carrying <c>shaderNameOrPath</c>.</param>
         /// <returns>A JSON object describing the shader.</returns>
-        private static string AssetsShaderGetDataCommand(string args)
+        internal static string AssetsShaderGetDataCommand(ConduitArgs args)
         {
-            var shader = FindShaderLoose(args);
+            var shaderNameOrPath = args.GetString("shaderNameOrPath");
+            var shader = FindShaderLoose(shaderNameOrPath);
             if (shader == null)
             {
-                return "Shader not found: " + args;
+                return "Shader not found: " + shaderNameOrPath;
             }
 
             return "{\"name\":" + JsonQuote(shader.name) +
@@ -299,11 +300,11 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Lists loaded shaders with optional case-insensitive filtering.
         /// </summary>
-        /// <param name="args">Optional name filter.</param>
+        /// <param name="args">Typed arguments carrying optional <c>filter</c>.</param>
         /// <returns>A compact JSON array of shaders.</returns>
-        private static string AssetsShaderListAllCommand(string args)
+        internal static string AssetsShaderListAllCommand(ConduitArgs args)
         {
-            var filter = (args ?? string.Empty).Trim().Trim('"');
+            var filter = args.GetTrimmedString("filter").Trim('"');
             var shaders = Resources.FindObjectsOfTypeAll<Shader>();
             var builder = new StringBuilder();
             var count = 0;
@@ -427,19 +428,18 @@ namespace ItsRenji.Conduit
         /// field by field through SerializedProperty, and each field is reported as Unity reads it back after the
         /// save and reimport.
         /// </summary>
-        /// <param name="args">Pipe-separated asset path and JSON object.</param>
+        /// <param name="args">Typed arguments carrying <c>assetPath</c> and flat field or property <c>json</c>.</param>
         /// <returns>An evidence-based report of what changed, or an error.</returns>
-        private static string AssetsModifyCommand(string args)
+        internal static string AssetsModifyCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("assetPath") || !args.HasNonEmpty("json"))
             {
-                return "Usage: assets-modify <assetPath> | <json>";
+                return "Usage: assets-modify <assetPath> <json>";
             }
 
             UnityEngine.Object asset;
             string assetPath;
-            var error = TryFindAssetObject(sections[0], out asset, out assetPath);
+            var error = TryFindAssetObject(args.GetString("assetPath"), out asset, out assetPath);
             if (error != null)
             {
                 return error;
@@ -447,7 +447,7 @@ namespace ItsRenji.Conduit
 
             try
             {
-                var payload = UnwrapQuotedJsonSection(sections[1]);
+                var payload = args.GetTrimmedString("json");
 
                 var material = asset as Material;
                 if (material != null)

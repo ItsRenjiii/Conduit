@@ -138,6 +138,57 @@ namespace ItsRenji.Conduit
         #region Starting builds (Worlds and Avatars)
 
         /// <summary>
+        /// Starts a local VRChat SDK bundle build without launching a client or uploading, reporting
+        /// stages and the final verdict to the requesting session.
+        /// </summary>
+        /// <param name="args">Typed arguments carrying <c>sessionId</c> and optional <c>target</c> avatar.</param>
+        /// <returns>What was started, or the reason nothing was started.</returns>
+        internal static string VrcBuildCommand(ConduitArgs args)
+        {
+            return StartVrcBuildOrTest(
+                "vrc-build",
+                "Build",
+                "A bundle was built and is the last build on disk, which vrc-test-last can launch.",
+                "An avatar bundle was built on disk.",
+                args.GetTrimmedString("sessionId"),
+                args.GetTrimmedString("target"));
+        }
+
+        /// <summary>
+        /// Starts a local VRChat SDK build-and-test run, reporting stages and the final verdict to the
+        /// requesting session.
+        /// </summary>
+        /// <param name="args">Typed arguments carrying <c>sessionId</c> and optional <c>target</c> avatar.</param>
+        /// <returns>What was started, or the reason nothing was started.</returns>
+        internal static string VrcBuildTestCommand(ConduitArgs args)
+        {
+            return StartVrcBuildOrTest(
+                "vrc-build-test",
+                "BuildAndTest",
+                "A bundle was built and a test client was launched or reloaded onto it.",
+                "An avatar bundle was built and added to VRChat's local test avatar list.",
+                args.GetTrimmedString("sessionId"),
+                args.GetTrimmedString("target"));
+        }
+
+        /// <summary>
+        /// Reopens the last local VRChat world build on disk in a test client without rebuilding, reporting
+        /// stages and the final verdict to the requesting session.
+        /// </summary>
+        /// <param name="args">Typed arguments carrying <c>sessionId</c>.</param>
+        /// <returns>What was started, or the reason nothing was started.</returns>
+        internal static string VrcTestLastCommand(ConduitArgs args)
+        {
+            return StartVrcBuildOrTest(
+                "vrc-test-last",
+                "TestLastBuild",
+                "The last build on disk was reopened in a test client; nothing was rebuilt.",
+                "Not supported on Avatars.",
+                args.GetTrimmedString("sessionId"),
+                string.Empty);
+        }
+
+        /// <summary>
         /// Starts a local build or build-and-test operation on whichever VRChat SDK (Worlds or Avatars)
         /// is active in this project.
         /// </summary>
@@ -145,18 +196,17 @@ namespace ItsRenji.Conduit
         /// <param name="method">Builder method name (Build, BuildAndTest, or TestLastBuild).</param>
         /// <param name="describesWorldResult">Closing description for Worlds projects.</param>
         /// <param name="describesAvatarResult">Closing description for Avatars projects.</param>
-        /// <param name="rawArgs">Session ID and optional pipe-delimited avatar target.</param>
+        /// <param name="sessionId">Requesting agent session ID.</param>
+        /// <param name="targetArg">Optional avatar target path, name, or instance ID.</param>
         /// <returns>What was started, or the reason nothing was started.</returns>
         private static string StartVrcBuildOrTest(
             string operation,
             string method,
             string describesWorldResult,
             string describesAvatarResult,
-            string rawArgs)
+            string sessionId,
+            string targetArg)
         {
-            string[] sections = SplitPipeArgs(rawArgs ?? string.Empty);
-            string sessionId = sections.Length > 0 ? sections[0].Trim() : string.Empty;
-            string targetArg = sections.Length > 1 ? sections[1].Trim() : string.Empty;
 
             string reachError;
             if (!CanNotifyAgent(sessionId, out reachError))
@@ -296,37 +346,26 @@ namespace ItsRenji.Conduit
         /// Builds and publishes an avatar to VRChat (single-platform or multi-platform), enforcing login,
         /// publish permission, metadata requirements, and the VRChat copyright ownership agreement gate.
         /// </summary>
-        /// <param name="rawArgs">Session ID, optional pipe-delimited target avatar, optional pipe-delimited options JSON.</param>
+        /// <param name="args">Typed arguments carrying <c>sessionId</c>, optional <c>target</c> avatar, and optional <c>optionsJson</c>.</param>
         /// <returns>Start confirmation, copyright agreement prompt, or refusal.</returns>
-        private static string StartVrcAvatarPublish(string rawArgs)
+        internal static string VrcBuildPublishCommand(ConduitArgs args)
         {
-            string[] sections = SplitPipeArgs(rawArgs ?? string.Empty);
-            string sessionId = sections.Length > 0 ? sections[0].Trim() : string.Empty;
-            string targetArg = string.Empty;
-            string optionsRaw = string.Empty;
-
-            if (sections.Length == 2)
-            {
-                string second = sections[1].Trim();
-                if (second.StartsWith("{", StringComparison.Ordinal)) optionsRaw = second;
-                else targetArg = second;
-            }
-            else if (sections.Length >= 3)
-            {
-                targetArg = sections[1].Trim();
-                optionsRaw = sections[2].Trim();
-            }
+            string sessionId = args.GetTrimmedString("sessionId");
+            string targetArg = args.GetTrimmedString("target");
 
             bool multiPlatform = false;
             bool useOverrides = true;
             bool copyrightAgreed = false;
 
-            if (optionsRaw.Length > 0)
+            JObject options;
+            string optionsError;
+            if (!args.TryGetJsonObject("optionsJson", out options, out optionsError))
             {
-                JObject options;
-                try { options = JObject.Parse(optionsRaw); }
-                catch (Exception ex) { return "optionsJson is not a JSON object: " + ex.Message; }
+                return optionsError;
+            }
 
+            if (options != null)
+            {
                 foreach (var prop in options)
                 {
                     switch (prop.Key)
@@ -684,7 +723,7 @@ namespace ItsRenji.Conduit
             if (platforms == null || platforms.Count == 0)
             {
                 return "Refusing multi-platform publish: no platforms are configured in AvatarBuilderSessionState.AvatarPlatforms. "
-                    + "Set platforms first with vrc-avatar-set | {\"platforms\": [\"Windows\", \"Android\"]}.";
+                    + "Set platforms first with vrc-avatar-set ({\"platforms\": [\"Windows\", \"Android\"]}).";
             }
 
             FieldInfo field = builder.GetType().GetField(
@@ -1434,8 +1473,9 @@ namespace ItsRenji.Conduit
         #region Cancel and state
 
         /// <summary>Cancels an in-flight upload on the active VRChat SDK builder and reads back state.</summary>
+        /// <param name="args">Unused arguments payload.</param>
         /// <returns>Before and after upload/build state.</returns>
-        private static string VrcBuildCancelCommand()
+        internal static string VrcBuildCancelCommand(ConduitArgs args)
         {
             object builder;
             bool isAvatarBuilder;
@@ -1475,8 +1515,9 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Reads current build, upload, multi-platform, and Conduit reporting state.</summary>
+        /// <param name="args">Unused arguments payload.</param>
         /// <returns>Formatted status report.</returns>
-        private static string VrcBuildStateCommand()
+        internal static string VrcBuildStateCommand(ConduitArgs args)
         {
             object builder;
             bool isAvatarBuilder;
@@ -1544,62 +1585,5 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-
-        /// <summary>
-        /// Routes the VRChat build-running verbs. Returns null when the verb belongs to another area.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchVrcBuildRun(string verb, string command, string[] parts)
-        {
-            if (verb == "vrc-build")
-            {
-                return StartVrcBuildOrTest(
-                    "vrc-build",
-                    "Build",
-                    "A bundle was built and is the last build on disk, which vrc-test-last can launch.",
-                    "An avatar bundle was built on disk.",
-                    GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-build-test")
-            {
-                return StartVrcBuildOrTest(
-                    "vrc-build-test",
-                    "BuildAndTest",
-                    "A bundle was built and a test client was launched or reloaded onto it.",
-                    "An avatar bundle was built and added to VRChat's local test avatar list.",
-                    GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-build-publish")
-            {
-                return StartVrcAvatarPublish(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-test-last")
-            {
-                return StartVrcBuildOrTest(
-                    "vrc-test-last",
-                    "TestLastBuild",
-                    "The last build on disk was reopened in a test client; nothing was rebuilt.",
-                    "Not supported on Avatars.",
-                    GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "vrc-build-cancel")
-            {
-                return VrcBuildCancelCommand();
-            }
-
-            if (verb == "vrc-build-state")
-            {
-                return VrcBuildStateCommand();
-            }
-
-            return null;
-        }
     }
 }

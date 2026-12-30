@@ -6,11 +6,11 @@ Licensed under the GNU General Public License v3.0. See LICENSE.md in the Condui
 https://www.gnu.org/licenses/gpl-3.0.html
 */
 
-// ProBuilder is an OPTIONAL package, so every line of this file is gated on it being installed. The
+// ProBuilder is an optional package, so every line of this file is gated on it being installed. The
 // define comes from the versionDefines entry in ItsRenji.Conduit.Editor.asmdef, and without the guard a
 // project that never added com.unity.probuilder fails to compile the whole Conduit editor assembly -
-// not merely these verbs. Nothing else in Conduit references ProBuilder types directly; the four seams
-// that mention these verbs by NAME - the dispatcher, the two catalogue blocks and one schema repair -
+// not merely these verbs. Nothing else in Conduit references ProBuilder types directly; the seams that
+// register or describe these verbs by name (ConduitVerbRegistry.Catalog.cs and the catalogue notes)
 // carry the same guard.
 #if CONDUIT_PROBUILDER
 
@@ -285,30 +285,26 @@ namespace ItsRenji.Conduit
         /// what it produced rather than that it produced something. A parent given in the options must be in
         /// that same scene.
         /// </summary>
-        /// <param name="args">Scene, shape name, then an optional JSON options object.</param>
+        /// <param name="args">Typed arguments carrying <c>scene</c>, <c>shape</c>, and optional <c>optionsJson</c>.</param>
         /// <returns>What was created with its counts, or a validation error.</returns>
-        private static string ProBuilderShapeCreateCommand(string args)
+        internal static string ProBuilderShapeCreateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             UnityEngine.SceneManagement.Scene scene;
-            var sceneError = TryResolveRequiredScene(sections.Length > 0 ? sections[0] : string.Empty, out scene);
+            var sceneError = TryResolveRequiredScene(args.GetTrimmedString("scene"), out scene);
             if (sceneError != null) return sceneError;
 
-            var shape = sections.Length > 1 ? sections[1].Trim().ToLowerInvariant() : string.Empty;
+            var shape = args.GetTrimmedString("shape").ToLowerInvariant();
             if (shape.Length == 0)
             {
-                return "Usage: probuilder-shape-create <scene> | <shape> [| optionsJson]. Shapes: cube, plane, "
+                return "Usage: probuilder-shape-create <scene> <shape> [optionsJson]. Shapes: cube, plane, "
                     + "cylinder, prism, stair, curved-stair, door, pipe, cone, arch, sphere, torus, sprite.";
             }
 
-            JObject options = null;
-            if (sections.Length > 2 && sections[2].Trim().Length > 0)
+            JObject options;
+            string optionsError;
+            if (!args.TryGetJsonObject("optionsJson", out options, out optionsError))
             {
-                try { options = JObject.Parse(sections[2]); }
-                catch (Exception parseError)
-                {
-                    return "The options payload is not a JSON object: " + parseError.Message;
-                }
+                return "The options payload is not a JSON object: " + optionsError;
             }
 
             var pivot = string.Equals(
@@ -491,41 +487,32 @@ namespace ItsRenji.Conduit
         /// Builds a shape from a drawn footprint and an extrude depth, which is how a floor plan becomes
         /// geometry, including holes cut clean through it for doorways and windows.
         /// </summary>
-        /// <param name="args">Scene, object name, then the outline corners, then an optional JSON options object. The object lands at the root of that scene.</param>
+        /// <param name="args">Typed arguments carrying <c>scene</c>, <c>name</c>, <c>points</c>, and optional <c>optionsJson</c>. The object lands at the root of that scene.</param>
         /// <returns>What was created with its counts, or a validation error.</returns>
-        private static string ProBuilderPolyCreateCommand(string args)
+        internal static string ProBuilderPolyCreateCommand(ConduitArgs args)
         {
-            // The footprint rides in a PIPE section rather than a token slot: a token argument carrying
-            // spaces and commas is quoted on its way in, and those quotes arrive as part of the value.
-            var sections = SplitCommandSections(args ?? string.Empty);
             UnityEngine.SceneManagement.Scene scene;
-            var sceneError = TryResolveRequiredScene(sections.Length > 0 ? sections[0] : string.Empty, out scene);
+            var sceneError = TryResolveRequiredScene(args.GetTrimmedString("scene"), out scene);
             if (sceneError != null) return sceneError;
 
-            var nameTokens = sections.Length > 1 ? SplitCommandTokens(sections[1], false) : new string[0];
-            var outline = sections.Length > 2 ? sections[2].Trim() : string.Empty;
-            if (nameTokens.Length == 0 || outline.Length == 0)
+            var name = args.GetTrimmedString("name");
+            var outline = args.GetTrimmedString("points");
+            if (name.Length == 0 || outline.Length == 0)
             {
-                return "Usage: probuilder-poly-create <scene> | <name> | <points> [| optionsJson]. points is the "
-                    + "footprint as 'x y z, x y z, ...' with three or more corners, and it goes after the "
-                    + "pipe because it carries spaces and commas. Options: extrude, flipNormals, holes (an "
-                    + "array of point strings in that same grammar), material, static.";
+                return "Usage: probuilder-poly-create <scene> <name> <points> [optionsJson]. points is the "
+                    + "footprint as 'x y z, x y z, ...' with three or more corners. Options: extrude, "
+                    + "flipNormals, holes (an array of point strings in that same grammar), material, static.";
             }
-
-            var name = nameTokens[0];
 
             List<Vector3> points;
             var error = TryParsePolygonPoints(outline, "footprint", 3, out points);
             if (error != null) return error;
 
-            JObject options = null;
-            if (sections.Length > 3 && sections[3].Trim().Length > 0)
+            JObject options;
+            string optionsError;
+            if (!args.TryGetJsonObject("optionsJson", out options, out optionsError))
             {
-                try { options = JObject.Parse(sections[3]); }
-                catch (Exception parseError)
-                {
-                    return "The options payload is not a JSON object: " + parseError.Message;
-                }
+                return "The options payload is not a JSON object: " + optionsError;
             }
 
             // Every hole is parsed before anything is created, so a typo in the third one cannot leave a
@@ -628,39 +615,32 @@ namespace ItsRenji.Conduit
         /// points and dimensions are fields and whose Refresh rebuilds the mesh, so the whole thing is
         /// parameters.
         /// </summary>
-        /// <param name="args">Scene, name, the spline points, then optional settings. A parent given in the settings must be in that scene.</param>
+        /// <param name="args">Typed arguments carrying <c>scene</c>, <c>name</c>, <c>points</c>, and optional <c>optionsJson</c>. A parent given in the settings must be in that scene.</param>
         /// <returns>What was created, or a validation error.</returns>
-        private static string ProBuilderBezierCreateCommand(string args)
+        internal static string ProBuilderBezierCreateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             UnityEngine.SceneManagement.Scene scene;
-            var sceneError = TryResolveRequiredScene(sections.Length > 0 ? sections[0] : string.Empty, out scene);
+            var sceneError = TryResolveRequiredScene(args.GetTrimmedString("scene"), out scene);
             if (sceneError != null) return sceneError;
 
-            var nameTokens = sections.Length > 1 ? SplitCommandTokens(sections[1], false) : new string[0];
-            var spline = sections.Length > 2 ? sections[2].Trim() : string.Empty;
-            if (nameTokens.Length == 0 || spline.Length == 0)
+            var name = args.GetTrimmedString("name");
+            var spline = args.GetTrimmedString("points");
+            if (name.Length == 0 || spline.Length == 0)
             {
-                return "Usage: probuilder-bezier-create <scene> | <name> | <points> [| optionsJson]. points is the "
-                    + "spline as 'x y z, x y z, ...' with two or more points in LOCAL space, and it goes "
-                    + "after the pipe because it carries spaces and commas. Options: radius, rows, "
-                    + "columns, smooth, closeLoop, material, static, parent, position.";
+                return "Usage: probuilder-bezier-create <scene> <name> <points> [optionsJson]. points is the "
+                    + "spline as 'x y z, x y z, ...' with two or more points in local space. Options: radius, "
+                    + "rows, columns, smooth, closeLoop, material, static, parent, position.";
             }
-
-            var name = nameTokens[0];
 
             List<Vector3> points;
             var error = TryParsePolygonPoints(spline, "spline", 2, out points);
             if (error != null) return error;
 
-            JObject options = null;
-            if (sections.Length > 3 && sections[3].Trim().Length > 0)
+            JObject options;
+            string optionsError;
+            if (!args.TryGetJsonObject("optionsJson", out options, out optionsError))
             {
-                try { options = JObject.Parse(sections[3]); }
-                catch (Exception parseError)
-                {
-                    return "The options payload is not a JSON object: " + parseError.Message;
-                }
+                return "The options payload is not a JSON object: " + optionsError;
             }
 
             // Both types are internal to Unity.ProBuilder, so they are reached by name rather than
@@ -877,15 +857,14 @@ namespace ItsRenji.Conduit
         /// Converts an ordinary mesh into editable ProBuilder geometry in place, which is how an imported
         /// model or a Unity primitive becomes something the probuilder-* verbs can address.
         /// </summary>
-        /// <param name="args">Target, then an optional JSON options object.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>optionsJson</c>.</param>
         /// <returns>What was converted with its counts, or a validation error.</returns>
-        private static string ProBuilderizeCommand(string args)
+        internal static string ProBuilderizeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            var target = sections.Length > 0 ? sections[0].Trim() : string.Empty;
+            var target = args.GetTrimmedString("target");
             if (target.Length == 0)
             {
-                return "Usage: probuilder-ize <target> [| optionsJson]. Options: quads, smoothing, "
+                return "Usage: probuilder-ize <target> [optionsJson]. Options: quads, smoothing, "
                     + "smoothingAngle.";
             }
 
@@ -919,14 +898,11 @@ namespace ItsRenji.Conduit
                     + "triangles and quads only. Nothing was changed.";
             }
 
-            JObject options = null;
-            if (sections.Length > 1 && sections[1].Trim().Length > 0)
+            JObject options;
+            string optionsError;
+            if (!args.TryGetJsonObject("optionsJson", out options, out optionsError))
             {
-                try { options = JObject.Parse(sections[1]); }
-                catch (Exception parseError)
-                {
-                    return "The options payload is not a JSON object: " + parseError.Message;
-                }
+                return "The options payload is not a JSON object: " + optionsError;
             }
 
             var settings = new MeshImportSettings
@@ -986,15 +962,14 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Reports a ProBuilder mesh's structure, which is what every other verb's face indexes address.
         /// </summary>
-        /// <param name="args">Target, then an optional section.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>section</c>.</param>
         /// <returns>The report, or a validation error.</returns>
-        private static string ProBuilderMeshGetCommand(string args)
+        internal static string ProBuilderMeshGetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            var target = sections.Length > 0 ? sections[0].Trim() : string.Empty;
+            var target = args.GetTrimmedString("target");
             if (target.Length == 0)
             {
-                return "Usage: probuilder-mesh-get <target> [| section]. Sections: summary, faces, "
+                return "Usage: probuilder-mesh-get <target> [section]. Sections: summary, faces, "
                     + "selection, colors.";
             }
 
@@ -1002,7 +977,7 @@ namespace ItsRenji.Conduit
             var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
-            var section = sections.Length > 1 ? sections[1].Trim().ToLowerInvariant() : "summary";
+            var section = args.GetTrimmedString("section").ToLowerInvariant();
             if (section.Length == 0) section = "summary";
 
             var report = new StringBuilder();
@@ -1116,15 +1091,15 @@ namespace ItsRenji.Conduit
         /// Sets which faces a mesh has selected, so the face operations can act on "selected" the way a
         /// person working in the editor would.
         /// </summary>
-        /// <param name="args">Target, then a face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>faces</c>.</param>
         /// <returns>What is now selected, or a validation error.</returns>
-        private static string ProBuilderSelectCommand(string args)
+        internal static string ProBuilderSelectCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            var target = sections.Length > 0 ? sections[0].Trim() : string.Empty;
-            if (target.Length == 0 || sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var selector = args.GetTrimmedString("faces");
+            if (target.Length == 0 || selector.Length == 0)
             {
-                return "Usage: probuilder-select <target> | <faces>. faces takes all, none, or indexes "
+                return "Usage: probuilder-select <target> <faces>. faces takes all, none, or indexes "
                     + "separated by commas or spaces.";
             }
 
@@ -1132,7 +1107,6 @@ namespace ItsRenji.Conduit
             var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
-            var selector = sections[1].Trim();
             if (string.Equals(selector, "none", StringComparison.OrdinalIgnoreCase))
             {
                 mesh.ClearSelection();
@@ -1158,37 +1132,37 @@ namespace ItsRenji.Conduit
         #region Face operations
 
         /// <summary>Pushes faces out along a normal, which is how a flat shape gains depth.</summary>
-        /// <param name="args">Target, distance, then an optional face selector and method.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>distance</c>, optional <c>faces</c>, and optional <c>method</c>.</param>
         /// <returns>What changed with the new counts, or a validation error.</returns>
-        private static string ProBuilderFaceExtrudeCommand(string args)
+        internal static string ProBuilderFaceExtrudeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var distanceRaw = args.GetTrimmedString("distance");
+            if (target.Length == 0 || distanceRaw.Length == 0)
             {
-                return "Usage: probuilder-face-extrude <target> | <distance> [| faces] [| method]. "
+                return "Usage: probuilder-face-extrude <target> <distance> [faces] [method]. "
                     + "method is vertex-normal (default), face-normal or individual.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             float distance;
             if (!float.TryParse(
-                sections[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out distance))
+                distanceRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out distance))
             {
-                return "'" + sections[1].Trim() + "' is not a distance.";
+                return "'" + distanceRaw + "' is not a distance.";
             }
 
             List<Face> faces;
             List<int> indexes;
-            error = TryResolveFaces(
-                mesh, sections.Length > 2 ? sections[2] : string.Empty, out faces, out indexes);
+            error = TryResolveFaces(mesh, args.GetTrimmedString("faces"), out faces, out indexes);
             if (error != null) return error;
 
             // Vertex normals, matching the Extrude Faces action's own documented default, so a caller who
             // read ProBuilder's manual gets the extrusion that page describes.
-            var methodName = sections.Length > 3 ? sections[3].Trim().ToLowerInvariant() : "vertex-normal";
+            var methodName = args.GetTrimmedString("method").ToLowerInvariant();
             if (methodName.Length == 0) methodName = "vertex-normal";
 
             ExtrudeMethod method;
@@ -1227,24 +1201,23 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Removes faces, leaving the mesh open where they were.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What changed, or a validation error.</returns>
-        private static string ProBuilderFaceDeleteCommand(string args)
+        internal static string ProBuilderFaceDeleteCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 1 || sections[0].Trim().Length == 0)
+            var target = args.GetTrimmedString("target");
+            if (target.Length == 0)
             {
-                return "Usage: probuilder-face-delete <target> [| faces].";
+                return "Usage: probuilder-face-delete <target> [faces].";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             List<Face> faces;
             List<int> indexes;
-            error = TryResolveFaces(
-                mesh, sections.Length > 1 ? sections[1] : string.Empty, out faces, out indexes);
+            error = TryResolveFaces(mesh, args.GetTrimmedString("faces"), out faces, out indexes);
             if (error != null) return error;
 
             if (faces.Count >= mesh.faceCount)
@@ -1266,24 +1239,26 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Splits faces into smaller ones, adding the density an edit needs to work with.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What changed, or a validation error.</returns>
-        private static string ProBuilderSubdivideCommand(string args)
+        internal static string ProBuilderSubdivideCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 1 || sections[0].Trim().Length == 0)
+            var target = args.GetTrimmedString("target");
+            if (target.Length == 0)
             {
-                return "Usage: probuilder-subdivide <target> [| faces].";
+                return "Usage: probuilder-subdivide <target> [faces].";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
+
+            var faceSelector = args.GetTrimmedString("faces");
+            if (faceSelector.Length == 0) faceSelector = PB_ALL_FACES;
 
             List<Face> faces;
             List<int> indexes;
-            error = TryResolveFaces(
-                mesh, sections.Length > 1 ? sections[1] : PB_ALL_FACES, out faces, out indexes);
+            error = TryResolveFaces(mesh, faceSelector, out faces, out indexes);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -1327,31 +1302,31 @@ namespace ItsRenji.Conduit
             return true;
         }
 
-        /// <summary>Writes a face's AUTO UV settings, which is the panel a person uses rather than moving UVs by hand.</summary>
-        /// <param name="args">Target, a settings object, then an optional face selector.</param>
+        /// <summary>Writes a face's auto UV settings, which is the panel a person uses rather than moving UVs by hand.</summary>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>settingsJson</c>, and optional <c>faces</c>.</param>
         /// <returns>What was written per field, or a validation error.</returns>
-        private static string ProBuilderUvSetCommand(string args)
+        internal static string ProBuilderUvSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            if (target.Length == 0 || !args.HasNonEmpty("settingsJson"))
             {
-                return "Usage: probuilder-uv-set <target> | <settingsJson> [| faces]. Fields: scale, offset, rotation, fill, anchor, useWorldSpace, flipU, flipV, swapUV.";
+                return "Usage: probuilder-uv-set <target> <settingsJson> [faces]. Fields: scale, offset, rotation, fill, anchor, useWorldSpace, flipU, flipV, swapUV.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             JObject settings;
-            try { settings = JObject.Parse(sections[1]); }
-            catch (Exception parseError)
+            string settingsError;
+            if (!args.TryGetJsonObject("settingsJson", out settings, out settingsError) || settings == null)
             {
-                return "The settings payload is not a JSON object: " + parseError.Message;
+                return "The settings payload is not a JSON object: " + (settingsError ?? "empty settingsJson.");
             }
 
             List<Face> faces;
             List<int> indexes;
-            error = TryResolveFaces(mesh, sections.Length > 2 ? sections[2] : string.Empty, out faces, out indexes);
+            error = TryResolveFaces(mesh, args.GetTrimmedString("faces"), out faces, out indexes);
             if (error != null) return error;
 
             // Every value is validated BEFORE any face is touched, so a bad enum name cannot leave half the
@@ -1435,22 +1410,22 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Re-projects a face's UVs from scratch, which is the fix for stretched texturing.</summary>
-        /// <param name="args">Target, projection kind, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>projection</c>, optional <c>faces</c>, and optional <c>channel</c>.</param>
         /// <returns>What was projected, or a validation error.</returns>
-        private static string ProBuilderUvProjectCommand(string args)
+        internal static string ProBuilderUvProjectCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var projection = args.GetTrimmedString("projection").ToLowerInvariant();
+            if (target.Length == 0 || projection.Length == 0)
             {
-                return "Usage: probuilder-uv-project <target> | <projection> [| faces] "
-                    + "[| channel:uv0|uv2]. projection is box, sphere or planar.";
+                return "Usage: probuilder-uv-project <target> <projection> [faces] "
+                    + "[channel:uv0|uv2]. projection is box, sphere or planar.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
-            var projection = sections[1].Trim().ToLowerInvariant();
             if (projection != "box" && projection != "sphere" && projection != "planar")
             {
                 return "'" + projection + "' is not a projection. Use box, sphere or planar.";
@@ -1458,11 +1433,11 @@ namespace ItsRenji.Conduit
 
             List<Face> faces;
             List<int> indexes;
-            error = TryResolveFaces(mesh, sections.Length > 2 ? sections[2] : string.Empty, out faces, out indexes);
+            error = TryResolveFaces(mesh, args.GetTrimmedString("faces"), out faces, out indexes);
             if (error != null) return error;
 
             int channel;
-            error = TryResolveUvChannel(sections.Length > 3 ? sections[3] : string.Empty, out channel);
+            error = TryResolveUvChannel(args.GetTrimmedString("channel"), out channel);
             if (error != null) return error;
 
             // UVEditing is INTERNAL to Unity.ProBuilder, so its projection entry points are reached by
@@ -1548,21 +1523,21 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Assigns a material to faces, which is how one mesh carries several surfaces.</summary>
-        /// <param name="args">Target, material asset path, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>materialPath</c>, and optional <c>faces</c>.</param>
         /// <returns>What was assigned, or a validation error.</returns>
-        private static string ProBuilderFaceMaterialCommand(string args)
+        internal static string ProBuilderFaceMaterialCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var materialPath = args.GetTrimmedString("materialPath");
+            if (target.Length == 0 || materialPath.Length == 0)
             {
-                return "Usage: probuilder-face-material <target> | <materialPath> [| faces].";
+                return "Usage: probuilder-face-material <target> <materialPath> [faces].";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
-            var materialPath = sections[1].Trim();
             var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
             if (material == null)
             {
@@ -1571,7 +1546,7 @@ namespace ItsRenji.Conduit
 
             List<Face> faces;
             List<int> indexes;
-            error = TryResolveFaces(mesh, sections.Length > 2 ? sections[2] : string.Empty, out faces, out indexes);
+            error = TryResolveFaces(mesh, args.GetTrimmedString("faces"), out faces, out indexes);
             if (error != null) return error;
 
             var renderer = mesh.GetComponent<MeshRenderer>();
@@ -1642,29 +1617,30 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Sets the smoothing group, which decides where a surface reads as curved.</summary>
-        /// <param name="args">Target, group number, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>group</c>, and optional <c>faces</c>.</param>
         /// <returns>What was set, or a validation error.</returns>
-        private static string ProBuilderSmoothingSetCommand(string args)
+        internal static string ProBuilderSmoothingSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var groupRaw = args.GetTrimmedString("group");
+            if (target.Length == 0 || groupRaw.Length == 0)
             {
-                return "Usage: probuilder-smoothing-set <target> | <group> [| faces]. Group 0 is no smoothing.";
+                return "Usage: probuilder-smoothing-set <target> <group> [faces]. Group 0 is no smoothing.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             int group;
-            if (!int.TryParse(sections[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out group))
+            if (!int.TryParse(groupRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out group))
             {
-                return "'" + sections[1].Trim() + "' is not a smoothing group number.";
+                return "'" + groupRaw + "' is not a smoothing group number.";
             }
 
             List<Face> faces;
             List<int> indexes;
-            error = TryResolveFaces(mesh, sections.Length > 2 ? sections[2] : string.Empty, out faces, out indexes);
+            error = TryResolveFaces(mesh, args.GetTrimmedString("faces"), out faces, out indexes);
             if (error != null) return error;
 
             var previous = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -1794,30 +1770,31 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Writes a vertex colour onto whichever elements are named, which is ProBuilder's Vertex Colors
-        /// window. Which elements are named changes the RESULT, not just the reach: colouring a face writes
+        /// window. Which elements are named changes the result, not just the reach: colouring a face writes
         /// that face's own vertices and leaves a crisp boundary, where colouring a vertex also writes its
         /// coincident twins so the colour blends outward across every face sharing it - the same split
         /// ProBuilder makes between its Face and Vertex edit modes.
         /// </summary>
-        /// <param name="args">Target, a colour, then an optional element selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>color</c>, and optional <c>elements</c>.</param>
         /// <returns>What was coloured, or a validation error.</returns>
-        private static string ProBuilderVertexColorSetCommand(string args)
+        internal static string ProBuilderVertexColorSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var meshTarget = args.GetTrimmedString("target");
+            var wanted = args.GetTrimmedString("color");
+            if (meshTarget.Length == 0 || wanted.Length == 0)
             {
-                return "Usage: probuilder-vertex-color-set <target> | <color> [| elements]. color is "
+                return "Usage: probuilder-vertex-color-set <target> <color> [elements]. color is "
                     + "#rrggbb, #rrggbbaa, a name such as red, channels as 'r g b', or clear to remove the "
                     + "colours outright. elements is a face list, 'vertices:0,1' or 'edges:0-1', and "
                     + "defaults to the whole mesh.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(meshTarget, out mesh);
             if (error != null) return error;
 
-            var wanted = sections[1].Trim();
-            var selector = sections.Length > 2 ? sections[2].Trim() : PB_ALL_FACES;
+            var selector = args.GetTrimmedString("elements");
+            if (selector.Length == 0) selector = PB_ALL_FACES;
             var clearing = string.Equals(wanted, "clear", StringComparison.OrdinalIgnoreCase);
 
             if (clearing) return ClearProBuilderVertexColors(mesh, selector);
@@ -2003,26 +1980,25 @@ namespace ItsRenji.Conduit
         /// Resolves the mesh and the face set that nearly every operation verb begins with, so one shape of
         /// validation is shared rather than restated per verb.
         /// </summary>
-        /// <param name="sections">Split command sections.</param>
-        /// <param name="faceSection">Index of the optional face selector.</param>
-        /// <param name="fallback">Selector used when the section is absent.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and the named face selector property.</param>
+        /// <param name="facesParamName">Parameter name holding the optional or required face selector.</param>
+        /// <param name="fallback">Selector used when the parameter is omitted or blank.</param>
         /// <param name="mesh">Receives the mesh.</param>
         /// <param name="faces">Receives the faces.</param>
         /// <param name="indexes">Receives the face indexes.</param>
         /// <returns>Null on success, or a user-facing error.</returns>
         private static string TryResolveMeshAndFaces(
-            string[] sections, int faceSection, string fallback,
+            ConduitArgs args, string facesParamName, string fallback,
             out ProBuilderMesh mesh, out List<Face> faces, out List<int> indexes)
         {
             faces = null;
             indexes = null;
 
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
-            var selector = sections.Length > faceSection ? sections[faceSection] : string.Empty;
-            if (selector.Trim().Length == 0) selector = fallback;
+            var selector = args.GetTrimmedString(facesParamName);
+            if (selector.Length == 0) selector = fallback;
             return TryResolveFaces(mesh, selector, out faces, out indexes);
         }
 
@@ -2062,22 +2038,22 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Widens a selection to the neighbouring faces, optionally only across shallow angles.</summary>
-        /// <param name="args">Target, then an optional angle limit and face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>angle</c>, and optional <c>faces</c>.</param>
         /// <returns>What is now selected, or a validation error.</returns>
-        private static string ProBuilderSelectGrowCommand(string args)
+        internal static string ProBuilderSelectGrowCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 2, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             var angle = 180f;
-            if (sections.Length > 1 && sections[1].Trim().Length > 0
-                && !float.TryParse(sections[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle))
+            var angleRaw = args.GetTrimmedString("angle");
+            if (angleRaw.Length > 0
+                && !float.TryParse(angleRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out angle))
             {
-                return "'" + sections[1].Trim() + "' is not an angle in degrees.";
+                return "'" + angleRaw + "' is not an angle in degrees.";
             }
 
             var before = mesh.selectedFaceCount;
@@ -2086,17 +2062,17 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Selects the loop or ring running through the given faces.</summary>
-        /// <param name="args">Target, loop or ring, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>kind</c> (loop or ring), and optional <c>faces</c>.</param>
         /// <returns>What is now selected, or a validation error.</returns>
-        private static string ProBuilderSelectLoopCommand(string args)
+        internal static string ProBuilderSelectLoopCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var kind = args.GetTrimmedString("kind").ToLowerInvariant();
+            if (target.Length == 0 || kind.Length == 0)
             {
-                return "Usage: probuilder-select-loop <target> | <kind> [| faces]. kind is loop or ring.";
+                return "Usage: probuilder-select-loop <target> <kind> [faces]. kind is loop or ring.";
             }
 
-            var kind = sections[1].Trim().ToLowerInvariant();
             if (kind != "loop" && kind != "ring")
             {
                 return "'" + kind + "' is not a kind. Use loop (along the faces) or ring (across them).";
@@ -2105,7 +2081,7 @@ namespace ItsRenji.Conduit
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 2, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             var before = mesh.selectedFaceCount;
@@ -2113,30 +2089,45 @@ namespace ItsRenji.Conduit
             return ApplyFaceSelection(mesh, new List<Face>(result), "Selected the face " + kind, before);
         }
 
+        /// <summary>Selects the edge loop running end to end through the named or selected edges.</summary>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>edges</c>, and optional <c>reach</c>.</param>
+        /// <returns>What is now selected, or a validation error.</returns>
+        internal static string ProBuilderSelectEdgeLoopCommand(ConduitArgs args)
+        {
+            return SelectProBuilderEdgeRun(args, false);
+        }
+
+        /// <summary>Selects the edge ring crossing across the named or selected edges.</summary>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>edges</c>, and optional <c>reach</c>.</param>
+        /// <returns>What is now selected, or a validation error.</returns>
+        internal static string ProBuilderSelectEdgeRingCommand(ConduitArgs args)
+        {
+            return SelectProBuilderEdgeRun(args, true);
+        }
+
         /// <summary>
         /// Selects the edge loop or ring running through the named edges, which is ProBuilder's Select Edge
-        /// Loop and Select Edge Ring. These are separate operations from the FACE loop and ring: a loop runs
+        /// Loop and Select Edge Ring. These are separate operations from the face loop and ring: a loop runs
         /// end to end along the edges, a ring crosses them, and both address edges rather than faces.
         /// </summary>
-        /// <param name="args">Target, the kind, then an optional edge selector and reach.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>edges</c>, and optional <c>reach</c>.</param>
         /// <param name="ring">True for the ring, false for the loop.</param>
         /// <returns>What is now selected, or a validation error.</returns>
-        private static string ProBuilderSelectEdgeLoopCommand(string args, bool ring)
+        private static string SelectProBuilderEdgeRun(ConduitArgs args, bool ring)
         {
             var verb = ring ? "probuilder-select-edge-ring" : "probuilder-select-edge-loop";
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             List<Edge> edges;
-            error = TryResolveEdges(mesh, sections.Length > 1 ? sections[1] : string.Empty, out edges);
+            error = TryResolveEdges(mesh, args.GetTrimmedString("edges"), out edges);
             if (error != null) return error;
 
-            // ProBuilder's own default is the WHOLE loop - its Iterative Selection preference defaults to
+            // ProBuilder's own default is the whole loop - its Iterative Selection preference defaults to
             // false - and iterative restricts the spread to the edges neighbouring the ones named, so a
             // caller steps outwards one band at a time instead of taking the lot.
-            var reach = sections.Length > 2 ? sections[2].Trim().ToLowerInvariant() : string.Empty;
+            var reach = args.GetTrimmedString("reach").ToLowerInvariant();
             if (reach.Length == 0) reach = "whole";
             if (reach != "whole" && reach != "iterative")
             {
@@ -2194,14 +2185,13 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Reads or sets ProBuilder's X-Ray view, which fades the selection handles that geometry is
-        /// hiding. It is EDITOR-WIDE rather than per object, so this verb takes no target.
+        /// hiding. It is editor-wide rather than per object, so this verb takes no target.
         /// </summary>
-        /// <param name="args">An optional state.</param>
+        /// <param name="args">Typed arguments carrying optional <c>state</c> (on or off).</param>
         /// <returns>What the state now is, or a validation error.</returns>
-        private static string ProBuilderXRayCommand(string args)
+        internal static string ProBuilderXRayCommand(ConduitArgs args)
         {
-            var tokens = SplitCommandTokens(args ?? string.Empty, false);
-            var requested = tokens.Length > 0 ? tokens[0].Trim().ToLowerInvariant() : string.Empty;
+            var requested = args.GetTrimmedString("state").ToLowerInvariant();
 
             var drawing = ProBuilderEditorType("UnityEditor.ProBuilder.EditorHandleDrawing");
             var property = drawing == null
@@ -2245,37 +2235,38 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Moves vertices to an EXACT position, which is ProBuilder's Vertex Position Editor. It writes the
+        /// Moves vertices to an exact position, which is ProBuilder's Vertex Position Editor. It writes the
         /// whole coincident group behind each vertex, because moving one raw vertex of a group and leaving
         /// its twins behind tears the surface open.
         /// </summary>
-        /// <param name="args">Target, the position, then an optional vertex selector and space.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>position</c>, optional <c>vertices</c>, and optional <c>space</c>.</param>
         /// <returns>What moved, or a validation error.</returns>
-        private static string ProBuilderVertSetPositionCommand(string args)
+        internal static string ProBuilderVertSetPositionCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var positionRaw = args.GetTrimmedString("position");
+            if (target.Length == 0 || positionRaw.Length == 0)
             {
-                return "Usage: probuilder-vert-set-position <target> | <position> [| vertices] "
-                    + "[| space:local|world]. position is three numbers. vertices defaults to the current "
+                return "Usage: probuilder-vert-set-position <target> <position> [vertices] "
+                    + "[space:local|world]. position is three numbers. vertices defaults to the current "
                     + "selection. probuilder-vert-translate moves by an offset instead.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             Vector3 position;
-            if (!TryParseVector3(sections[1].Trim(), out position))
+            if (!TryParseVector3(positionRaw, out position))
             {
-                return "'" + sections[1].Trim() + "' is not three numbers. Write the position as 'x y z'.";
+                return "'" + positionRaw + "' is not three numbers. Write the position as 'x y z'.";
             }
 
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 2 ? sections[2] : string.Empty, out vertices);
+            error = TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
             if (error != null) return error;
 
-            var space = sections.Length > 3 ? sections[3].Trim().ToLowerInvariant() : string.Empty;
+            var space = args.GetTrimmedString("space").ToLowerInvariant();
             if (space.Length == 0) space = "local";
             if (space != "local" && space != "world")
             {
@@ -2372,22 +2363,22 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Spreads a selection across every face reachable without crossing a sharp angle.</summary>
-        /// <param name="args">Target, then an optional angle limit and face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>angle</c>, and optional <c>faces</c>.</param>
         /// <returns>What is now selected, or a validation error.</returns>
-        private static string ProBuilderSelectFloodCommand(string args)
+        internal static string ProBuilderSelectFloodCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 2, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             var angle = 30f;
-            if (sections.Length > 1 && sections[1].Trim().Length > 0
-                && !float.TryParse(sections[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out angle))
+            var angleRaw = args.GetTrimmedString("angle");
+            if (angleRaw.Length > 0
+                && !float.TryParse(angleRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out angle))
             {
-                return "'" + sections[1].Trim() + "' is not an angle in degrees.";
+                return "'" + angleRaw + "' is not an angle in degrees.";
             }
 
             var before = mesh.selectedFaceCount;
@@ -2405,32 +2396,33 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Rounds edges off, which is what stops geometry reading as raw blocks - ProBuilder's Bevel Edges.
         /// </summary>
-        /// <param name="args">Target, amount, then an optional edge selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>amount</c>, and optional <c>edges</c>.</param>
         /// <returns>What was bevelled, or a validation error.</returns>
-        private static string ProBuilderBevelEdgesCommand(string args)
+        internal static string ProBuilderBevelEdgesCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var amountRaw = args.GetTrimmedString("amount");
+            if (target.Length == 0 || amountRaw.Length == 0)
             {
-                return "Usage: probuilder-bevel-edges <target> | <amount> [| edges]. edges is selected (the "
+                return "Usage: probuilder-bevel-edges <target> <amount> [edges]. edges is selected (the "
                     + "default), vertex-index pairs such as '0-1, 2-3', or 'faces:0,1' for every edge "
                     + "belonging to those faces.";
             }
 
             float amount;
-            if (!float.TryParse(sections[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out amount))
+            if (!float.TryParse(amountRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out amount))
             {
-                return "'" + sections[1].Trim() + "' is not a bevel amount.";
+                return "'" + amountRaw + "' is not a bevel amount.";
             }
 
             if (amount <= 0f) return "The bevel amount must be greater than zero.";
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             List<Edge> edges;
-            error = TryResolveEdges(mesh, sections.Length > 2 ? sections[2] : string.Empty, out edges);
+            error = TryResolveEdges(mesh, args.GetTrimmedString("edges"), out edges);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -2453,15 +2445,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Merges several faces into one, which is how an over-dense surface gets simplified.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What was merged, or a validation error.</returns>
-        private static string ProBuilderFaceMergeCommand(string args)
+        internal static string ProBuilderFaceMergeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             if (faces.Count < 2) return "Merging needs at least two faces; " + faces.Count.ToString(CultureInfo.InvariantCulture) + " was given.";
@@ -2555,19 +2546,18 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Breaks faces away from the mesh so they can be moved as their own surface.</summary>
-        /// <param name="args">Target, then an optional destination and face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>to</c> (gameobject or submesh), and optional <c>faces</c>.</param>
         /// <returns>What was detached, or a validation error.</returns>
-        private static string ProBuilderFaceDetachCommand(string args)
+        internal static string ProBuilderFaceDetachCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 2, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             bool toObject;
-            error = TryParseSplitDestination(sections.Length > 1 ? sections[1] : string.Empty, out toObject);
+            error = TryParseSplitDestination(args.GetTrimmedString("to"), out toObject);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -2622,19 +2612,18 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Copies faces to a new object or a submesh, leaving the originals where they are.</summary>
-        /// <param name="args">Target, then an optional destination and face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>to</c> (gameobject or submesh), and optional <c>faces</c>.</param>
         /// <returns>What was duplicated, or a validation error.</returns>
-        private static string ProBuilderFaceDuplicateCommand(string args)
+        internal static string ProBuilderFaceDuplicateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 2, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             bool toObject;
-            error = TryParseSplitDestination(sections.Length > 1 ? sections[1] : string.Empty, out toObject);
+            error = TryParseSplitDestination(args.GetTrimmedString("to"), out toObject);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -2668,15 +2657,14 @@ namespace ItsRenji.Conduit
         /// Copies faces in place with the copies' normals reversed, which is what gives a one-sided
         /// surface a back. Separate from duplicating because it produces no new object and no submesh.
         /// </summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What was added, or a validation error.</returns>
-        private static string ProBuilderFaceDuplicateFlipCommand(string args)
+        internal static string ProBuilderFaceDuplicateFlipCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -2692,15 +2680,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Reverses face winding, the fix for geometry that renders inside out.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What was flipped, or a validation error.</returns>
-        private static string ProBuilderNormalsFlipCommand(string args)
+        internal static string ProBuilderNormalsFlipCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             RecordUndo(mesh, "Conduit Flip ProBuilder Normals");
@@ -2713,15 +2700,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Makes neighbouring faces agree on a facing direction.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What was conformed, or a validation error.</returns>
-        private static string ProBuilderNormalsConformCommand(string args)
+        internal static string ProBuilderNormalsConformCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_ALL_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_ALL_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             RecordUndo(mesh, "Conduit Conform ProBuilder Normals");
@@ -2734,13 +2720,12 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Recomputes normals and tangents, which is what fixes shading after heavy editing.</summary>
-        /// <param name="args">Target only.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
         /// <returns>What was recalculated, or a validation error.</returns>
-        private static string ProBuilderNormalsRecalculateCommand(string args)
+        internal static string ProBuilderNormalsRecalculateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             RecordUndo(mesh, "Conduit Recalculate ProBuilder Normals");
@@ -2754,15 +2739,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Converts triangles back into quads, which is what keeps a mesh workable.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What was converted, or a validation error.</returns>
-        private static string ProBuilderToQuadsCommand(string args)
+        internal static string ProBuilderToQuadsCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_ALL_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_ALL_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -2777,15 +2761,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Splits faces into triangles, which some operations and exporters require.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What was converted, or a validation error.</returns>
-        private static string ProBuilderToTrianglesCommand(string args)
+        internal static string ProBuilderToTrianglesCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_ALL_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_ALL_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -2895,27 +2878,34 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Collapses vertices that sit within a radius of each other, closing seams.</summary>
-        /// <param name="args">Target, radius, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>radius</c>, and optional <c>vertices</c>.</param>
         /// <returns>What was welded, or a validation error.</returns>
-        private static string ProBuilderVertexWeldCommand(string args)
+        internal static string ProBuilderVertexWeldCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2) return "Usage: probuilder-vert-weld <target> | <radius> [| vertices].";
+            var target = args.GetTrimmedString("target");
+            var radiusRaw = args.GetTrimmedString("radius");
+            if (target.Length == 0 || radiusRaw.Length == 0)
+            {
+                return "Usage: probuilder-vert-weld <target> <radius> [vertices].";
+            }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             float radius;
-            if (!float.TryParse(sections[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out radius))
+            if (!float.TryParse(radiusRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out radius))
             {
-                return "'" + sections[1].Trim() + "' is not a radius.";
+                return "'" + radiusRaw + "' is not a radius.";
             }
 
             if (radius <= 0f) return "The weld radius must be greater than zero.";
 
+            var verticesRaw = args.GetTrimmedString("vertices");
+            if (verticesRaw.Length == 0) verticesRaw = PB_ALL_FACES;
+
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 2 ? sections[2] : PB_ALL_FACES, out vertices);
+            error = TryResolveVertices(mesh, verticesRaw, out vertices);
             if (error != null) return error;
 
             var beforeVerts = mesh.vertexCount;
@@ -2937,17 +2927,16 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Separates vertices that share a position, which is how a seam is opened.</summary>
-        /// <param name="args">Target, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>vertices</c>.</param>
         /// <returns>What was split, or a validation error.</returns>
-        private static string ProBuilderVertexSplitCommand(string args)
+        internal static string ProBuilderVertexSplitCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 1 ? sections[1] : PB_SELECTED_FACES, out vertices);
+            error = TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
             if (error != null) return error;
 
             var beforeVerts = mesh.vertexCount;
@@ -2961,25 +2950,29 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Moves vertices by an offset, which is how a shape is pushed out of its generated form.</summary>
-        /// <param name="args">Target, offset, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>offset</c>, and optional <c>vertices</c>.</param>
         /// <returns>What was moved, or a validation error.</returns>
-        private static string ProBuilderVertexTranslateCommand(string args)
+        internal static string ProBuilderVertexTranslateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2) return "Usage: probuilder-vert-translate <target> | <x y z> [| vertices].";
+            var target = args.GetTrimmedString("target");
+            var offsetRaw = args.GetTrimmedString("offset");
+            if (target.Length == 0 || offsetRaw.Length == 0)
+            {
+                return "Usage: probuilder-vert-translate <target> <offset> [vertices].";
+            }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             Vector3 offset;
-            if (!TryParseVector3(sections[1].Trim(), out offset))
+            if (!TryParseVector3(offsetRaw, out offset))
             {
                 return "The offset must be three numbers, e.g. 0 1 0.";
             }
 
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 2 ? sections[2] : PB_SELECTED_FACES, out vertices);
+            error = TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
             if (error != null) return error;
 
             RecordUndo(mesh, "Conduit Translate ProBuilder Vertices");
@@ -2992,21 +2985,26 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Builds a face bridging two edges, which is how two open shapes get joined.</summary>
-        /// <param name="args">Target and two edges.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>edgeA</c>, and <c>edgeB</c>.</param>
         /// <returns>What was bridged, or a validation error.</returns>
-        private static string ProBuilderEdgeBridgeCommand(string args)
+        internal static string ProBuilderEdgeBridgeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 3) return "Usage: probuilder-edge-bridge <target> | <edgeA> | <edgeB>. Each edge is two vertex indexes, e.g. 12,13.";
+            var target = args.GetTrimmedString("target");
+            var edgeARaw = args.GetTrimmedString("edgeA");
+            var edgeBRaw = args.GetTrimmedString("edgeB");
+            if (target.Length == 0 || edgeARaw.Length == 0 || edgeBRaw.Length == 0)
+            {
+                return "Usage: probuilder-edge-bridge <target> <edgeA> <edgeB>. Each edge is two vertex indexes, e.g. 12,13.";
+            }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             Edge a, b;
             string edgeError;
-            if (!TryParseEdge(sections[1], mesh, out a, out edgeError)) return edgeError;
-            if (!TryParseEdge(sections[2], mesh, out b, out edgeError)) return edgeError;
+            if (!TryParseEdge(edgeARaw, mesh, out a, out edgeError)) return edgeError;
+            if (!TryParseEdge(edgeBRaw, mesh, out b, out edgeError)) return edgeError;
 
             var beforeFaces = mesh.faceCount;
             RecordUndo(mesh, "Conduit Bridge ProBuilder Edges");
@@ -3024,15 +3022,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Inserts edge loops through faces, adding the divisions an edit needs.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What was connected, or a validation error.</returns>
-        private static string ProBuilderEdgeConnectCommand(string args)
+        internal static string ProBuilderEdgeConnectCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -3047,18 +3044,21 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Moves the object's pivot, which decides what it rotates and scales around.</summary>
-        /// <param name="args">Target, then center or a world position.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>where</c> (center, selection, or world position).</param>
         /// <returns>Where the pivot went, or a validation error.</returns>
-        private static string ProBuilderPivotSetCommand(string args)
+        internal static string ProBuilderPivotSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2) return "Usage: probuilder-set-pivot <target> | <where>. where is center, selection, or three numbers as a world position.";
+            var target = args.GetTrimmedString("target");
+            var where = args.GetTrimmedString("where");
+            if (target.Length == 0 || where.Length == 0)
+            {
+                return "Usage: probuilder-set-pivot <target> <where>. where is center, selection, or three numbers as a world position.";
+            }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
-            var where = sections[1].Trim();
             var before = mesh.transform.position;
 
             RecordUndo(mesh, "Conduit Set ProBuilder Pivot");
@@ -3092,13 +3092,12 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Bakes the transform's scale into the mesh, which is what stops scaled geometry breaking lighting.</summary>
-        /// <param name="args">Target only.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
         /// <returns>What was frozen, or a validation error.</returns>
-        private static string ProBuilderFreezeTransformCommand(string args)
+        internal static string ProBuilderFreezeTransformCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             var before = mesh.transform.localScale;
@@ -3175,19 +3174,18 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Rebuilds the mesh for shipping and optionally generates its lightmap UVs.</summary>
-        /// <param name="args">Target, then an optional lightmap flag.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>mode</c> (lightmap or nolightmap).</param>
         /// <returns>What was optimized, or a validation error.</returns>
-        private static string ProBuilderOptimizeCommand(string args)
+        internal static string ProBuilderOptimizeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             var generateLightmapUVs = true;
-            if (sections.Length > 1 && sections[1].Trim().Length > 0)
+            var flag = args.GetTrimmedString("mode").ToLowerInvariant();
+            if (flag.Length > 0)
             {
-                var flag = sections[1].Trim().ToLowerInvariant();
                 if (flag != "lightmap" && flag != "nolightmap")
                 {
                     return "'" + flag + "' is not a mode. Use lightmap (default) or nolightmap.";
@@ -3231,13 +3229,12 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Rebuilds the colliders to match edited geometry, which they do not follow on their own.</summary>
-        /// <param name="args">Target only.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
         /// <returns>What was rebuilt, or a validation error.</returns>
-        private static string ProBuilderCollidersRebuildCommand(string args)
+        internal static string ProBuilderCollidersRebuildCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             var colliders = mesh.GetComponents<Collider>();
@@ -3257,13 +3254,12 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Removes degenerate triangles and unused vertices, which accumulate through editing.</summary>
-        /// <param name="args">Target only.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
         /// <returns>What was removed, or a validation error.</returns>
-        private static string ProBuilderCleanupCommand(string args)
+        internal static string ProBuilderCleanupCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             var beforeFaces = mesh.faceCount;
@@ -3295,13 +3291,12 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Reports mesh faults without changing anything, so a shape can be judged before shipping.</summary>
-        /// <param name="args">Target only.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
         /// <returns>The findings, or a validation error.</returns>
-        private static string ProBuilderValidateCommand(string args)
+        internal static string ProBuilderValidateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             var degenerate = MeshValidation.ContainsDegenerateTriangles(mesh);
@@ -3346,25 +3341,26 @@ namespace ItsRenji.Conduit
         /// Scales geometry so its bounding box matches an exact size, which is how a shape gets real-world
         /// dimensions without putting a non-uniform scale on the transform.
         /// </summary>
-        /// <param name="args">Target, then the wanted size as three numbers.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>size</c> as three numbers.</param>
         /// <returns>The measured size before and after, or a validation error.</returns>
-        private static string ProBuilderFitToSizeCommand(string args)
+        internal static string ProBuilderFitToSizeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var sizeRaw = args.GetTrimmedString("size");
+            if (target.Length == 0 || sizeRaw.Length == 0)
             {
-                return "Usage: probuilder-fit-to-size <target> | <size>. size is three numbers, e.g. "
+                return "Usage: probuilder-fit-to-size <target> <size>. size is three numbers, e.g. "
                     + "'4 3 0.2' for a wall.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             Vector3 wanted;
-            if (!TryParseVector3(sections[1].Trim(), out wanted))
+            if (!TryParseVector3(sizeRaw, out wanted))
             {
-                return "'" + sections[1].Trim() + "' is not three numbers. Write the size as 'x y z'.";
+                return "'" + sizeRaw + "' is not three numbers. Write the size as 'x y z'.";
             }
 
             var filter = mesh.GetComponent<MeshFilter>();
@@ -3451,15 +3447,14 @@ namespace ItsRenji.Conduit
         /// Turns the ContributeGI static flag on or off, which is the difference between geometry that
         /// bakes and geometry a bake silently skips.
         /// </summary>
-        /// <param name="args">Target, then an optional state.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>state</c> (on or off).</param>
         /// <returns>What the flag was and what it is now, or a validation error.</returns>
-        private static string ProBuilderLightmapStaticCommand(string args)
+        internal static string ProBuilderLightmapStaticCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            var target = sections.Length > 0 ? sections[0].Trim() : string.Empty;
+            var target = args.GetTrimmedString("target");
             if (target.Length == 0)
             {
-                return "Usage: probuilder-lightmap-static <target> [| state]. state is on or off, and "
+                return "Usage: probuilder-lightmap-static <target> [state]. state is on or off, and "
                     + "defaults to on.";
             }
 
@@ -3467,11 +3462,12 @@ namespace ItsRenji.Conduit
             var error = TryFindGameObject(target, out gameObject);
             if (error != null) return error;
 
-            var requested = sections.Length > 1 ? sections[1].Trim().ToLowerInvariant() : "on";
+            var stateRaw = args.GetTrimmedString("state");
+            var requested = stateRaw.ToLowerInvariant();
             bool wanted;
             if (requested.Length == 0 || requested == "on") wanted = true;
             else if (requested == "off") wanted = false;
-            else return "'" + sections[1].Trim() + "' is not a state. Pass on or off.";
+            else return "'" + stateRaw + "' is not a state. Pass on or off.";
 
             var flags = GameObjectUtility.GetStaticEditorFlags(gameObject);
             var had = (flags & StaticEditorFlags.ContributeGI) != 0;
@@ -3503,20 +3499,24 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Merges several ProBuilder objects into one, which is how a draw-call count comes down.</summary>
-        /// <param name="args">Target that receives the result, then the others.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>others</c>.</param>
         /// <returns>What was combined, or a validation error.</returns>
-        private static string ProBuilderCombineCommand(string args)
+        internal static string ProBuilderCombineCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2) return "Usage: probuilder-merge-objects <target> | <others>. others is a comma separated list of targets merged INTO the first.";
+            var targetRaw = args.GetTrimmedString("target");
+            var othersRaw = args.GetTrimmedString("others");
+            if (targetRaw.Length == 0 || othersRaw.Length == 0)
+            {
+                return "Usage: probuilder-merge-objects <target> <others>. others is a comma separated list of targets merged into the first.";
+            }
 
             ProBuilderMesh target;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out target);
+            var error = TryFindProBuilderMesh(targetRaw, out target);
             if (error != null) return error;
 
             var meshes = new List<ProBuilderMesh> { target };
             var names = new List<string>();
-            foreach (var token in sections[1].Split(','))
+            foreach (var token in othersRaw.Split(','))
             {
                 var trimmed = token.Trim();
                 if (trimmed.Length == 0) continue;
@@ -3547,27 +3547,31 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Mirrors an object across an axis, which is how symmetrical geometry gets built once.</summary>
-        /// <param name="args">Target, axes, then an optional duplicate flag.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>axes</c>, and optional <c>mode</c> (duplicate or inplace).</param>
         /// <returns>What was mirrored, or a validation error.</returns>
-        private static string ProBuilderMirrorCommand(string args)
+        internal static string ProBuilderMirrorCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2) return "Usage: probuilder-mirror-objects <target> | <axes> [| mode]. axes is three numbers such as -1 1 1; mode is duplicate (default) or inplace.";
+            var target = args.GetTrimmedString("target");
+            var axesRaw = args.GetTrimmedString("axes");
+            if (target.Length == 0 || axesRaw.Length == 0)
+            {
+                return "Usage: probuilder-mirror-objects <target> <axes> [mode]. axes is three numbers such as -1 1 1; mode is duplicate (default) or inplace.";
+            }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             Vector3 scale;
-            if (!TryParseVector3(sections[1].Trim(), out scale))
+            if (!TryParseVector3(axesRaw, out scale))
             {
                 return "The axes must be three numbers, e.g. -1 1 1 to mirror across X.";
             }
 
             var duplicate = true;
-            if (sections.Length > 2 && sections[2].Trim().Length > 0)
+            var flag = args.GetTrimmedString("mode").ToLowerInvariant();
+            if (flag.Length > 0)
             {
-                var flag = sections[2].Trim().ToLowerInvariant();
                 if (flag != "duplicate" && flag != "inplace") return "'" + flag + "' is not a mode. Use duplicate (default) or inplace.";
                 duplicate = flag == "duplicate";
             }
@@ -3590,30 +3594,29 @@ namespace ItsRenji.Conduit
                 + "corrects as part of the mirror - check with a screenshot rather than assuming.";
         }
 
-        /// <summary>Writes the mesh out as a project asset so it can be reused or handed to another tool.</summary>
-        /// <param name="args">Target, then an optional kind.</param>
+        /// <summary>Writes the mesh out as a project asset or interchange file so it can be reused or handed to another tool.</summary>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>kind</c>, and optional <c>path</c>.</param>
         /// <returns>Where it was written, or a validation error.</returns>
-        private static string ProBuilderExportCommand(string args)
+        internal static string ProBuilderExportCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
-            var kind = sections.Length > 1 && sections[1].Trim().Length > 0
-                ? sections[1].Trim().ToLowerInvariant() : "mesh";
+            var kind = args.GetTrimmedString("kind").ToLowerInvariant();
+            if (kind.Length == 0) kind = "mesh";
 
-            // The interchange formats write a FILE and so need a destination, where mesh and prefab write
+            // The interchange formats write a file and so need a destination, where mesh and prefab write
             // a project asset whose path ProBuilder derives. ProBuilder's own export goes through a save
             // dialog, which would block the editor thread and time out this call, so the exporters are
             // driven directly and the bytes are written here instead.
             if (kind == "obj" || kind == "ply" || kind == "stl-ascii" || kind == "stl-binary")
             {
-                var destination = sections.Length > 2 ? sections[2].Trim() : string.Empty;
+                var destination = args.GetTrimmedString("path");
                 if (destination.Length == 0)
                 {
                     return "Exporting as " + kind + " writes a file, so it needs a path: "
-                        + "probuilder-export <target> | " + kind + " | <path>.";
+                        + "probuilder-export <target> " + kind + " <path>.";
                 }
 
                 var full = System.IO.Path.GetFullPath(destination);
@@ -3868,13 +3871,12 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Removes the ProBuilder components, leaving plain renderable geometry behind.</summary>
-        /// <param name="args">Target only.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
         /// <returns>What was stripped, or a validation error.</returns>
-        private static string ProBuilderStripCommand(string args)
+        internal static string ProBuilderStripCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             var path = GetGameObjectPath(mesh.gameObject);
@@ -3896,34 +3898,41 @@ namespace ItsRenji.Conduit
 
         #endregion
 
-        #region Dispatch
+        #region Collision, UV editing, cutting and edge operations
 
-        /// <summary>
-        /// Routes the ProBuilder verbs. Returns null when the verb belongs to another area.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs taking their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
+        /// <summary>Configures a ProBuilder object as a solid collision volume.</summary>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
+        /// <returns>What was applied, or a validation error.</returns>
+        internal static string ProBuilderSetColliderCommand(ConduitArgs args)
+        {
+            return SetProBuilderCollisionVolume(args, false);
+        }
+
+        /// <summary>Configures a ProBuilder object as a convex trigger volume.</summary>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
+        /// <returns>What was applied, or a validation error.</returns>
+        internal static string ProBuilderSetTriggerCommand(ConduitArgs args)
+        {
+            return SetProBuilderCollisionVolume(args, true);
+        }
+
         /// <summary>
         /// Turns geometry into a collision volume, which is ProBuilder's Set Collider and Set Trigger.
         /// <para>
         /// ProBuilder's own actions also attach a ColliderBehaviour or TriggerBehaviour, whose only job is
         /// to switch the Renderer off on entering play mode. That component is plain C# and is stripped
-        /// from a VRChat upload, so it is NOT added here - it would be dead in the client while making the
+        /// from a VRChat upload, so it is not added here - it would be dead in the client while making the
         /// object look handled. Everything that survives the upload - the collider, isTrigger, convex, and
         /// the material - is applied, and the reply says the visibility is the caller's to deal with.
         /// </para>
         /// </summary>
-        /// <param name="args">Target only.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>.</param>
         /// <param name="asTrigger">True for the trigger form, which also forces the collider convex.</param>
         /// <returns>What was applied, or a validation error.</returns>
-        private static string SetProBuilderCollisionVolume(string args, bool asTrigger)
+        private static string SetProBuilderCollisionVolume(ConduitArgs args, bool asTrigger)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             RecordUndo(mesh.gameObject, asTrigger ? "Conduit Set ProBuilder Trigger" : "Conduit Set ProBuilder Collider");
@@ -4010,14 +4019,13 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Splits the UVs of the named vertices into their own island, which is the UV editor's Split UVs.
         /// </summary>
-        /// <param name="args">Target, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>vertices</c>.</param>
         /// <returns>What was split, or a validation error.</returns>
-        private static string ProBuilderUvSplitCommand(string args)
+        internal static string ProBuilderUvSplitCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<int> vertices;
-            var error = TryResolveMeshAndUvVertices(sections, 1, out mesh, out vertices);
+            var error = TryResolveMeshAndUvVertices(args, out mesh, out vertices);
             if (error != null) return error;
 
             object result;
@@ -4044,14 +4052,13 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Collapses the named vertices' UVs onto one point, which is the UV editor's Collapse UVs.
         /// </summary>
-        /// <param name="args">Target, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>vertices</c>.</param>
         /// <returns>What was collapsed, or a validation error.</returns>
-        private static string ProBuilderUvCollapseCommand(string args)
+        internal static string ProBuilderUvCollapseCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<int> vertices;
-            var error = TryResolveMeshAndUvVertices(sections, 1, out mesh, out vertices);
+            var error = TryResolveMeshAndUvVertices(args, out mesh, out vertices);
             if (error != null) return error;
 
             object result;
@@ -4078,33 +4085,34 @@ namespace ItsRenji.Conduit
         /// Sews the named vertices' UVs together where they are within a distance of each other, which is
         /// the UV editor's Sew UVs - the seam-closing counterpart to a split.
         /// </summary>
-        /// <param name="args">Target, a distance, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>distance</c>, and optional <c>vertices</c>.</param>
         /// <returns>What was sewn, or a validation error.</returns>
-        private static string ProBuilderUvSewCommand(string args)
+        internal static string ProBuilderUvSewCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var distanceRaw = args.GetTrimmedString("distance");
+            if (target.Length == 0 || distanceRaw.Length == 0)
             {
-                return "Usage: probuilder-uv-sew <target> | <distance> [| vertices]. distance is how close "
-                    + "two UVs must be in UV SPACE to be joined, so it is a fraction of the 0-1 square "
+                return "Usage: probuilder-uv-sew <target> <distance> [vertices]. distance is how close "
+                    + "two UVs must be in UV space to be joined, so it is a fraction of the 0-1 square "
                     + "rather than a world measurement.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             float distance;
             if (!float.TryParse(
-                    sections[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out distance)
+                    distanceRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out distance)
                 || distance < 0f)
             {
-                return "'" + sections[1].Trim() + "' is not a distance. Give a number of 0 or more, in UV "
+                return "'" + distanceRaw + "' is not a distance. Give a number of 0 or more, in UV "
                     + "space.";
             }
 
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 2 ? sections[2] : string.Empty, out vertices);
+            error = TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
             if (error != null) return error;
 
             object result;
@@ -4133,35 +4141,37 @@ namespace ItsRenji.Conduit
         /// Stitch. ProBuilder reports whether the two could be stitched at all, and that answer is passed on
         /// rather than assumed.
         /// </summary>
-        /// <param name="args">Target, then the two face indexes.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>faceA</c>, <c>faceB</c>, and optional <c>channel</c>.</param>
         /// <returns>Whether it stitched, or a validation error.</returns>
-        private static string ProBuilderUvStitchCommand(string args)
+        internal static string ProBuilderUvStitchCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 3)
+            var target = args.GetTrimmedString("target");
+            var faceARaw = args.GetTrimmedString("faceA");
+            var faceBRaw = args.GetTrimmedString("faceB");
+            if (target.Length == 0 || faceARaw.Length == 0 || faceBRaw.Length == 0)
             {
-                return "Usage: probuilder-uv-stitch <target> | <faceA> | <faceB> [| channel:uv0|uv2]. Both "
+                return "Usage: probuilder-uv-stitch <target> <faceA> <faceB> [channel:uv0|uv2]. Both "
                     + "faces are single indexes, and they must share an edge for there to be anything to "
                     + "stitch along.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             List<Face> first;
             List<int> firstIndexes;
-            error = TryResolveFaces(mesh, sections[1], out first, out firstIndexes);
+            error = TryResolveFaces(mesh, faceARaw, out first, out firstIndexes);
             if (error != null) return error;
 
             List<Face> second;
             List<int> secondIndexes;
-            error = TryResolveFaces(mesh, sections[2], out second, out secondIndexes);
+            error = TryResolveFaces(mesh, faceBRaw, out second, out secondIndexes);
             if (error != null) return error;
 
             if (first.Count != 1 || second.Count != 1)
             {
-                return "A stitch joins ONE face to ONE other, and "
+                return "A stitch joins one face to one other, and "
                     + first.Count.ToString(CultureInfo.InvariantCulture) + " and "
                     + second.Count.ToString(CultureInfo.InvariantCulture) + " were named.";
             }
@@ -4173,7 +4183,7 @@ namespace ItsRenji.Conduit
             }
 
             int channel;
-            error = TryResolveUvChannel(sections.Length > 3 ? sections[3] : string.Empty, out channel);
+            error = TryResolveUvChannel(args.GetTrimmedString("channel"), out channel);
             if (error != null) return error;
 
             object result;
@@ -4208,34 +4218,34 @@ namespace ItsRenji.Conduit
         /// Flip U and Flip V. The UVs are split first, exactly as that action does, so a flip cannot drag a
         /// neighbouring island along with it.
         /// </summary>
-        /// <param name="args">Target, the axis, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>axis</c> (u or v), optional <c>vertices</c>, and optional <c>channel</c>.</param>
         /// <returns>What was flipped, or a validation error.</returns>
-        private static string ProBuilderUvFlipCommand(string args)
+        internal static string ProBuilderUvFlipCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var axis = args.GetTrimmedString("axis").ToLowerInvariant();
+            if (target.Length == 0 || axis.Length == 0)
             {
-                return "Usage: probuilder-uv-flip <target> | <axis:u|v> [| vertices] [| channel:uv0|uv2]. "
+                return "Usage: probuilder-uv-flip <target> <axis:u|v> [vertices] [channel:uv0|uv2]. "
                     + "u mirrors left to right, v mirrors top to bottom, both about the centre of the "
                     + "selected UVs.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
-            var axis = sections[1].Trim().ToLowerInvariant();
             if (axis != "u" && axis != "v")
             {
                 return "'" + axis + "' is not an axis. Use u or v.";
             }
 
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 2 ? sections[2] : string.Empty, out vertices);
+            error = TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
             if (error != null) return error;
 
             int channel;
-            error = TryResolveUvChannel(sections.Length > 3 ? sections[3] : string.Empty, out channel);
+            error = TryResolveUvChannel(args.GetTrimmedString("channel"), out channel);
             if (error != null) return error;
 
             Vector2[] existing;
@@ -4301,27 +4311,27 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Switches faces between AUTO and MANUAL UVs, which is the UV editor's Set Auto UV and Set Manual
+        /// Switches faces between auto and manual UVs, which is the UV editor's Set Auto UV and Set Manual
         /// UV. The flag decides whether a UV edit survives: an auto face recomputes its UVs from the auto
-        /// panel on every refresh, so going back to auto DISCARDS whatever was hand-edited.
+        /// panel on every refresh, so going back to auto discards whatever was hand-edited.
         /// </summary>
-        /// <param name="args">Target, the mode, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>mode</c> (auto or manual), and optional <c>faces</c>.</param>
         /// <returns>What was switched, or a validation error.</returns>
-        private static string ProBuilderUvModeCommand(string args)
+        internal static string ProBuilderUvModeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var mode = args.GetTrimmedString("mode").ToLowerInvariant();
+            if (target.Length == 0 || mode.Length == 0)
             {
-                return "Usage: probuilder-uv-mode <target> | <mode:auto|manual> [| faces]. auto recomputes "
+                return "Usage: probuilder-uv-mode <target> <mode:auto|manual> [faces]. auto recomputes "
                     + "the UVs from the auto panel and so discards hand edits; manual keeps what is there "
                     + "and stops probuilder-uv-set reaching them.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
-            var mode = sections[1].Trim().ToLowerInvariant();
             if (mode != "auto" && mode != "manual")
             {
                 return "'" + mode + "' is not a mode. Use auto or manual.";
@@ -4329,8 +4339,7 @@ namespace ItsRenji.Conduit
 
             List<Face> faces;
             List<int> indexes;
-            error = TryResolveFaces(
-                mesh, sections.Length > 2 ? sections[2] : string.Empty, out faces, out indexes);
+            error = TryResolveFaces(mesh, args.GetTrimmedString("faces"), out faces, out indexes);
             if (error != null) return error;
 
             var alreadyManual = 0;
@@ -4372,14 +4381,13 @@ namespace ItsRenji.Conduit
         /// own action skips a selection of fewer than three vertices, because two points describe no area to
         /// fit, and that refusal is passed on rather than reported as a fit.
         /// </summary>
-        /// <param name="args">Target, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>vertices</c>, and optional <c>channel</c>.</param>
         /// <returns>What was fitted, or a validation error.</returns>
-        private static string ProBuilderUvFitCommand(string args)
+        internal static string ProBuilderUvFitCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<int> vertices;
-            var error = TryResolveMeshAndUvVertices(sections, 1, out mesh, out vertices);
+            var error = TryResolveMeshAndUvVertices(args, out mesh, out vertices);
             if (error != null) return error;
 
             if (vertices.Count < 3)
@@ -4390,7 +4398,7 @@ namespace ItsRenji.Conduit
             }
 
             int channel;
-            error = TryResolveUvChannel(sections.Length > 2 ? sections[2] : string.Empty, out channel);
+            error = TryResolveUvChannel(args.GetTrimmedString("channel"), out channel);
             if (error != null) return error;
 
             Vector2[] working;
@@ -4589,39 +4597,39 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Moves, rotates and scales the named vertices' UVs about the centre of their own bounds. This is
-        /// the UV editor's transform GIZMO, which is the one UV action with no callable entry of its own -
+        /// the UV editor's transform gizmo, which is the one UV action with no callable entry of its own -
         /// the window applies it inline while dragging - so the arithmetic is here and ProBuilder's own
         /// ApplyUVs writes the result, the same division of labour as the flip and the fit.
         /// </summary>
-        /// <param name="args">Target, a settings payload, then an optional vertex selector and channel.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>settingsJson</c>, optional <c>vertices</c>, and optional <c>channel</c>.</param>
         /// <returns>What moved, or a validation error.</returns>
-        private static string ProBuilderUvTransformCommand(string args)
+        internal static string ProBuilderUvTransformCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            if (target.Length == 0 || !args.HasNonEmpty("settingsJson"))
             {
-                return "Usage: probuilder-uv-transform <target> | <settingsJson> [| vertices] "
-                    + "[| channel:uv0|uv2]. settingsJson takes offsetU, offsetV, rotation in degrees, "
+                return "Usage: probuilder-uv-transform <target> <settingsJson> [vertices] "
+                    + "[channel:uv0|uv2]. settingsJson takes offsetU, offsetV, rotation in degrees, "
                     + "scaleU and scaleV, all optional: {\"rotation\":45,\"scaleU\":2,\"scaleV\":2}.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             JObject settings;
-            try { settings = JObject.Parse(sections[1]); }
-            catch (Exception parseError)
+            string settingsError;
+            if (!args.TryGetJsonObject("settingsJson", out settings, out settingsError) || settings == null)
             {
-                return "The settings payload is not a JSON object: " + parseError.Message;
+                return "The settings payload is not a JSON object: " + (settingsError ?? "empty settingsJson.");
             }
 
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 2 ? sections[2] : string.Empty, out vertices);
+            error = TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
             if (error != null) return error;
 
             int channel;
-            error = TryResolveUvChannel(sections.Length > 3 ? sections[3] : string.Empty, out channel);
+            error = TryResolveUvChannel(args.GetTrimmedString("channel"), out channel);
             if (error != null) return error;
 
             var offset = new Vector2(PbFloat(settings, "offsetU", 0f), PbFloat(settings, "offsetV", 0f));
@@ -4720,23 +4728,20 @@ namespace ItsRenji.Conduit
         /// Resolves the mesh and vertex set the UV operations share, so one shape of validation serves them
         /// all rather than being restated per verb.
         /// </summary>
-        /// <param name="sections">Split command sections.</param>
-        /// <param name="vertexSection">Index of the optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>vertices</c>.</param>
         /// <param name="mesh">Receives the mesh.</param>
         /// <param name="vertices">Receives the vertex indexes.</param>
         /// <returns>Null on success, or a user-facing error.</returns>
         private static string TryResolveMeshAndUvVertices(
-            string[] sections, int vertexSection, out ProBuilderMesh mesh, out List<int> vertices)
+            ConduitArgs args, out ProBuilderMesh mesh, out List<int> vertices)
         {
             mesh = null;
             vertices = null;
 
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
-            return TryResolveVertices(
-                mesh, sections.Length > vertexSection ? sections[vertexSection] : string.Empty, out vertices);
+            return TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
         }
 
         /// <summary>
@@ -4744,32 +4749,31 @@ namespace ItsRenji.Conduit
         /// the face, a point on it, and the face normal. The tool classifies each point, rebuilds the face
         /// around the cut and executes, so none of that judgement is reproduced here.
         /// </summary>
-        /// <param name="args">Target, the cut path, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>points</c>, and optional <c>face</c>.</param>
         /// <returns>What the cut produced, or a validation error.</returns>
-        private static string ProBuilderCutCommand(string args)
+        internal static string ProBuilderCutCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var pointsRaw = args.GetTrimmedString("points");
+            if (target.Length == 0 || pointsRaw.Length == 0)
             {
-                return "Usage: probuilder-cut <target> | <points> [| face]. points is the cut path as "
-                    + "'x y z, x y z, ...' with two or more points in the mesh's LOCAL space, and it goes "
-                    + "after the pipe because it carries spaces and commas. Repeat the first point as the "
-                    + "last to cut a closed shape out of the face. face defaults to the current selection "
-                    + "and must resolve to exactly one face.";
+                return "Usage: probuilder-cut <target> <points> [face]. points is the cut path as "
+                    + "'x y z, x y z, ...' with two or more points in the mesh's local space. Repeat the "
+                    + "first point as the last to cut a closed shape out of the face. face defaults to "
+                    + "the current selection and must resolve to exactly one face.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             List<Vector3> points;
-            error = TryParsePolygonPoints(sections[1].Trim(), "cut path", 2, out points);
+            error = TryParsePolygonPoints(pointsRaw, "cut path", 2, out points);
             if (error != null) return error;
 
             List<Face> faces;
             List<int> faceIndexes;
-            error = TryResolveFaces(
-                mesh, sections.Length > 2 ? sections[2] : string.Empty, out faces, out faceIndexes);
+            error = TryResolveFaces(mesh, args.GetTrimmedString("face"), out faces, out faceIndexes);
             if (error != null) return error;
 
             if (faces.Count != 1)
@@ -4925,33 +4929,35 @@ namespace ItsRenji.Conduit
         /// each point it is given. The extra edges it leaves are deliberate - they hold the new point in
         /// place, and merging the surrounding faces to tidy them up is what breaks the geometry.
         /// </summary>
-        /// <param name="args">Target, a face index, then the point in local space.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>face</c>, and <c>point</c> in local space.</param>
         /// <returns>What was inserted, or a validation error.</returns>
-        private static string ProBuilderInsertVertexInFaceCommand(string args)
+        internal static string ProBuilderInsertVertexInFaceCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 3)
+            var target = args.GetTrimmedString("target");
+            var faceRaw = args.GetTrimmedString("face");
+            var pointRaw = args.GetTrimmedString("point");
+            if (target.Length == 0 || faceRaw.Length == 0 || pointRaw.Length == 0)
             {
-                return "Usage: probuilder-insert-vertex-in-face <target> | <face> | <point>. face is ONE "
-                    + "index and point is three numbers in the mesh's LOCAL space.";
+                return "Usage: probuilder-insert-vertex-in-face <target> <face> <point>. face is one "
+                    + "index and point is three numbers in the mesh's local space.";
             }
 
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "face", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             if (faces.Count != 1)
             {
-                return "This verb takes ONE face, and " + indexes.Count.ToString(CultureInfo.InvariantCulture)
+                return "This verb takes one face, and " + indexes.Count.ToString(CultureInfo.InvariantCulture)
                     + " were named. A point belongs to a single face, so name it explicitly.";
             }
 
             Vector3 point;
-            if (!TryParseVector3(sections[2].Trim(), out point))
+            if (!TryParseVector3(pointRaw, out point))
             {
-                return "'" + sections[2].Trim() + "' is not three numbers. Write the point as 'x y z' in "
+                return "'" + pointRaw + "' is not three numbers. Write the point as 'x y z' in "
                     + "the mesh's local space.";
             }
 
@@ -4982,35 +4988,37 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Adds a vertex part-way along an edge, splitting it without disturbing the faces either side.
         /// </summary>
-        /// <param name="args">Target, an edge, then the point in local space.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>edge</c>, and <c>point</c> in local space.</param>
         /// <returns>What was inserted, or a validation error.</returns>
-        private static string ProBuilderInsertVertexOnEdgeCommand(string args)
+        internal static string ProBuilderInsertVertexOnEdgeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 3)
+            var target = args.GetTrimmedString("target");
+            var edgeRaw = args.GetTrimmedString("edge");
+            var pointRaw = args.GetTrimmedString("point");
+            if (target.Length == 0 || edgeRaw.Length == 0 || pointRaw.Length == 0)
             {
-                return "Usage: probuilder-insert-vertex-on-edge <target> | <edge> | <point>. edge is a "
-                    + "vertex-index pair such as 0-1 and point is three numbers in the mesh's LOCAL space.";
+                return "Usage: probuilder-insert-vertex-on-edge <target> <edge> <point>. edge is a "
+                    + "vertex-index pair such as 0-1 and point is three numbers in the mesh's local space.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             List<Edge> edges;
-            error = TryResolveEdges(mesh, sections[1], out edges);
+            error = TryResolveEdges(mesh, edgeRaw, out edges);
             if (error != null) return error;
 
             if (edges.Count != 1)
             {
-                return "This verb takes ONE edge, and " + edges.Count.ToString(CultureInfo.InvariantCulture)
+                return "This verb takes one edge, and " + edges.Count.ToString(CultureInfo.InvariantCulture)
                     + " were named. probuilder-subdivide-edges cuts several at even spacing instead.";
             }
 
             Vector3 point;
-            if (!TryParseVector3(sections[2].Trim(), out point))
+            if (!TryParseVector3(pointRaw, out point))
             {
-                return "'" + sections[2].Trim() + "' is not three numbers. Write the point as 'x y z' in "
+                return "'" + pointRaw + "' is not three numbers. Write the point as 'x y z' in "
                     + "the mesh's local space.";
             }
 
@@ -5034,25 +5042,26 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Selects every face drawn with a given material, which is ProBuilder's Select Material.</summary>
-        /// <param name="args">Target, then the material asset path.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and <c>materialPath</c>.</param>
         /// <returns>Which faces matched, or a validation error.</returns>
-        private static string ProBuilderSelectMaterialCommand(string args)
+        internal static string ProBuilderSelectMaterialCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var materialPath = args.GetTrimmedString("materialPath");
+            if (target.Length == 0 || materialPath.Length == 0)
             {
-                return "Usage: probuilder-select-material <target> | <materialPath>. assets-find with "
+                return "Usage: probuilder-select-material <target> <materialPath>. assets-find with "
                     + "t:Material lists what this project has.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
-            var wanted = AssetDatabase.LoadAssetAtPath<Material>(sections[1].Trim());
+            var wanted = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
             if (wanted == null)
             {
-                return "No material asset at '" + sections[1].Trim() + "', so nothing was selected.";
+                return "No material asset at '" + materialPath + "', so nothing was selected.";
             }
 
             var renderer = mesh.GetComponent<MeshRenderer>();
@@ -5093,15 +5102,14 @@ namespace ItsRenji.Conduit
         /// Selects every face sharing a smoothing group with the named ones, which is ProBuilder's Select
         /// Smoothing Group.
         /// </summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>Which faces matched, or a validation error.</returns>
-        private static string ProBuilderSelectSmoothingGroupCommand(string args)
+        internal static string ProBuilderSelectSmoothingGroupCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             // Group 0 means "in no group". Smoothing.smoothingGroupNone carries that value but is internal
@@ -5144,15 +5152,14 @@ namespace ItsRenji.Conduit
         /// Selects every face carrying a vertex colour found on the named ones, which is ProBuilder's
         /// Select by Colors.
         /// </summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>Which faces matched, or a validation error.</returns>
-        private static string ProBuilderSelectVertexColorCommand(string args)
+        internal static string ProBuilderSelectVertexColorCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             // A mesh either carries one colour per vertex or no array at all. ProBuilder's own action
@@ -5205,31 +5212,32 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Moves the vertices behind whichever elements are named, which is ProBuilder's Offset Elements.
-        /// The offset is in the mesh's LOCAL space, matching the other vertex verbs.
+        /// The offset is in the mesh's local space, matching the other vertex verbs.
         /// </summary>
-        /// <param name="args">Target, an offset, then an optional element selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>offset</c>, and optional <c>elements</c>.</param>
         /// <returns>What moved, or a validation error.</returns>
-        private static string ProBuilderOffsetElementsCommand(string args)
+        internal static string ProBuilderOffsetElementsCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var offsetRaw = args.GetTrimmedString("offset");
+            if (target.Length == 0 || offsetRaw.Length == 0)
             {
-                return "Usage: probuilder-offset-elements <target> | <offset> [| elements]. offset is three "
+                return "Usage: probuilder-offset-elements <target> <offset> [elements]. offset is three "
                     + "numbers. elements is a vertex list, 'faces:0,1' or 'edges:0-1, 2-3', so one verb "
                     + "moves whichever element kind is meant.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             Vector3 offset;
-            if (!TryParseVector3(sections[1].Trim(), out offset))
+            if (!TryParseVector3(offsetRaw, out offset))
             {
-                return "'" + sections[1].Trim() + "' is not three numbers. Write the offset as 'x y z'.";
+                return "'" + offsetRaw + "' is not three numbers. Write the offset as 'x y z'.";
             }
 
-            var selector = sections.Length > 2 ? sections[2].Trim() : string.Empty;
+            var selector = args.GetTrimmedString("elements");
             var vertices = new List<int>();
 
             if (selector.StartsWith("edges:", StringComparison.OrdinalIgnoreCase))
@@ -5353,18 +5361,19 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Caps open holes with a new face, which is ProBuilder's Fill Hole.</summary>
-        /// <param name="args">Target, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>vertices</c>.</param>
         /// <returns>What was filled, or a validation error.</returns>
-        private static string ProBuilderFillHoleCommand(string args)
+        internal static string ProBuilderFillHoleCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
+            var verticesRaw = args.GetTrimmedString("vertices");
+            if (verticesRaw.Length == 0) verticesRaw = PB_ALL_FACES;
+
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 1 ? sections[1] : PB_ALL_FACES, out vertices);
+            error = TryResolveVertices(mesh, verticesRaw, out vertices);
             if (error != null) return error;
 
             List<List<Edge>> holes;
@@ -5423,18 +5432,19 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Reports the open-edge loops bounding holes, which is ProBuilder's Select Hole.</summary>
-        /// <param name="args">Target, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>vertices</c>.</param>
         /// <returns>The holes found, or a validation error.</returns>
-        private static string ProBuilderSelectHoleCommand(string args)
+        internal static string ProBuilderSelectHoleCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
+            var verticesRaw = args.GetTrimmedString("vertices");
+            if (verticesRaw.Length == 0) verticesRaw = PB_ALL_FACES;
+
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 1 ? sections[1] : PB_ALL_FACES, out vertices);
+            error = TryResolveVertices(mesh, verticesRaw, out vertices);
             if (error != null) return error;
 
             List<List<Edge>> holes;
@@ -5478,15 +5488,14 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Pulls a selection in from its perimeter, which is ProBuilder's Shrink Selection.</summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>What the selection became, or a validation error.</returns>
-        private static string ProBuilderShrinkSelectionCommand(string args)
+        internal static string ProBuilderShrinkSelectionCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             object found;
@@ -5536,18 +5545,16 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Runs a new edge loop around the ring an edge belongs to, which is ProBuilder's Insert Edge Loop.
         /// </summary>
-        /// <param name="args">Target, then an optional edge selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>edges</c>.</param>
         /// <returns>What was inserted, or a validation error.</returns>
-        private static string ProBuilderInsertEdgeLoopCommand(string args)
+        internal static string ProBuilderInsertEdgeLoopCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             List<Edge> edges;
-            error = TryResolveEdges(mesh, sections.Length > 1 ? sections[1] : string.Empty, out edges);
+            error = TryResolveEdges(mesh, args.GetTrimmedString("edges"), out edges);
             if (error != null) return error;
 
             object found;
@@ -5658,30 +5665,29 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Merges vertices into one, which is ProBuilder's Collapse Vertices.</summary>
-        /// <param name="args">Target, then an optional collapse point and vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>to</c> (center or first), and optional <c>vertices</c>.</param>
         /// <returns>What was collapsed, or a validation error.</returns>
-        private static string ProBuilderCollapseVerticesCommand(string args)
+        internal static string ProBuilderCollapseVerticesCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             var toFirst = false;
-            if (sections.Length > 1 && sections[1].Trim().Length > 0)
+            var toRaw = args.GetTrimmedString("to");
+            if (toRaw.Length > 0)
             {
-                var where = sections[1].Trim().ToLowerInvariant();
+                var where = toRaw.ToLowerInvariant();
                 if (where == "first") toFirst = true;
                 else if (where != "center")
                 {
-                    return "'" + sections[1].Trim() + "' is not a collapse point. Use center (the default, "
+                    return "'" + toRaw + "' is not a collapse point. Use center (the default, "
                         + "as ProBuilder defaults) or first.";
                 }
             }
 
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 2 ? sections[2] : string.Empty, out vertices);
+            error = TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
             if (error != null) return error;
 
             if (vertices.Count < 2)
@@ -5711,18 +5717,16 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Runs a new edge between vertices on a face, which is ProBuilder's Connect Vertices.</summary>
-        /// <param name="args">Target, then an optional vertex selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>vertices</c>.</param>
         /// <returns>What was connected, or a validation error.</returns>
-        private static string ProBuilderConnectVerticesCommand(string args)
+        internal static string ProBuilderConnectVerticesCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             List<int> vertices;
-            error = TryResolveVertices(mesh, sections.Length > 1 ? sections[1] : string.Empty, out vertices);
+            error = TryResolveVertices(mesh, args.GetTrimmedString("vertices"), out vertices);
             if (error != null) return error;
 
             if (vertices.Count < 2)
@@ -5752,41 +5756,39 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Pulls new geometry out of open edges, which is ProBuilder's Extrude Edges.</summary>
-        /// <param name="args">Target, then a distance, an optional edge selector and options.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, <c>distance</c>, optional <c>edges</c>, and optional <c>optionsJson</c>.</param>
         /// <returns>What was extruded, or a validation error.</returns>
-        private static string ProBuilderExtrudeEdgesCommand(string args)
+        internal static string ProBuilderExtrudeEdgesCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            if (sections.Length < 2)
+            var target = args.GetTrimmedString("target");
+            var distanceRaw = args.GetTrimmedString("distance");
+            if (target.Length == 0 || distanceRaw.Length == 0)
             {
-                return "Usage: probuilder-extrude-edges <target> | <distance> [| edges] [| optionsJson]. "
+                return "Usage: probuilder-extrude-edges <target> <distance> [edges] [optionsJson]. "
                     + "edges is selected (the default) or vertex-index pairs such as '0-1, 2-3'. Options: "
                     + "asGroup, allowNonManifold.";
             }
 
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(sections[0].Trim(), out mesh);
+            var error = TryFindProBuilderMesh(target, out mesh);
             if (error != null) return error;
 
             float distance;
             if (!float.TryParse(
-                    sections[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out distance))
+                    distanceRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out distance))
             {
-                return "'" + sections[1].Trim() + "' is not a distance.";
+                return "'" + distanceRaw + "' is not a distance.";
             }
 
             List<Edge> edges;
-            error = TryResolveEdges(mesh, sections.Length > 2 ? sections[2] : string.Empty, out edges);
+            error = TryResolveEdges(mesh, args.GetTrimmedString("edges"), out edges);
             if (error != null) return error;
 
-            JObject options = null;
-            if (sections.Length > 3 && sections[3].Trim().Length > 0)
+            JObject options;
+            string optionsError;
+            if (!args.TryGetJsonObject("optionsJson", out options, out optionsError))
             {
-                try { options = JObject.Parse(sections[3]); }
-                catch (Exception parseError)
-                {
-                    return "The options payload is not a JSON object: " + parseError.Message;
-                }
+                return "The options payload is not a JSON object: " + optionsError;
             }
 
             // Grouped by default, so a selected run of edges lifts as one skirt rather than each edge
@@ -5815,24 +5817,23 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Adds vertices along edges, which is ProBuilder's Subdivide Edges.</summary>
-        /// <param name="args">Target, then an optional subdivision count and edge selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c>, optional <c>subdivisions</c>, and optional <c>edges</c>.</param>
         /// <returns>What was subdivided, or a validation error.</returns>
-        private static string ProBuilderSubdivideEdgesCommand(string args)
+        internal static string ProBuilderSubdivideEdgesCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
-            var error = TryFindProBuilderMesh(
-                sections.Length > 0 ? sections[0].Trim() : string.Empty, out mesh);
+            var error = TryFindProBuilderMesh(args.GetTrimmedString("target"), out mesh);
             if (error != null) return error;
 
             // One cut, matching ProBuilder's own default, and its editor caps the slider at 32.
             var subdivisions = 1;
-            if (sections.Length > 1 && sections[1].Trim().Length > 0)
+            var subdivisionsRaw = args.GetTrimmedString("subdivisions");
+            if (subdivisionsRaw.Length > 0)
             {
                 if (!int.TryParse(
-                        sections[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out subdivisions))
+                        subdivisionsRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out subdivisions))
                 {
-                    return "'" + sections[1].Trim() + "' is not a subdivision count.";
+                    return "'" + subdivisionsRaw + "' is not a subdivision count.";
                 }
 
                 if (subdivisions < 1 || subdivisions > 32)
@@ -5843,7 +5844,7 @@ namespace ItsRenji.Conduit
             }
 
             List<Edge> edges;
-            error = TryResolveEdges(mesh, sections.Length > 2 ? sections[2] : string.Empty, out edges);
+            error = TryResolveEdges(mesh, args.GetTrimmedString("edges"), out edges);
             if (error != null) return error;
 
             var beforeVerts = mesh.vertexCount;
@@ -5868,15 +5869,14 @@ namespace ItsRenji.Conduit
         /// Turns the dividing edge inside a quad the other way, which is ProBuilder's Flip Face Edge. It
         /// changes how a quad is triangulated without moving a single vertex.
         /// </summary>
-        /// <param name="args">Target, then an optional face selector.</param>
+        /// <param name="args">Typed arguments carrying <c>target</c> and optional <c>faces</c>.</param>
         /// <returns>How many faces flipped, or a validation error.</returns>
-        private static string ProBuilderFlipFaceEdgeCommand(string args)
+        internal static string ProBuilderFlipFaceEdgeCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
             ProBuilderMesh mesh;
             List<Face> faces;
             List<int> indexes;
-            var error = TryResolveMeshAndFaces(sections, 1, PB_SELECTED_FACES, out mesh, out faces, out indexes);
+            var error = TryResolveMeshAndFaces(args, "faces", PB_SELECTED_FACES, out mesh, out faces, out indexes);
             if (error != null) return error;
 
             RecordUndo(mesh, "Conduit Flip ProBuilder Face Edge");
@@ -5892,7 +5892,7 @@ namespace ItsRenji.Conduit
             if (flipped == 0)
             {
                 return "None of those " + indexes.Count.ToString(CultureInfo.InvariantCulture)
-                    + " face(s) had an edge to flip, so the mesh is unchanged. Only a QUAD has a dividing "
+                    + " face(s) had an edge to flip, so the mesh is unchanged. Only a quad has a dividing "
                     + "edge to turn; a triangle and an n-gon have none.";
             }
 
@@ -5900,381 +5900,6 @@ namespace ItsRenji.Conduit
                 + " of " + indexes.Count.ToString(CultureInfo.InvariantCulture)
                 + " face(s), which re-triangulates them without moving any vertex. "
                 + DescribeProBuilderMesh(mesh);
-        }
-
-        private static string DispatchProBuilder(string verb, string command, string[] parts)
-        {
-            if (verb == "probuilder-shape-create")
-            {
-                return ProBuilderShapeCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-mesh-get")
-            {
-                return ProBuilderMeshGetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-select")
-            {
-                return ProBuilderSelectCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-face-extrude")
-            {
-                return ProBuilderFaceExtrudeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-face-delete")
-            {
-                return ProBuilderFaceDeleteCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-subdivide")
-            {
-                return ProBuilderSubdivideCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-set")
-            {
-                return ProBuilderUvSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-project")
-            {
-                return ProBuilderUvProjectCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-split")
-            {
-                return ProBuilderUvSplitCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-collapse")
-            {
-                return ProBuilderUvCollapseCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-sew")
-            {
-                return ProBuilderUvSewCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-stitch")
-            {
-                return ProBuilderUvStitchCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-flip")
-            {
-                return ProBuilderUvFlipCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-mode")
-            {
-                return ProBuilderUvModeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-fit")
-            {
-                return ProBuilderUvFitCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-uv-transform")
-            {
-                return ProBuilderUvTransformCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-face-material")
-            {
-                return ProBuilderFaceMaterialCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-vertex-color-set")
-            {
-                return ProBuilderVertexColorSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-smoothing-set")
-            {
-                return ProBuilderSmoothingSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-grow-selection")
-            {
-                return ProBuilderSelectGrowCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-select-loop")
-            {
-                return ProBuilderSelectLoopCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-select-flood")
-            {
-                return ProBuilderSelectFloodCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-bevel-edges")
-            {
-                return ProBuilderBevelEdgesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-face-merge")
-            {
-                return ProBuilderFaceMergeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-face-detach")
-            {
-                return ProBuilderFaceDetachCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-face-duplicate")
-            {
-                return ProBuilderFaceDuplicateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-face-duplicate-flip")
-            {
-                return ProBuilderFaceDuplicateFlipCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-flip-normals")
-            {
-                return ProBuilderNormalsFlipCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-conform-normals")
-            {
-                return ProBuilderNormalsConformCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-recalculate-normals")
-            {
-                return ProBuilderNormalsRecalculateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-to-quads")
-            {
-                return ProBuilderToQuadsCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-triangulate")
-            {
-                return ProBuilderToTrianglesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-vert-weld")
-            {
-                return ProBuilderVertexWeldCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-vert-split")
-            {
-                return ProBuilderVertexSplitCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-vert-translate")
-            {
-                return ProBuilderVertexTranslateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-edge-bridge")
-            {
-                return ProBuilderEdgeBridgeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-edge-connect")
-            {
-                return ProBuilderEdgeConnectCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-set-pivot")
-            {
-                return ProBuilderPivotSetCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-freeze-transform")
-            {
-                return ProBuilderFreezeTransformCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-lightmap-uvs")
-            {
-                return ProBuilderOptimizeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-colliders-rebuild")
-            {
-                return ProBuilderCollidersRebuildCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-cleanup")
-            {
-                return ProBuilderCleanupCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-validate")
-            {
-                return ProBuilderValidateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-merge-objects")
-            {
-                return ProBuilderCombineCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-mirror-objects")
-            {
-                return ProBuilderMirrorCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-export")
-            {
-                return ProBuilderExportCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-strip")
-            {
-                return ProBuilderStripCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-poly-create")
-            {
-                return ProBuilderPolyCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-bezier-create")
-            {
-                return ProBuilderBezierCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-ize")
-            {
-                return ProBuilderizeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-fit-to-size")
-            {
-                return ProBuilderFitToSizeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-lightmap-static")
-            {
-                return ProBuilderLightmapStaticCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-collapse-vertices")
-            {
-                return ProBuilderCollapseVerticesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-connect-vertices")
-            {
-                return ProBuilderConnectVerticesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-extrude-edges")
-            {
-                return ProBuilderExtrudeEdgesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-subdivide-edges")
-            {
-                return ProBuilderSubdivideEdgesCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-flip-face-edge")
-            {
-                return ProBuilderFlipFaceEdgeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-fill-hole")
-            {
-                return ProBuilderFillHoleCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-select-hole")
-            {
-                return ProBuilderSelectHoleCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-shrink-selection")
-            {
-                return ProBuilderShrinkSelectionCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-insert-edge-loop")
-            {
-                return ProBuilderInsertEdgeLoopCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-select-material")
-            {
-                return ProBuilderSelectMaterialCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-select-vertex-color")
-            {
-                return ProBuilderSelectVertexColorCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-xray")
-            {
-                return ProBuilderXRayCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-vert-set-position")
-            {
-                return ProBuilderVertSetPositionCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-select-edge-loop")
-            {
-                return ProBuilderSelectEdgeLoopCommand(GetCommandRemainder(command, parts[0]), false);
-            }
-
-            if (verb == "probuilder-select-edge-ring")
-            {
-                return ProBuilderSelectEdgeLoopCommand(GetCommandRemainder(command, parts[0]), true);
-            }
-
-            if (verb == "probuilder-select-smoothing-group")
-            {
-                return ProBuilderSelectSmoothingGroupCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-offset-elements")
-            {
-                return ProBuilderOffsetElementsCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-cut")
-            {
-                return ProBuilderCutCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-insert-vertex-in-face")
-            {
-                return ProBuilderInsertVertexInFaceCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-insert-vertex-on-edge")
-            {
-                return ProBuilderInsertVertexOnEdgeCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "probuilder-set-collider")
-            {
-                return SetProBuilderCollisionVolume(GetCommandRemainder(command, parts[0]), false);
-            }
-
-            if (verb == "probuilder-set-trigger")
-            {
-                return SetProBuilderCollisionVolume(GetCommandRemainder(command, parts[0]), true);
-            }
-
-            return null;
         }
 
         #endregion

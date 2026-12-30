@@ -40,16 +40,7 @@ namespace ItsRenji.Conduit
 
         #region Command tokenising
 
-        /// <summary>
-        /// Converts loose command text into pipe-delimited sections; this is the bridge convention
-        /// used when a tool needs one free-form value after a target.
-        /// </summary>
-        /// <param name="args">The raw command text after the verb.</param>
-        /// <returns>Trimmed sections, preserving empty middle values when supplied.</returns>
-        private static string[] SplitCommandSections(string args)
-        {
-            return SplitPipeArgs(args);
-        }
+
 
         /// <summary>
         /// Parses whitespace and comma separated tokens from a single command section, preserving quoted

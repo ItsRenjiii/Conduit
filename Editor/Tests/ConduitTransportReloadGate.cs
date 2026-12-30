@@ -77,15 +77,13 @@ namespace ItsRenji.Conduit.Tests
                 return;
             }
 
-            var command = "reimport " + scratchScript;
+            var arguments = new JObject { ["assetPath"] = scratchScript };
 
-            // Records that already exist are not this gate's to account for. Another client driving Conduit
-            // concurrently leaves its own durable jobs in the same ledger, so asserting on the ledger TOTAL
-            // makes this gate fail for work it never did. Snapshot first, then judge only the difference.
+            // Records that already exist are not this gate's to account for. Snapshot first, then judge only the difference.
             var preexistingIds = new JArray();
             foreach (var id in RecordIds()) preexistingIds.Add(id);
 
-            var admitted = ConduitHttpTransportGate.SendDurable(descriptor, command, session, request);
+            var admitted = ConduitHttpTransportGate.SendDurable(descriptor, "reimport", arguments, session, request);
             var jobId = ConduitHttpTransportGate.JobIdOf(admitted.Body);
             if (admitted.Status != 202 || string.IsNullOrEmpty(jobId))
             {
@@ -101,7 +99,7 @@ namespace ItsRenji.Conduit.Tests
                 ["jobId"] = jobId,
                 ["session"] = session,
                 ["request"] = request,
-                ["command"] = command,
+                ["assetPath"] = scratchScript,
                 ["port"] = descriptor.Port,
                 ["token"] = descriptor.Token,
                 ["identity"] = descriptor.Identity,
@@ -137,10 +135,32 @@ namespace ItsRenji.Conduit.Tests
             EditorApplication.update += Continue;
         }
 
-        /// <summary>Waits for the ledger to be ready, then verifies everything that had to survive.</summary>
+        /// <summary>Waits for the ledger to recover and drain the post-reload continuation, then verifies everything that had to survive.</summary>
         private static void Continue()
         {
-            if (!ConduitJobLedger.IsReady && EditorApplication.timeSinceStartup < _deadline) return;
+            if (EditorApplication.timeSinceStartup < _deadline)
+            {
+                if (!ConduitJobLedger.IsReady) return;
+
+                try
+                {
+                    var pendingMarker = JObject.Parse(File.ReadAllText(_markerPath, Encoding.UTF8));
+                    var pendingJobId = (string)pendingMarker["jobId"];
+                    JObject pendingRecord;
+                    string pendingError;
+                    if (!string.IsNullOrEmpty(pendingJobId)
+                        && ConduitJobLedger.TryReadJob(pendingJobId, out pendingRecord, out pendingError)
+                        && !ConduitJobLedger.IsTerminalState((string)pendingRecord["state"]))
+                    {
+                        return;
+                    }
+                }
+                catch
+                {
+                    // Fall through so the body below reports any unreadable marker deterministically.
+                }
+            }
+
             EditorApplication.update -= Continue;
 
             var report = new StringBuilder("Transport reload recovery - production ConduitHttpTransport\n");
@@ -199,10 +219,14 @@ namespace ItsRenji.Conduit.Tests
                     text.Replace("\r", string.Empty).Replace("\n", " | "));
             }
 
-            // The retry is the point of durability: a raw-command client asks again with the same identity and
+            // The retry is the point of durability: a structured /command client asks again with the same identity and
             // gets the stored result rather than triggering a second compile.
             var retry = ConduitHttpTransportGate.SendDurable(
-                descriptor, (string)marker["command"], (string)marker["session"], (string)marker["request"]);
+                descriptor,
+                "reimport",
+                new JObject { ["assetPath"] = (string)marker["assetPath"] },
+                (string)marker["session"],
+                (string)marker["request"]);
             ok &= Check(report, "retry after the reload returns the stored result",
                 retry.Status == 200 && ConduitHttpTransportGate.JobIdOf(retry.Body) == jobId,
                 retry.Status + " " + ConduitHttpTransportGate.Outcome(retry.Body)

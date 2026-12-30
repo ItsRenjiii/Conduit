@@ -30,42 +30,42 @@ namespace ItsRenji.Conduit
         /// float, int, bool, or trigger; a type change on an existing parameter is refused because
         /// it would silently break every condition and blend tree using it.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, parameter name, type, and default value.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, name, parameterType, and optional defaultValue.</param>
         /// <returns>An evidence line stating exactly what was added or changed, or an error.</returns>
-        private static string AnimatorParameterSetCommand(string args)
+        internal static string AnimatorParameterSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 3)
+            if (!args.HasNonEmpty("controllerPath") || !args.HasNonEmpty("name") || !args.HasNonEmpty("parameterType"))
             {
-                return "Usage: animator-parameter-set <controllerPath> | <name> | <float|int|bool|trigger> [| <defaultValue>]";
+                return "Usage: animator-parameter-set <controllerPath> <name> <float|int|bool|trigger> [defaultValue]";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
             }
 
-            var name = sections[1].Trim().Trim('"');
+            var name = args.GetTrimmedString("name").Trim('"');
             if (name.Length == 0)
             {
                 return "Missing parameter name.";
             }
 
+            var rawType = args.GetTrimmedString("parameterType");
             AnimatorControllerParameterType type;
-            var typeToken = sections[2].Trim().Trim('"').ToLowerInvariant();
+            var typeToken = rawType.Trim('"').ToLowerInvariant();
             switch (typeToken)
             {
                 case "float":   type = AnimatorControllerParameterType.Float;   break;
                 case "int":     type = AnimatorControllerParameterType.Int;     break;
                 case "bool":    type = AnimatorControllerParameterType.Bool;    break;
                 case "trigger": type = AnimatorControllerParameterType.Trigger; break;
-                default:        return "Unknown parameter type '" + sections[2] + "'. Use float, int, bool, or trigger.";
+                default:        return "Unknown parameter type '" + rawType + "'. Use float, int, bool, or trigger.";
             }
 
-            var defaultToken = sections.Length > 3 ? sections[3].Trim() : string.Empty;
+            var defaultToken = args.GetTrimmedString("defaultValue");
             float defaultFloat = 0f;
             var defaultInt = 0;
             var defaultBool = false;
@@ -88,7 +88,7 @@ namespace ItsRenji.Conduit
 
                 if (type == AnimatorControllerParameterType.Trigger)
                 {
-                    return "Trigger parameters have no default value; omit the fourth section.";
+                    return "Trigger parameters have no default value; omit defaultValue.";
                 }
             }
 
@@ -154,25 +154,24 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Removes a controller parameter by name, listing the available names when the lookup misses.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path and parameter name.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath and name.</param>
         /// <returns>A confirmation naming the removed parameter, or an error.</returns>
-        private static string AnimatorParameterRemoveCommand(string args)
+        internal static string AnimatorParameterRemoveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("controllerPath") || !args.HasNonEmpty("name"))
             {
-                return "Usage: animator-parameter-remove <controllerPath> | <name>";
+                return "Usage: animator-parameter-remove <controllerPath> <name>";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
             }
 
-            var name = sections[1].Trim().Trim('"');
+            var name = args.GetTrimmedString("name").Trim('"');
             var parameters = controller.parameters;
             for (var i = 0; i < parameters.Length; i++)
             {
@@ -198,38 +197,38 @@ namespace ItsRenji.Conduit
         /// syncedLayerIndex, syncedLayerAffectsTiming. The whole payload validates before anything
         /// is applied, and the report lists each property as set (old -&gt; new) or already-at-value.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path, layer name/index, and options JSON.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath, layerNameOrIndex, and optional optionsJson.</param>
         /// <returns>A per-property evidence report, or an error with nothing applied.</returns>
-        private static string AnimatorLayerSetCommand(string args)
+        internal static string AnimatorLayerSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("controllerPath") || !args.HasNonEmpty("layerNameOrIndex"))
             {
-                return "Usage: animator-layer-set <controllerPath> | <layerNameOrIndex> [| {\"defaultWeight\":1,\"blendingMode\":\"Override|Additive\",\"avatarMask\":\"Assets/....mask\"|null,\"ikPass\":false,\"syncedLayerIndex\":-1,\"syncedLayerAffectsTiming\":false}]";
+                return "Usage: animator-layer-set <controllerPath> <layerNameOrIndex> [optionsJson]";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
             }
 
             List<KeyValuePair<string, string>> fields;
-            error = TryParsePayloadSection(sections.Length > 2 ? sections[2] : string.Empty, out fields);
+            error = TryParsePayloadSection(args.GetString("optionsJson"), out fields);
             if (error != null)
             {
                 return error;
             }
 
+            var layerSelector = args.GetString("layerNameOrIndex");
             AnimatorControllerLayer[] layers;
             int layerIndex;
             var created = false;
-            if (TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex) != null)
+            if (TryResolveAnimatorLayer(controller, layerSelector, out layers, out layerIndex) != null)
             {
                 // Layer addition is name-based only; an unmatched numeric selector stays an error.
-                var name = sections[1].Trim().Trim('"');
+                var name = layerSelector.Trim().Trim('"');
                 int numeric;
                 if (int.TryParse(name, NumberStyles.Integer, CultureInfo.InvariantCulture, out numeric))
                 {
@@ -363,19 +362,18 @@ namespace ItsRenji.Conduit
         /// Removes a layer by name or index. Removing the last remaining layer is refused because a
         /// controller with zero layers is unusable and the editor cannot recreate the base layer.
         /// </summary>
-        /// <param name="args">Pipe-separated controller path and layer name/index.</param>
+        /// <param name="args">Validated command arguments carrying controllerPath and layerNameOrIndex.</param>
         /// <returns>A confirmation naming the removed layer, or an error.</returns>
-        private static string AnimatorLayerRemoveCommand(string args)
+        internal static string AnimatorLayerRemoveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("controllerPath") || !args.HasNonEmpty("layerNameOrIndex"))
             {
-                return "Usage: animator-layer-remove <controllerPath> | <layerNameOrIndex>";
+                return "Usage: animator-layer-remove <controllerPath> <layerNameOrIndex>";
             }
 
             AnimatorController controller;
             string assetPath;
-            var error = TryLoadAnimatorController(sections[0], out controller, out assetPath);
+            var error = TryLoadAnimatorController(args.GetString("controllerPath"), out controller, out assetPath);
             if (error != null)
             {
                 return error;
@@ -383,7 +381,7 @@ namespace ItsRenji.Conduit
 
             AnimatorControllerLayer[] layers;
             int layerIndex;
-            error = TryResolveAnimatorLayer(controller, sections[1], out layers, out layerIndex);
+            error = TryResolveAnimatorLayer(controller, args.GetString("layerNameOrIndex"), out layers, out layerIndex);
             if (error != null)
             {
                 return error;
@@ -407,17 +405,17 @@ namespace ItsRenji.Conduit
         /// pass a payload to configure parts and transform paths in the same call via the shared
         /// apply path of <see cref="AnimatorMaskSetCommand"/>.
         /// </summary>
-        /// <param name="args">Pipe-separated Assets/*.mask path and optional configuration JSON.</param>
+        /// <param name="args">Validated command arguments carrying assetPath and optional configJson.</param>
         /// <returns>A creation confirmation plus the configuration report, or an error.</returns>
-        private static string AnimatorMaskCreateCommand(string args)
+        internal static string AnimatorMaskCreateCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 1 || string.IsNullOrWhiteSpace(sections[0]))
+            var rawPath = args.GetTrimmedString("assetPath");
+            if (rawPath.Length == 0)
             {
-                return "Usage: animator-mask-create <assetPath> [| json] - path must be an Assets/*.mask path.";
+                return "Usage: animator-mask-create <assetPath> [configJson] - path must be an Assets/*.mask path.";
             }
 
-            var assetPath = NormalizeAssetPath(sections[0]);
+            var assetPath = NormalizeAssetPath(rawPath);
             if (!assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) || !assetPath.EndsWith(".mask", StringComparison.OrdinalIgnoreCase))
             {
                 return "Mask path must be an Assets/*.mask path.";
@@ -433,12 +431,10 @@ namespace ItsRenji.Conduit
             AssetDatabase.CreateAsset(mask, assetPath);
             AssetDatabase.SaveAssets();
 
-            if (sections.Length >= 2 && !string.IsNullOrWhiteSpace(sections[1]))
+            var configJson = args.GetString("configJson");
+            if (!string.IsNullOrWhiteSpace(configJson))
             {
-                // Re-join every trailing section so a payload is passed through whole even if it
-                // happened to contain a pipe character inside a string value.
-                var payload = string.Join(" | ", sections, 1, sections.Length - 1);
-                var applyReport = AnimatorMaskSetCommand(assetPath + " | " + payload);
+                var applyReport = ApplyAnimatorMaskPayload(assetPath, configJson);
                 return "Created AvatarMask " + assetPath + ". " + applyReport;
             }
 
@@ -449,20 +445,30 @@ namespace ItsRenji.Conduit
         /// Configures an AvatarMask from a flat JSON payload. <c>humanoid</c> maps
         /// AvatarMaskBodyPart names to bools (e.g. <c>{"LeftArm":true}</c>), <c>allHumanoid</c>
         /// sets every part at once (applied before per-part entries), and <c>transforms</c>
-        /// REPLACES the generic transform list with <c>[{"path":"Armature/Hips","active":true}]</c>
+        /// replaces the generic transform list with <c>[{"path":"Armature/Hips","active":true}]</c>
         /// entries. Validates fully before applying and reports each change with evidence.
         /// </summary>
-        /// <param name="args">Pipe-separated mask asset path and configuration JSON.</param>
+        /// <param name="args">Validated command arguments carrying maskPath and configJson.</param>
         /// <returns>A per-change evidence report, or an error with nothing applied.</returns>
-        private static string AnimatorMaskSetCommand(string args)
+        internal static string AnimatorMaskSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.HasNonEmpty("maskPath") || !args.HasNonEmpty("configJson"))
             {
-                return "Usage: animator-mask-set <maskPath> | {\"allHumanoid\":bool, \"humanoid\":{\"Head\":true,...}, \"transforms\":[{\"path\":\"...\",\"active\":true},...]}";
+                return "Usage: animator-mask-set <maskPath> <configJson>";
             }
 
-            var assetPath = NormalizeAssetPath(sections[0]);
+            return ApplyAnimatorMaskPayload(args.GetString("maskPath"), args.GetString("configJson"));
+        }
+
+        /// <summary>
+        /// Validates and applies a flat JSON configuration payload to an existing AvatarMask asset.
+        /// </summary>
+        /// <param name="rawMaskPath">Project-relative or raw mask asset path.</param>
+        /// <param name="configJson">Configuration JSON string.</param>
+        /// <returns>A per-change evidence report, or an error with nothing applied.</returns>
+        private static string ApplyAnimatorMaskPayload(string rawMaskPath, string configJson)
+        {
+            var assetPath = NormalizeAssetPath(rawMaskPath);
             var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(assetPath);
             if (mask == null)
             {
@@ -470,7 +476,7 @@ namespace ItsRenji.Conduit
             }
 
             List<KeyValuePair<string, string>> fields;
-            var error = TryParsePayloadSection(sections[1], out fields);
+            var error = TryParsePayloadSection(configJson, out fields);
             if (error != null)
             {
                 return error;

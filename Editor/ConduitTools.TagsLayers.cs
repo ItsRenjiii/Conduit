@@ -35,6 +35,9 @@ using UnityEngine.SceneManagement;
 
 namespace ItsRenji.Conduit
 {
+    /// <summary>
+    /// Tag and layer table inspection and authoring commands.
+    /// </summary>
     internal static partial class ConduitBridge
     {
         #region Tag and layer constants
@@ -56,8 +59,9 @@ namespace ItsRenji.Conduit
         #region Tag commands
 
         /// <summary>Lists every tag the project defines, builtin and custom alike.</summary>
-        /// <returns>One tag per line, numbered.</returns>
-        private static string TagListCommand()
+        /// <param name="args">Typed command arguments (unused; <c>editor-tag-list</c> takes no parameters).</param>
+        /// <returns>One tag per line, with the total count.</returns>
+        internal static string TagListCommand(ConduitArgs args)
         {
             var tags = InternalEditorUtility.tags;
             if (tags == null || tags.Length == 0) return "No tags defined.";
@@ -71,11 +75,11 @@ namespace ItsRenji.Conduit
         /// Defines a new tag. Unity silently ignores a duplicate and an empty name, so the table is read
         /// back and the report says which of those happened rather than claiming an add either way.
         /// </summary>
-        /// <param name="args">The tag name.</param>
+        /// <param name="args">Typed arguments carrying <c>tag</c>.</param>
         /// <returns>What changed, or why nothing did.</returns>
-        private static string TagAddCommand(string args)
+        internal static string TagAddCommand(ConduitArgs args)
         {
-            var tag = (args ?? string.Empty).Trim();
+            var tag = args.GetTrimmedString("tag");
             if (tag.Length == 0) return "Error: a tag name is required. Usage: editor-tag-add <tag>";
 
             if (Array.IndexOf(InternalEditorUtility.tags, tag) >= 0)
@@ -98,21 +102,19 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Removes a tag. Every object still carrying it becomes Untagged, so a tag that is in use is not
-        /// removed until the call is repeated with the confirm token.
+        /// removed until the call is repeated with the confirm parameter.
         /// </summary>
-        /// <param name="args">The tag name, then optionally the confirm token.</param>
+        /// <param name="args">Typed arguments carrying <c>tag</c> and optional <c>confirm</c>.</param>
         /// <returns>What changed, what it would change, or why nothing did.</returns>
-        private static string TagRemoveCommand(string args)
+        internal static string TagRemoveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length == 0 || sections[0].Length == 0)
+            var tag = args.GetTrimmedString("tag");
+            if (tag.Length == 0)
             {
-                return "Error: a tag name is required. Usage: editor-tag-remove <tag> [| confirm]";
+                return "Error: a tag name is required. Usage: editor-tag-remove <tag> [confirm]";
             }
 
-            var tag = sections[0];
-            var confirmed = sections.Length > 1
-                && string.Equals(sections[1], CONFIRM_TOKEN, StringComparison.OrdinalIgnoreCase);
+            var confirmed = args.HasConfirm("confirm");
 
             if (Array.IndexOf(InternalEditorUtility.tags, tag) < 0)
             {
@@ -132,7 +134,7 @@ namespace ItsRenji.Conduit
 
                 return "Refused: '" + tag + "' is on " + users.Count
                     + " object(s) in the open scene(s), which would all become Untagged." + preview
-                    + Environment.NewLine + "Nothing changed. Repeat with | " + CONFIRM_TOKEN + " to remove it.";
+                    + Environment.NewLine + "Nothing changed. Repeat with confirm=\"" + CONFIRM_TOKEN + "\" to remove it.";
             }
 
             int before = InternalEditorUtility.tags.Length;
@@ -152,23 +154,22 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Renames a tag in place, which carries every object already carrying it. Measured: an object read
-        /// back the NEW name immediately, CompareTag against the old name returned false and against the new
+        /// back the new name immediately, CompareTag against the old name returned false and against the new
         /// one true, so a tag is held on the object as a table entry rather than as the literal string. That
         /// is what makes this worth a verb: removing and re-adding would set every one of those objects to
         /// Untagged and not put them back.
         /// </summary>
-        /// <param name="args">The current name, then the new one.</param>
+        /// <param name="args">Typed arguments carrying <c>from</c> and <c>to</c>.</param>
         /// <returns>What changed, or why nothing did.</returns>
-        private static string TagRenameCommand(string args)
+        internal static string TagRenameCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2 || sections[0].Length == 0 || sections[1].Length == 0)
+            var from = args.GetTrimmedString("from");
+            var to = args.GetTrimmedString("to");
+            if (from.Length == 0 || to.Length == 0)
             {
-                return "Error: two names are required. Usage: editor-tag-rename <from> | <to>";
+                return "Error: two names are required. Usage: editor-tag-rename <from> <to>";
             }
 
-            var from = sections[0];
-            var to = sections[1];
             if (string.Equals(from, to, StringComparison.Ordinal)) return "Both names are '" + from + "'. Nothing changed.";
 
             if (Array.IndexOf(InternalEditorUtility.tags, from) < 0)
@@ -223,8 +224,9 @@ namespace ItsRenji.Conduit
         /// mask is built from a number, and the editor API that returns names drops the empty slots so it
         /// cannot tell you which index a name sits at.
         /// </summary>
+        /// <param name="args">Typed command arguments (unused; <c>editor-layer-list</c> takes no parameters).</param>
         /// <returns>One slot per line.</returns>
-        private static string LayerListCommand()
+        internal static string LayerListCommand(ConduitArgs args)
         {
             string error;
             var layers = LoadLayerArray(out error);
@@ -243,31 +245,36 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Names a layer slot. An empty slot is written straight away; an occupied one is refused until the
-        /// call is repeated with the confirm token, because every object already on it changes meaning
+        /// call is repeated with the confirm parameter, because every object already on it changes meaning
         /// without anything in Unity reporting it.
         /// </summary>
-        /// <param name="args">Index, then the name, then optionally the confirm token.</param>
+        /// <param name="args">Typed arguments carrying <c>indexOrName</c>, <c>name</c>, and optional <c>confirm</c>.</param>
         /// <returns>What changed, what it would change, or why nothing did.</returns>
-        private static string LayerSetCommand(string args)
+        internal static string LayerSetCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length < 2)
+            if (!args.Has("indexOrName") || !args.Has("name"))
             {
                 return "Error: a slot and a name are required. "
-                    + "Usage: editor-layer-set <indexOrName> | <name> [| confirm]";
+                    + "Usage: editor-layer-set <indexOrName> <name> [confirm]";
             }
 
-            var name = sections[1];
+            var indexOrName = args.GetTrimmedString("indexOrName");
+            if (indexOrName.Length == 0)
+            {
+                return "Error: a slot and a name are required. "
+                    + "Usage: editor-layer-set <indexOrName> <name> [confirm]";
+            }
+
+            var name = args.GetTrimmedString("name");
             if (name.Length == 0) return "Error: a layer name is required. To clear a slot use editor-layer-remove.";
 
-            var confirmed = sections.Length > 2
-                && string.Equals(sections[2], CONFIRM_TOKEN, StringComparison.OrdinalIgnoreCase);
+            var confirmed = args.HasConfirm("confirm");
 
             string error;
             var layers = LoadLayerArray(out error);
             if (layers == null) return "Error: " + error;
 
-            int index = ResolveLayerIndex(sections[0], layers, out error);
+            int index = ResolveLayerIndex(indexOrName, layers, out error);
             if (index < 0) return "Error: " + error;
 
             // Two slots sharing a name makes NameToLayer answer with one of them and silently ignore the
@@ -298,7 +305,7 @@ namespace ItsRenji.Conduit
                         + " under the new name."
                     : " No object in the open scene(s) is on it.";
                 return "Refused: layer " + index + " already holds '" + previous + "'." + note
-                    + Environment.NewLine + "Nothing changed. Repeat with | " + CONFIRM_TOKEN + " to rename it.";
+                    + Environment.NewLine + "Nothing changed. Repeat with confirm=\"" + CONFIRM_TOKEN + "\" to rename it.";
             }
 
             slot.stringValue = name;
@@ -312,26 +319,25 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Clears a layer slot, addressed by index or by name. An occupied slot is refused until the call is
-        /// repeated with the confirm token, and the report says how many objects are on it first.
+        /// repeated with the confirm parameter, and the report says how many objects are on it first.
         /// </summary>
-        /// <param name="args">Index or name, then optionally the confirm token.</param>
+        /// <param name="args">Typed arguments carrying <c>indexOrName</c> and optional <c>confirm</c>.</param>
         /// <returns>What changed, what it would change, or why nothing did.</returns>
-        private static string LayerRemoveCommand(string args)
+        internal static string LayerRemoveCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args);
-            if (sections.Length == 0 || sections[0].Length == 0)
+            var indexOrName = args.GetTrimmedString("indexOrName");
+            if (indexOrName.Length == 0)
             {
-                return "Error: an index or name is required. Usage: editor-layer-remove <indexOrName> [| confirm]";
+                return "Error: an index or name is required. Usage: editor-layer-remove <indexOrName> [confirm]";
             }
 
-            var confirmed = sections.Length > 1
-                && string.Equals(sections[1], CONFIRM_TOKEN, StringComparison.OrdinalIgnoreCase);
+            var confirmed = args.HasConfirm("confirm");
 
             string error;
             var layers = LoadLayerArray(out error);
             if (layers == null) return "Error: " + error;
 
-            int index = ResolveLayerIndex(sections[0], layers, out error);
+            int index = ResolveLayerIndex(indexOrName, layers, out error);
             if (index < 0) return "Error: " + error;
 
             var slot = layers.GetArrayElementAtIndex(index);
@@ -345,7 +351,7 @@ namespace ItsRenji.Conduit
                     ? " " + users + " object(s) in the open scene(s) are on it and would be left on an unnamed index."
                     : " No object in the open scene(s) is on it.";
                 return "Refused: layer " + index + " holds '" + previous + "'." + note
-                    + Environment.NewLine + "Nothing changed. Repeat with | " + CONFIRM_TOKEN + " to clear it.";
+                    + Environment.NewLine + "Nothing changed. Repeat with confirm=\"" + CONFIRM_TOKEN + "\" to clear it.";
             }
 
             slot.stringValue = string.Empty;
@@ -518,32 +524,6 @@ namespace ItsRenji.Conduit
                     }
                 }
             }
-        }
-
-        #endregion
-
-        #region Tag and layer dispatch
-
-        /// <summary>
-        /// Routes the tag and layer verbs. Returns null when the verb belongs to another area, which is what
-        /// lets <see cref="ExecuteCommand"/> try each area in turn.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchTagsLayers(string verb, string command, string[] parts)
-        {
-            if (verb == "editor-tag-list") return TagListCommand();
-            if (verb == "editor-tag-add") return TagAddCommand(GetCommandRemainder(command, parts[0]));
-            if (verb == "editor-tag-remove") return TagRemoveCommand(GetCommandRemainder(command, parts[0]));
-            if (verb == "editor-tag-rename") return TagRenameCommand(GetCommandRemainder(command, parts[0]));
-
-            if (verb == "editor-layer-list") return LayerListCommand();
-            if (verb == "editor-layer-set") return LayerSetCommand(GetCommandRemainder(command, parts[0]));
-            if (verb == "editor-layer-remove") return LayerRemoveCommand(GetCommandRemainder(command, parts[0]));
-
-            return null;
         }
 
         #endregion

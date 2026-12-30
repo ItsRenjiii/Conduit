@@ -6,33 +6,20 @@ Licensed under the GNU General Public License v3.0. See LICENSE.md in the Condui
 https://www.gnu.org/licenses/gpl-3.0.html
 */
 
-// The tool catalogue this Editor publishes over MCP, built once per domain and then immutable.
-//
-// Built once, on the main thread, before the listener accepts anything. The reason is not tidiness: a worker
-// thread cannot call into the bridge to discover verbs, so a catalogue built lazily on first request would
-// either have to marshal mid-request or be built from a worker, and both are worse than doing it at startup
-// while the main thread is already ours.
-//
-// Immutable afterwards, for a different reason. MCP clients cache tools/list, so a catalogue that changed
-// shape under a connected client would hand two clients different contracts for one server. A new verb
-// becomes reachable through conduit-run the moment it compiles, and its typed tool arrives on the client's
-// next reconnect - which is what the revision hash below is for: a client can tell whether the catalogue it
-// cached is still the one being served.
+// The tool catalogue this Editor publishes over MCP, built once per domain directly from
+// ConduitVerbRegistry and then immutable.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using UnityEditor;
-using UnityEngine;
 
 namespace ItsRenji.Conduit
 {
-    /// <summary>Holds this domain's published tool catalogue and the builders that go with it.</summary>
+    /// <summary>Holds this domain's published MCP tool catalogue and pre-built JSON Schemas.</summary>
     internal static class ConduitMcpCatalog
     {
         #region Private state
@@ -42,9 +29,6 @@ namespace ItsRenji.Conduit
 
         /// <summary>The published tools array, or null until the snapshot is built.</summary>
         private static JArray _tools;
-
-        /// <summary>Command builders keyed by tool name.</summary>
-        private static Dictionary<string, Func<JObject, string>> _builders;
 
         /// <summary>Bridge verb keyed by tool name, so a durable admission records the canonical verb.</summary>
         private static Dictionary<string, string> _verbs;
@@ -67,32 +51,13 @@ namespace ItsRenji.Conduit
         /// </summary>
         private static string _conventionsPath;
 
-        /// <summary>
-        /// The modification stamps of every document the instructions were built from. Publication is
-        /// triggered by the TOOL surface changing, and editing a convention document changes no verb, so a
-        /// snapshot alone served the rules as they read at the last compile and went quietly stale the
-        /// moment a rule was edited. Comparing this at serve time is what keeps the served rules current.
-        /// </summary>
+        /// <summary>Modification stamps of every document the instructions were built from.</summary>
         private static string _conventionsStamp;
-
-        /// <summary>
-        /// Commands that create or modify code or assets, where the house conventions apply. Kept exactly as
-        /// the Node server it replaces had it; the classification is load-bearing and inventing a new one would
-        /// silently change which results carry the reminder.
-        /// </summary>
-        private static readonly Regex _authoringCommand = new Regex(
-            @"usharp|create|modify|component-add|script-|batch-edit|prefab|material|set-reference|unity-event-set-string|gameobject-(duplicate|destroy|set-parent)|rename-object|reparent-object|set-(position|rotation|scale|sibling-index|transform)|save-(assets|scenes)|scene-save|assets-(copy|create|delete|move)|object-modify|execute-menu",
-            RegexOptions.IgnoreCase);
 
         /// <summary>
         /// Prepended to the result of an authoring command, so the mandate to read the conventions stays in
         /// the agent's live context after a compaction has wiped its memory of the system prompt. Read-only
-        /// queries stay clean.
-        /// </summary>
-        /// <summary>
-        /// Built from the located index rather than written down: Conduit's folder can be renamed, moved, or
-        /// shipped as a package, and a reminder naming a path that no longer exists sends every agent that
-        /// obeys it to read nothing.
+        /// queries and transient editor controls stay clean.
         /// </summary>
         internal static string CONVENTIONS_REMINDER
         {
@@ -106,20 +71,17 @@ namespace ItsRenji.Conduit
             }
         }
 
-        /// <summary>True for a command that creates or modifies code or assets.</summary>
-        /// <param name="name">Verb or command name.</param>
+        /// <summary>True for a verb explicitly classified as <see cref="ConduitVerbKind.Authoring"/>.</summary>
+        /// <param name="name">Canonical verb name.</param>
         /// <returns>True when the conventions reminder applies.</returns>
         internal static bool IsAuthoringCommand(string name)
         {
-            return _authoringCommand.IsMatch(name ?? string.Empty);
+            return ConduitVerbRegistry.IsAuthoring(name);
         }
 
         /// <summary>
         /// The instructions served at initialize, or a short fallback when none were readable.
-        ///
-        /// Rebuilt when a convention document has been edited since the snapshot was taken. That check is
-        /// three file stats and runs once per client connection, and it is the difference between serving
-        /// this project's current rules and serving whatever they said at the last compile.
+        /// Rebuilt when a convention document has been edited since the snapshot was taken.
         /// </summary>
         internal static string Instructions
         {
@@ -133,8 +95,6 @@ namespace ItsRenji.Conduit
                     stamp = _conventionsStamp;
                 }
 
-                // Composed outside the lock: it reads files, and holding the catalogue lock across disk IO
-                // would stall a publish behind a client's connection.
                 if (!string.IsNullOrEmpty(path))
                 {
                     var current = ConventionsStamp(path);
@@ -158,9 +118,7 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// A comparable stamp over every document the instructions are built from. A deleted file stamps as
-        /// its own absence rather than leaving the stamp unchanged, so removing one is a change like any
-        /// other.
+        /// A comparable stamp over every document the instructions are built from.
         /// </summary>
         /// <param name="conventionsPath">Where the conventions index lives.</param>
         /// <returns>A value that differs whenever any source document has changed.</returns>
@@ -177,7 +135,6 @@ namespace ItsRenji.Conduit
                 }
                 catch (Exception)
                 {
-                    // An unreadable document must not take the served instructions down with it.
                     stamp.Append("unreadable");
                 }
 
@@ -216,8 +173,8 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// The published tools array. Returned as a deep clone: a caller that mutated the live snapshot would
-        /// change what every other client is told, and this is the one object every client shares.
+        /// The published tools array. Returned as a deep clone so external callers cannot mutate the
+        /// shared immutable snapshot.
         /// </summary>
         /// <returns>A copy of the tools array, or an empty array when unpublished.</returns>
         internal static JArray ToolsSnapshot()
@@ -225,28 +182,9 @@ namespace ItsRenji.Conduit
             lock (_gate) { return _tools == null ? new JArray() : (JArray)_tools.DeepClone(); }
         }
 
-        /// <summary>Finds the command builder for a tool.</summary>
-        /// <param name="toolName">Published tool name.</param>
-        /// <param name="build">Receives the builder.</param>
-        /// <returns>True when the tool is published.</returns>
-        internal static bool TryGetBuilder(string toolName, out Func<JObject, string> build)
-        {
-            lock (_gate)
-            {
-                build = null;
-                return _builders != null && _builders.TryGetValue(toolName, out build);
-            }
-        }
-
         /// <summary>
-        /// Finds the published input schema for a tool. Served from a map built with the snapshot rather than
-        /// by scanning the tools array, because validation runs on every call and a linear scan over the whole
-        /// catalogue per request is a cost paid for nothing.
-        ///
-        /// Returned as a deep clone. An earlier revision handed out the live object with a comment asking
-        /// callers not to mutate it, which is not immutability - it is a convention, and one validator bug
-        /// would have silently rewritten the published contract for every client. Cloning costs one small
-        /// schema per call, not the catalogue.
+        /// Finds the published input schema for a tool and returns a private defensive clone for callers
+        /// outside the read-only validator hot path.
         /// </summary>
         /// <param name="toolName">Published tool name.</param>
         /// <param name="schema">Receives a private copy of the schema.</param>
@@ -266,6 +204,22 @@ namespace ItsRenji.Conduit
             }
         }
 
+        /// <summary>
+        /// Finds the published input schema without cloning, for read-only internal validation on the
+        /// <see cref="ConduitJsonSchemaValidator"/> hot path. Callers must never mutate the returned object.
+        /// </summary>
+        /// <param name="toolName">Published tool name.</param>
+        /// <param name="schema">Receives the immutable published schema reference.</param>
+        /// <returns>True when the tool is published.</returns>
+        internal static bool TryGetSchemaReadOnly(string toolName, out JObject schema)
+        {
+            lock (_gate)
+            {
+                schema = null;
+                return _schemas != null && _schemas.TryGetValue(toolName, out schema);
+            }
+        }
+
         /// <summary>Finds the canonical bridge verb behind a tool name.</summary>
         /// <param name="toolName">Published tool name.</param>
         /// <param name="verb">Receives the verb.</param>
@@ -280,8 +234,8 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Builds and publishes the catalogue from the bridge's own live command list. Runs on the main
-        /// thread during domain load, before the transport accepts a request.
+        /// Builds and publishes the catalogue directly from <see cref="ConduitVerbRegistry.EffectiveVerbs"/>.
+        /// Runs on the main thread during domain load, before the transport accepts a request.
         /// </summary>
         internal static void Publish()
         {
@@ -291,41 +245,30 @@ namespace ItsRenji.Conduit
 
                 try
                 {
-                    var commands = JArray.Parse(ConduitBridge.ExecuteImmediate("commands"));
-                    var builders = new Dictionary<string, Func<JObject, string>>(StringComparer.Ordinal);
-                    var tools = ConduitToolCatalog.BuildMigratedCatalog(commands, builders);
+                    var effectiveVerbs = ConduitVerbRegistry.EffectiveVerbs();
+                    var tools = new JArray();
+                    var verbs = new Dictionary<string, string>(effectiveVerbs.Count + 2, StringComparer.Ordinal);
 
-                    var verbs = new Dictionary<string, string>(StringComparer.Ordinal);
-                    foreach (var entry in commands)
+                    for (int i = 0; i < effectiveVerbs.Count; i++)
                     {
-                        var verb = (string)((JObject)entry)["verb"];
-                        if (string.IsNullOrEmpty(verb)) continue;
-
-                        verbs[verb] = verb;
+                        ConduitVerb entry = effectiveVerbs[i];
+                        tools.Add(entry.BuildToolDefinition(ConduitBridge.CommandNote(entry.Name)));
+                        verbs[entry.Name] = entry.Name;
                     }
 
-                    // conduit-run is the escape hatch for a verb added after this client connected, so it is
-                    // its own verb rather than an alias of one.
-                    verbs["conduit-run"] = "conduit-run";
+                    AppendConduitRunTool(tools, verbs);
+                    AppendJobStatusTool(tools, verbs);
 
-                    AppendJobStatusTool(tools, builders, verbs);
-
-                    // The map holds its own copies rather than aliasing the tools array, so neither side can
-                    // be reached through the other.
-                    var schemas = new Dictionary<string, JObject>(StringComparer.Ordinal);
+                    var schemas = new Dictionary<string, JObject>(tools.Count, StringComparer.Ordinal);
                     foreach (var tool in tools)
                     {
                         schemas[(string)tool["name"]] = (JObject)tool["inputSchema"].DeepClone();
                     }
 
                     _tools = tools;
-                    _builders = builders;
                     _verbs = verbs;
                     _schemas = schemas;
                     _revision = DigestOf(tools);
-                    // The path is resolved here, on the main thread, because it goes through the
-                    // AssetDatabase. Everything after it is plain file IO, which is what lets the getter
-                    // refresh the text later from the listener thread.
                     _conventionsPath = ConduitSkills.IndexDocumentPath();
                     _conventionsStamp = ConventionsStamp(_conventionsPath);
                     _instructions = BuildInstructions(_conventionsPath);
@@ -334,16 +277,55 @@ namespace ItsRenji.Conduit
                 catch (Exception ex)
                 {
                     _tools = null;
-                    _builders = null;
                     _verbs = null;
                     _schemas = null;
                     _revision = null;
                     _instructions = null;
-                    // Held on the Error property, where a client that asks is told. Not logged: Conduit is
-                    // silent, and a console message would only reach whoever happened to be looking.
                     _error = ex.GetType().Name + ": " + ex.Message;
                 }
             }
+        }
+
+        /// <summary>
+        /// Appends <c>conduit-run</c>, the structured JSON escape hatch for invoking any registered Conduit
+        /// bridge verb by canonical name and typed <c>arguments</c> object (for example a verb added after
+        /// this session cached <c>tools/list</c>).
+        /// </summary>
+        /// <param name="tools">Catalogue being built.</param>
+        /// <param name="verbs">Verb map being built.</param>
+        private static void AppendConduitRunTool(JArray tools, Dictionary<string, string> verbs)
+        {
+            tools.Add(new JObject
+            {
+                ["name"] = "conduit-run",
+                ["description"] =
+                    "Invoke any registered Conduit bridge verb by canonical name with a structured JSON arguments " +
+                    "object (e.g. {\"verb\": \"ping\"}, {\"verb\": \"rename-object\", \"arguments\": {\"target\": \"Door\", \"newName\": \"Door | Outer\"}}). " +
+                    "Intended for verbs added after this session connected - a new verb is live in Unity the moment it compiles, " +
+                    "before the client reloads its typed tool wrappers - and validates arguments against the target verb's live schema.",
+                ["inputSchema"] = new JObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JObject
+                    {
+                        ["verb"] = new JObject
+                        {
+                            ["type"] = "string",
+                            ["minLength"] = 1,
+                            ["description"] = "Canonical hyphenated Conduit bridge verb name (see unity-tool-list).",
+                        },
+                        ["arguments"] = new JObject
+                        {
+                            ["type"] = "object",
+                            ["description"] = "(optional) Structured JSON arguments object matching the target verb's published inputSchema.",
+                        },
+                    },
+                    ["required"] = new JArray { "verb" },
+                    ["additionalProperties"] = false,
+                },
+            });
+
+            verbs["conduit-run"] = "conduit-run";
         }
 
         /// <summary>
@@ -351,12 +333,8 @@ namespace ItsRenji.Conduit
         /// it has no bridge verb behind it and never reaches the main thread.
         /// </summary>
         /// <param name="tools">Catalogue being built.</param>
-        /// <param name="builders">Builder map being built.</param>
         /// <param name="verbs">Verb map being built.</param>
-        private static void AppendJobStatusTool(
-            JArray tools,
-            Dictionary<string, Func<JObject, string>> builders,
-            Dictionary<string, string> verbs)
+        private static void AppendJobStatusTool(JArray tools, Dictionary<string, string> verbs)
         {
             tools.Add(new JObject
             {
@@ -382,27 +360,14 @@ namespace ItsRenji.Conduit
                 },
             });
 
-            // It has no command line, so its builder refuses rather than inventing one. The transport answers
-            // this tool directly and never asks for a command.
-            builders["job_status"] = arguments =>
-            {
-                throw new InvalidOperationException("job_status is answered by the transport and has no bridge command");
-            };
-
             verbs["job_status"] = "job_status";
         }
 
         /// <summary>
         /// Assembles the instructions served at initialize, reading the convention documents from disk while
-        /// the main thread is ours. These are not decoration: the hard stops live in that file, and an agent
-        /// that never reads it edits prefabs through scene instances and polls status after blocking verbs.
-        /// The mandatory directive goes first so a client that truncates long instructions still surfaces it.
+        /// the main thread is ours.
         /// </summary>
-        /// <param name="conventionsPath">
-        /// Where the conventions index lives, resolved by the caller. Passed in rather than looked up here
-        /// because resolving it goes through the AssetDatabase, and this is also called from the thread that
-        /// serves a client connection.
-        /// </param>
+        /// <param name="conventionsPath">Where the conventions index lives.</param>
         /// <returns>The assembled instructions.</returns>
         private static string BuildInstructions(string conventionsPath)
         {
@@ -430,8 +395,6 @@ namespace ItsRenji.Conduit
                 // An unreadable conventions file must not take the whole catalogue down with it.
             }
 
-            // Optional per-project additions from the project root. First one found wins, as the Node server
-            // did, so a project carries one voice rather than two.
             foreach (var name in new[] { "AGENTS.md", "CONDUIT.md" })
             {
                 try
@@ -455,8 +418,7 @@ namespace ItsRenji.Conduit
 
         /// <summary>
         /// Stable digest of a catalogue, so a client can tell whether the copy it cached is still the one
-        /// being served. The full digest is the protocol identity and is never truncated here - a display may
-        /// shorten it, but a shortened value must not be what two parties compare.
+        /// being served.
         /// </summary>
         /// <param name="tools">The tools array.</param>
         /// <returns>Full lowercase hex SHA-256.</returns>

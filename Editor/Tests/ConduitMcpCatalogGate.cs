@@ -31,9 +31,9 @@ namespace ItsRenji.Conduit.Tests
         /// the 74 ProBuilder verbs wherever that optional package is installed.
         /// </summary>
 #if CONDUIT_PROBUILDER
-        private const int BASE_TOOL_COUNT = 278;
+        private const int BASE_TOOL_COUNT = 279;
 #else
-        private const int BASE_TOOL_COUNT = 204;
+        private const int BASE_TOOL_COUNT = 205;
 #endif
 
         /// <summary>VRChat-shared verbs published whenever com.vrchat.base is present.</summary>
@@ -99,7 +99,7 @@ namespace ItsRenji.Conduit.Tests
 
             foreach (Match token in _signatureToken.Matches(argSpec))
             {
-                names.Add(ConduitToolCatalog.SanitizeArgumentName(token.Value, token.Value));
+                names.Add(ConduitVerbRegistry.SanitizeArgumentName(token.Value, token.Value));
             }
 
             return names;
@@ -178,21 +178,11 @@ namespace ItsRenji.Conduit.Tests
                 && (string)restoreRequired[2] == "expectedCurrentSha256",
                 restoreFound ? restoreSchema.ToString(Formatting.None) : "absent");
 
-            // The report option is optional and closes the command. Left out, a call builds exactly the text
-            // it always did, with a pipe inside the payload left unescaped; given, it is one final section; an
-            // unknown mode is refused by the published schema before the bridge sees it.
+            // udon-batch-edit and script-update-or-create-batch both validate structured arrays + optional report enum directly.
             bool batchFound = ConduitMcpCatalog.TryGetSchema("udon-batch-edit", out JObject batchSchema);
             var batchMode = batchFound ? batchSchema["properties"]?["report"] as JObject : null;
             var batchRequired = batchFound ? batchSchema["required"] as JArray : null;
             var batchEdits = new JArray { new JObject { ["file_path"] = "Assets/Probe.cs", ["old_string"] = "a | b", ["new_string"] = "c" } };
-            var batchCommand = "udon-batch-edit | " + batchEdits.ToString(Formatting.None);
-            var batchPlain = "no builder";
-            var batchSummary = "no builder";
-            if (ConduitMcpCatalog.TryGetBuilder("udon-batch-edit", out Func<JObject, string> buildBatch))
-            {
-                batchPlain = buildBatch(new JObject { ["edits"] = batchEdits });
-                batchSummary = buildBatch(new JObject { ["edits"] = batchEdits, ["report"] = "summary" });
-            }
 
             string acceptError = "schema absent";
             string refuseError = "schema absent";
@@ -200,14 +190,46 @@ namespace ItsRenji.Conduit.Tests
                 batchSchema, new JObject { ["edits"] = batchEdits, ["report"] = "summary" }, out acceptError);
             bool batchRefuses = batchFound && !ConduitJsonSchemaValidator.Validate(
                 batchSchema, new JObject { ["edits"] = batchEdits, ["report"] = "brief" }, out refuseError);
-            ok &= Check(report, "udon-batch-edit takes an optional report enum as its last section",
+            ok &= Check(report, "udon-batch-edit validates structured edits array and optional report enum",
                 batchMode != null
                 && (string)batchMode["enum"]?[0] == "full" && (string)batchMode["enum"]?[1] == "summary"
                 && batchRequired != null && batchRequired.Count == 1 && (string)batchRequired[0] == "edits"
-                && batchPlain == batchCommand && batchSummary == batchCommand + " | summary"
                 && batchAccepts && batchRefuses,
-                "enum=" + (batchMode?["enum"]?.ToString(Formatting.None) ?? "absent") + " built=" + batchSummary
+                "enum=" + (batchMode?["enum"]?.ToString(Formatting.None) ?? "absent")
                 + " accept=" + (batchAccepts ? "ok" : acceptError) + " brief=" + refuseError);
+
+            bool batchScriptFound = ConduitMcpCatalog.TryGetSchema("script-update-or-create-batch", out JObject batchScriptSchema);
+            var batchFiles = new JArray { new JObject { ["assetPath"] = "Assets/Probe.cs", ["content"] = "namespace Probe {}" } };
+            string batchScriptAcceptErr = "schema absent";
+            string batchScriptRefuseErr = "schema absent";
+            bool batchScriptAccepts = batchScriptFound && ConduitJsonSchemaValidator.Validate(
+                batchScriptSchema, new JObject { ["files"] = batchFiles, ["report"] = "summary" }, out batchScriptAcceptErr);
+            bool batchScriptRefuses = batchScriptFound && !ConduitJsonSchemaValidator.Validate(
+                batchScriptSchema, new JObject { ["files"] = new JArray() }, out batchScriptRefuseErr);
+            ok &= Check(report, "script-update-or-create-batch validates structured files array and optional report enum",
+                batchScriptFound && batchScriptAccepts && batchScriptRefuses,
+                "accept=" + (batchScriptAccepts ? "ok" : batchScriptAcceptErr) + " empty=" + batchScriptRefuseErr);
+
+            bool runSchemaFound = ConduitMcpCatalog.TryGetSchema("conduit-run", out JObject runSchema);
+            string runAcceptErr = "schema absent";
+            string runRefuseErr = "schema absent";
+            bool runAccepts = runSchemaFound && ConduitJsonSchemaValidator.Validate(
+                runSchema, new JObject { ["verb"] = "ping", ["arguments"] = new JObject() }, out runAcceptErr);
+            bool runRefusesLegacy = runSchemaFound && !ConduitJsonSchemaValidator.Validate(
+                runSchema, new JObject { ["command"] = "ping" }, out runRefuseErr);
+            ok &= Check(report, "conduit-run publishes typed { verb, arguments } schema",
+                runSchemaFound && runAccepts && runRefusesLegacy,
+                "accept=" + (runAccepts ? "ok" : runAcceptErr) + " legacyCommand=" + runRefuseErr);
+
+            ok &= Check(report, "pure read verbs are not misclassified as authoring",
+                !ConduitMcpCatalog.IsAuthoringCommand("script-read")
+                && !ConduitMcpCatalog.IsAuthoringCommand("profiler-get-script-stats")
+                && !ConduitMcpCatalog.IsAuthoringCommand("file-history")
+                && ConduitMcpCatalog.IsAuthoringCommand("udon-batch-edit")
+                && ConduitMcpCatalog.IsAuthoringCommand("script-update-or-create-batch"),
+                "script-read=" + ConduitMcpCatalog.IsAuthoringCommand("script-read")
+                + " profiler-get-script-stats=" + ConduitMcpCatalog.IsAuthoringCommand("profiler-get-script-stats")
+                + " udon-batch-edit=" + ConduitMcpCatalog.IsAuthoringCommand("udon-batch-edit"));
 
             // A tool name resolves to the bridge verb behind it, and the map carries the canonical spelling
             // alone: a snake_case twin per verb doubles the surface every client holds and reaches nothing
@@ -272,6 +294,19 @@ namespace ItsRenji.Conduit.Tests
                 unsignatured.Count == 0
                     ? "all signatured"
                     : unsignatured.Count + " without one: " + string.Join(", ", unsignatured.ToArray()));
+
+            var pipeSignatures = new List<string>();
+            foreach (var sig in ConduitBridge.EffectiveCommandSignatures())
+            {
+                if (sig.IndexOf(" | ", StringComparison.Ordinal) >= 0 || sig.IndexOf("<|", StringComparison.Ordinal) >= 0)
+                {
+                    pipeSignatures.Add(sig);
+                }
+            }
+
+            ok &= Check(report, "published human signatures contain zero legacy pipe separators",
+                pipeSignatures.Count == 0,
+                pipeSignatures.Count == 0 ? "0 pipe separators" : string.Join("; ", pipeSignatures.ToArray()));
 
             // Immutability, proven by mutation rather than asserted. Both of these would have passed before
             // the snapshot actually cloned, because the old code returned the live object with a comment.

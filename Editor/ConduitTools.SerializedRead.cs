@@ -23,6 +23,7 @@ namespace ItsRenji.Conduit
     /// </summary>
     internal static partial class ConduitBridge
     {
+        #region Editor JSON Reference Correction
 
         /// <summary>
         /// Rewrites object-reference fields in EditorJsonUtility output with live SerializedProperty data so
@@ -183,14 +184,11 @@ namespace ItsRenji.Conduit
                 ",\"m_CallState\":" + (callStateProperty == null ? "0" : callStateProperty.enumValueIndex.ToString(CultureInfo.InvariantCulture)) + "}";
         }
 
-        /// <summary>
-        /// Encodes an object-reference property in EditorJsonUtility's instance-id-only object shape.
-        /// </summary>
         /// <summary>True when the property is an array whose elements are object references.</summary>
         /// <remarks>
-        /// Judged from element ZERO, so an EMPTY array returns false and is left exactly as
+        /// Judged from element zero, so an empty array returns false and is left exactly as
         /// EditorJsonUtility rendered it. There is nothing to correct in an empty array anyway, and
-        /// guessing at its element kind risks rewriting an array of VALUES as references.
+        /// guessing at its element kind risks rewriting an array of values as references.
         /// </remarks>
         /// <param name="property">The property to test.</param>
         /// <returns><c>true</c> when patching this array is both possible and needed.</returns>
@@ -228,6 +226,9 @@ namespace ItsRenji.Conduit
             return builder.ToString();
         }
 
+        /// <summary>
+        /// Encodes an object-reference property in EditorJsonUtility's instance-id-only object shape.
+        /// </summary>
         /// <param name="property">The object-reference property to encode.</param>
         /// <returns>A JSON object with an <c>instanceID</c> field.</returns>
         private static string EditorJsonObjectReference(SerializedProperty property)
@@ -244,6 +245,10 @@ namespace ItsRenji.Conduit
 
             return "{\"instanceID\":" + property.objectReferenceInstanceIDValue + "}";
         }
+
+        #endregion
+
+        #region SerializedObject JSON Encoding
 
         /// <summary>
         /// Serialized names Unity puts on every object, which carry no authoring meaning for a reader.
@@ -494,5 +499,7 @@ namespace ItsRenji.Conduit
 
             return "null";
         }
+
+        #endregion
     }
 }

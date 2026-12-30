@@ -24,14 +24,16 @@ namespace ItsRenji.Conduit
         #region Scene Commands
 
         /// <summary>
-        /// Creates and saves a new scene asset at the requested path.
+        /// Creates and saves a new scene asset at the requested project path.
         /// </summary>
-        /// <param name="args">The scene asset path to create.</param>
+        /// <param name="args">Typed arguments carrying <c>assetPath</c>.</param>
         /// <returns>A JSON scene reference or validation error.</returns>
-        private static string SceneCreateCommand(string args)
+        internal static string SceneCreateCommand(ConduitArgs args)
         {
-            var assetPath = NormalizeAssetPath(args);
-            if (string.IsNullOrEmpty(assetPath) || !assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) || !assetPath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+            var assetPath = NormalizeAssetPath(args.GetString("assetPath"));
+            if (string.IsNullOrEmpty(assetPath) ||
+                !assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) ||
+                !assetPath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
             {
                 return "Usage: scene-create <Assets/path.unity>";
             }
@@ -47,20 +49,20 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Returns opened scene metadata plus root GameObject references up to a requested limit. A scene that
-        /// is listed but not loaded is refused, because it has no objects to read, and an ambiguous scene name
-        /// is refused with each candidate listed.
+        /// Returns opened scene metadata plus root GameObject references up to a requested depth limit. A scene
+        /// that is listed but not loaded is refused because it has no objects to read, and an ambiguous scene
+        /// name is refused with each candidate listed.
         /// </summary>
-        /// <param name="args">Optional scene selector and max depth token.</param>
-        /// <returns>A compact JSON scene payload.</returns>
-        private static string SceneGetDataCommand(string args)
+        /// <param name="args">Typed arguments carrying optional <c>scenePath</c> and <c>maxDepth</c>.</param>
+        /// <returns>A compact JSON scene payload, or a lookup refusal.</returns>
+        internal static string SceneGetDataCommand(ConduitArgs args)
         {
-            var tokens = SplitCommandTokens(args);
+            var selector = args.GetTrimmedString("scenePath");
             var scene = SceneManager.GetActiveScene();
-            if (tokens.Length > 0)
+            if (selector.Length > 0)
             {
                 string ambiguity;
-                scene = FindSceneLoose(tokens[0], out ambiguity);
+                scene = FindSceneLoose(selector, out ambiguity);
                 if (ambiguity != null)
                 {
                     return ambiguity;
@@ -69,7 +71,7 @@ namespace ItsRenji.Conduit
 
             if (!scene.IsValid())
             {
-                return "Scene not found: " + (tokens.Length > 0 ? tokens[0] : string.Empty);
+                return "Scene not found: " + selector;
             }
 
             if (!scene.isLoaded)
@@ -77,7 +79,7 @@ namespace ItsRenji.Conduit
                 return "Scene " + scene.name + " is listed but not loaded, so it has no objects to read. scene-open it additive first.";
             }
 
-            var maxDepth = tokens.Length > 1 ? ParsePositiveInt(tokens[1], 4) : 4;
+            var maxDepth = args.GetPositiveInt("maxDepth", 4);
             var builder = new StringBuilder();
             builder.Append("{\"scene\":").Append(JsonScene(scene)).Append(",\"roots\":[");
             var roots = scene.GetRootGameObjects();
@@ -98,8 +100,9 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Lists currently opened scenes.
         /// </summary>
+        /// <param name="args">Typed arguments (unused; verb takes no parameters).</param>
         /// <returns>A compact JSON array of opened scenes.</returns>
-        private static string SceneListOpenedCommand()
+        internal static string SceneListOpenedCommand(ConduitArgs args)
         {
             var builder = new StringBuilder();
             builder.Append('[');
@@ -122,28 +125,26 @@ namespace ItsRenji.Conduit
         /// without loading its contents, the same as dragging it in with Unity's own unload state; a scene
         /// that is already listed is reported as such rather than opened a second time.
         /// </summary>
-        /// <param name="args">Scene asset path plus an optional single, additive or unloaded token.</param>
+        /// <param name="args">Typed arguments carrying <c>assetPath</c> and optional <c>mode</c>.</param>
         /// <returns>A JSON scene reference, or a line saying why nothing was opened.</returns>
-        private static string SceneOpenCommand(string args)
+        internal static string SceneOpenCommand(ConduitArgs args)
         {
-            var tokens = SplitCommandTokens(args);
-            if (tokens.Length == 0)
+            var rawPath = args.GetTrimmedString("assetPath");
+            if (rawPath.Length == 0)
             {
-                return "Usage: scene-open <assetPath> [single|additive|unloaded]";
+                return "Usage: scene-open <assetPath> [mode:single|additive|unloaded]";
             }
 
-            var modeToken = string.Empty;
-            var assetTokenCount = tokens.Length;
-            var lastToken = tokens[tokens.Length - 1];
-            if (lastToken.Equals("single", StringComparison.OrdinalIgnoreCase) ||
-                lastToken.Equals("additive", StringComparison.OrdinalIgnoreCase) ||
-                lastToken.Equals("unloaded", StringComparison.OrdinalIgnoreCase))
+            var modeToken = args.GetTrimmedString("mode");
+            if (modeToken.Length > 0 &&
+                !modeToken.Equals("single", StringComparison.OrdinalIgnoreCase) &&
+                !modeToken.Equals("additive", StringComparison.OrdinalIgnoreCase) &&
+                !modeToken.Equals("unloaded", StringComparison.OrdinalIgnoreCase))
             {
-                modeToken = lastToken;
-                assetTokenCount--;
+                return "Unknown scene-open mode '" + modeToken + "': use single, additive, or unloaded.";
             }
 
-            var assetPath = NormalizeAssetPath(string.Join(" ", tokens, 0, assetTokenCount));
+            var assetPath = NormalizeAssetPath(rawPath);
             if (AssetDatabase.LoadAssetAtPath<SceneAsset>(assetPath) == null)
             {
                 return "Scene asset not found: " + assetPath;
@@ -170,18 +171,19 @@ namespace ItsRenji.Conduit
         /// <summary>
         /// Saves one opened scene or all opened scenes when no selector is supplied.
         /// </summary>
-        /// <param name="args">Optional scene selector.</param>
-        /// <returns>A confirmation line.</returns>
-        private static string SceneSaveCommand(string args)
+        /// <param name="args">Typed arguments carrying optional <c>scenePath</c>.</param>
+        /// <returns>A confirmation line or refusal.</returns>
+        internal static string SceneSaveCommand(ConduitArgs args)
         {
-            if (string.IsNullOrWhiteSpace(args))
+            var selector = args.GetTrimmedString("scenePath");
+            if (string.IsNullOrWhiteSpace(selector))
             {
                 EditorSceneManager.SaveOpenScenes();
                 return "Saved all open scenes.";
             }
 
             string ambiguity;
-            var scene = FindSceneLoose(args, out ambiguity);
+            var scene = FindSceneLoose(selector, out ambiguity);
             if (ambiguity != null)
             {
                 return ambiguity;
@@ -189,7 +191,7 @@ namespace ItsRenji.Conduit
 
             if (!scene.IsValid())
             {
-                return "Scene not found: " + args;
+                return "Scene not found: " + selector;
             }
 
             if (!scene.isLoaded)
@@ -209,12 +211,18 @@ namespace ItsRenji.Conduit
         /// Sets the active scene by path, name, or opened-scene index. A scene that is already active is reported
         /// as such, and an unloaded scene is refused because Unity can only activate a loaded one.
         /// </summary>
-        /// <param name="args">Scene selector text.</param>
+        /// <param name="args">Typed arguments carrying <c>sceneNameOrPathOrIndex</c>.</param>
         /// <returns>A confirmation line, a line saying why nothing changed, or a lookup error.</returns>
-        private static string SceneSetActiveCommand(string args)
+        internal static string SceneSetActiveCommand(ConduitArgs args)
         {
+            var selector = args.GetTrimmedString("sceneNameOrPathOrIndex");
+            if (selector.Length == 0)
+            {
+                return "Usage: scene-set-active <sceneNameOrPathOrIndex>";
+            }
+
             string ambiguity;
-            var scene = FindSceneLoose(args, out ambiguity);
+            var scene = FindSceneLoose(selector, out ambiguity);
             if (ambiguity != null)
             {
                 return ambiguity;
@@ -222,7 +230,7 @@ namespace ItsRenji.Conduit
 
             if (!scene.IsValid())
             {
-                return "Scene not found: " + args;
+                return "Scene not found: " + selector;
             }
 
             if (scene == SceneManager.GetActiveScene())
@@ -242,47 +250,34 @@ namespace ItsRenji.Conduit
         /// Unloads one scene by path, name, or opened-scene index. Keep, the default, matches Unity's own
         /// Unload Scene: the contents unload and the scene stays listed in the Hierarchy, greyed out. Remove
         /// closes it and takes it out of the Hierarchy as well. A scene with unsaved changes is only closed
-        /// when the changes section says save or discard; without it the scene is left exactly as it was.
+        /// when <c>changes</c> says <c>save</c> or <c>discard</c>; without it the scene is left untouched.
         /// </summary>
-        /// <param name="args">Scene selector text, optionally followed by a keep or remove token, then an optional
-        /// pipe section holding save or discard.</param>
+        /// <param name="args">Typed arguments carrying <c>sceneNameOrPathOrIndex</c>, optional <c>mode</c>, and optional <c>changes</c>.</param>
         /// <returns>A line naming the scene and what happened to it, or why nothing changed.</returns>
-        private static string SceneUnloadCommand(string args)
+        internal static string SceneUnloadCommand(ConduitArgs args)
         {
-            var sections = SplitCommandSections(args ?? string.Empty);
-            var selector = sections.Length > 0 ? sections[0] : string.Empty;
-            var changes = sections.Length > 1 ? sections[1].Trim() : string.Empty;
+            var selector = args.GetTrimmedString("sceneNameOrPathOrIndex");
+            if (selector.Length == 0)
+            {
+                return "Usage: scene-unload <sceneNameOrPathOrIndex> [mode:keep|remove] [changes:save|discard]";
+            }
+
+            var mode = args.GetTrimmedString("mode");
+            if (mode.Length > 0 &&
+                !mode.Equals("keep", StringComparison.OrdinalIgnoreCase) &&
+                !mode.Equals("remove", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Unknown mode '" + mode + "': use keep or remove. Nothing changed.";
+            }
+
+            var remove = mode.Equals("remove", StringComparison.OrdinalIgnoreCase);
+
+            var changes = args.GetTrimmedString("changes");
             var saveChanges = changes.Equals("save", StringComparison.OrdinalIgnoreCase);
             var discardChanges = changes.Equals("discard", StringComparison.OrdinalIgnoreCase);
             if (changes.Length > 0 && !saveChanges && !discardChanges)
             {
                 return "Unknown changes value '" + changes + "': use save or discard. Nothing changed.";
-            }
-
-            var remove = false;
-            var tokens = SplitCommandTokens(selector);
-            if (tokens.Length > 1)
-            {
-                var lastToken = tokens[tokens.Length - 1];
-                var isKeep = lastToken.Equals("keep", StringComparison.OrdinalIgnoreCase);
-                var isRemove = lastToken.Equals("remove", StringComparison.OrdinalIgnoreCase);
-
-                // A scene may itself be named "keep" or "remove"; the token is a mode only when the rest still resolves.
-                if (isKeep || isRemove)
-                {
-                    string peelAmbiguity;
-                    var peeled = FindSceneLoose(string.Join(" ", tokens, 0, tokens.Length - 1), out peelAmbiguity);
-                    if (peelAmbiguity != null)
-                    {
-                        return peelAmbiguity;
-                    }
-
-                    if (peeled.IsValid())
-                    {
-                        remove = isRemove;
-                        selector = string.Join(" ", tokens, 0, tokens.Length - 1);
-                    }
-                }
             }
 
             string selectorAmbiguity;
@@ -315,7 +310,7 @@ namespace ItsRenji.Conduit
             {
                 if (!saveChanges && !discardChanges)
                 {
-                    return "Scene " + sceneName + " has unsaved changes; nothing changed. Send the changes section as save or discard.";
+                    return "Scene " + sceneName + " has unsaved changes; nothing changed. Pass changes as save or discard.";
                 }
 
                 if (saveChanges)
@@ -480,6 +475,43 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
+        /// Parses the optional <c>names</c> tree-format parameter shared by <c>scene-tree</c> and
+        /// <c>gameobject-tree</c>. Accepts <c>"names"</c>, <c>"name"</c>, <c>"compact"</c>, or boolean tokens
+        /// such as <c>"true"</c>/<c>"false"</c>, refusing unrecognised values explicitly rather than ignoring them.
+        /// </summary>
+        /// <param name="args">Typed command arguments.</param>
+        /// <param name="namesOnly">Receives true when name-only output was requested.</param>
+        /// <param name="error">Receives a descriptive refusal when an unrecognised value was supplied.</param>
+        /// <returns>True when the option is omitted or valid; false on an unrecognised value.</returns>
+        private static bool TryResolveNamesTreeMode(ConduitArgs args, out bool namesOnly, out string error)
+        {
+            namesOnly = false;
+            error = null;
+
+            var raw = args.GetTrimmedString("names");
+            if (raw.Length == 0)
+            {
+                return true;
+            }
+
+            if (IsNameTreeToken(raw))
+            {
+                namesOnly = true;
+                return true;
+            }
+
+            bool parsedBool;
+            if (TryParseBoolLoose(raw, out parsedBool))
+            {
+                namesOnly = parsedBool;
+                return true;
+            }
+
+            error = "Unknown names option '" + raw + "': pass \"names\" (or \"true\") for a name-only tree, or omit it for the full tree.";
+            return false;
+        }
+
+        /// <summary>
         /// Appends a hierarchy object and limited descendants to an existing JSON builder.
         /// </summary>
         /// <param name="builder">The JSON builder receiving the object.</param>
@@ -511,7 +543,7 @@ namespace ItsRenji.Conduit
         /// <remarks>
         /// This is the shape to reach for when the question is "what is nested where" rather than "what are
         /// this object's values". The verbose trees carry a path, a transform triplet and a component list on
-        /// EVERY row, which buries the structure they were called to show and can overrun a response on a
+        /// every row, which buries the structure they were called to show and can overrun a response on a
         /// scene of any size. Inactive objects are marked because a hierarchy of disabled menus otherwise
         /// reads as though everything is live.
         /// </remarks>
@@ -572,53 +604,5 @@ namespace ItsRenji.Conduit
         }
 
         #endregion
-            /// <summary>
-        /// Routes the Scene verbs. Returns null when the verb belongs to another area, which is what lets
-        /// <see cref="ExecuteCommand"/> try each area in turn; no verb handler returns null of its own.
-        /// </summary>
-        /// <param name="verb">Lowercased leading verb.</param>
-        /// <param name="command">Raw command line, for verbs that take their arguments verbatim.</param>
-        /// <param name="parts">Tokenized command.</param>
-        /// <returns>The verb's result, or null when this area does not own the verb.</returns>
-        private static string DispatchScene(string verb, string command, string[] parts)
-        {
-            if (verb == "scene-create")
-            {
-                return SceneCreateCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-get-data")
-            {
-                return SceneGetDataCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-list-opened")
-            {
-                return SceneListOpenedCommand();
-            }
-
-            if (verb == "scene-open")
-            {
-                return SceneOpenCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-save")
-            {
-                return SceneSaveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-set-active")
-            {
-                return SceneSetActiveCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-            if (verb == "scene-unload")
-            {
-                return SceneUnloadCommand(GetCommandRemainder(command, parts[0]));
-            }
-
-
-            return null;
-        }
     }
 }

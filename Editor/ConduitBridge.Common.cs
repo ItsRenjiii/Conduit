@@ -164,61 +164,7 @@ namespace ItsRenji.Conduit
 
         #region Command arguments
 
-        /// <summary>Returns the trimmed text after the command verb in a raw command line.</summary>
-        /// <param name="command">Raw command line.</param>
-        /// <param name="verb">Command verb at the start of the line.</param>
-        /// <returns>Text after the verb, or an empty string when no remainder exists.</returns>
-        private static string GetCommandRemainder(string command, string verb)
-        {
-            if (string.IsNullOrEmpty(command) || command.Length <= verb.Length)
-            {
-                return string.Empty;
-            }
 
-            return command.Substring(verb.Length).Trim();
-        }
-
-        /// <summary>
-        /// Returns the text after the command verb with leading whitespace removed and trailing whitespace
-        /// left alone, for a verb whose last section is a file's whole content.
-        /// </summary>
-        /// <remarks>
-        /// <see cref="GetCommandRemainder"/> trims both ends, which every token-parsing verb wants and which
-        /// silently cost a written file its final newline: the content arrived here already stripped, so no
-        /// amount of care in the handler could put it back.
-        /// </remarks>
-        /// <param name="command">Raw command line.</param>
-        /// <param name="verb">Command verb at the start of the line.</param>
-        /// <returns>Text after the verb, or an empty string when no remainder exists.</returns>
-        private static string GetVerbatimCommandRemainder(string command, string verb)
-        {
-            if (string.IsNullOrEmpty(command) || command.Length <= verb.Length)
-            {
-                return string.Empty;
-            }
-
-            return command.Substring(verb.Length).TrimStart();
-        }
-
-        /// <summary>Splits a pipe-separated command argument string into trimmed sections.</summary>
-        /// <param name="args">Raw argument text.</param>
-        /// <returns>Trimmed pipe sections, or an empty array for blank input.</returns>
-        private static string[] SplitPipeArgs(string args)
-        {
-            if (string.IsNullOrWhiteSpace(args))
-            {
-                return new string[0];
-            }
-
-            var raw = args.Split(new[] { '|' }, StringSplitOptions.None);
-            var pieces = new List<string>();
-            foreach (var piece in raw)
-            {
-                pieces.Add(piece.Trim());
-            }
-
-            return pieces.ToArray();
-        }
 
         /// <summary>Parses a positive integer argument with NO upper bound. Use the three-argument overload to bound it.</summary>
         /// <param name="value">Text to parse.</param>
