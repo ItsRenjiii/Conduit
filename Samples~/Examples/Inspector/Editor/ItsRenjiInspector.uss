@@ -1232,7 +1232,19 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
     font-size: 11px;
 }
 
-.ir-root .unity-base-field:focus .unity-base-field__label {
+.ir-root .unity-base-field__label:hover,
+.ir-root .unity-base-field__label:hover:enabled,
+.ir-root .unity-base-field:hover > .unity-base-field__label,
+.ir-root .unity-base-field:hover:enabled > .unity-base-field__label,
+.ir-root .unity-base-field:hover .unity-base-field__label {
+    color: var(--ir-ink);
+}
+
+.ir-root .unity-base-field:focus > .unity-base-field__label,
+.ir-root .unity-base-field:focus:enabled > .unity-base-field__label,
+.ir-root .unity-base-field:focus .unity-base-field__label,
+.ir-root .unity-base-field:focus:hover > .unity-base-field__label,
+.ir-root .unity-base-field:focus:hover:enabled > .unity-base-field__label {
     color: var(--ir-bronze-deep);
 }
 
@@ -1241,6 +1253,7 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 .ir-root .unity-base-popup-field__input,
 .ir-root .unity-enum-field__input,
 .ir-root .unity-layer-field__input,
+.ir-root .unity-mask-field__input,
 .ir-root .unity-tag-field__input {
     background-color: var(--ir-bone-raised);
     border-left-width: 1px;
@@ -1261,21 +1274,57 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 }
 
 .ir-root .unity-base-text-field__input:hover,
+.ir-root .unity-base-text-field:hover > .unity-base-text-field__input,
+.ir-root .unity-base-text-field:hover:enabled > .unity-base-text-field__input,
 .ir-root .unity-object-field__input:hover,
-.ir-root .unity-base-popup-field__input:hover {
-    background-color: var(--ir-bone-raised);
+.ir-root .unity-object-field:hover > .unity-object-field__input,
+.ir-root .unity-object-field:hover:enabled > .unity-object-field__input,
+.ir-root .unity-base-popup-field__input:hover,
+.ir-root .unity-base-popup-field:hover > .unity-base-popup-field__input,
+.ir-root .unity-base-popup-field:hover:enabled > .unity-base-popup-field__input,
+.ir-root .unity-enum-field__input:hover,
+.ir-root .unity-enum-field:hover > .unity-enum-field__input,
+.ir-root .unity-enum-field:hover:enabled > .unity-enum-field__input,
+.ir-root .unity-layer-field__input:hover,
+.ir-root .unity-layer-field:hover:enabled > .unity-layer-field__input,
+.ir-root .unity-mask-field__input:hover,
+.ir-root .unity-mask-field:hover > .unity-mask-field__input,
+.ir-root .unity-mask-field:hover:enabled > .unity-mask-field__input,
+.ir-root .unity-tag-field__input:hover,
+.ir-root .unity-tag-field:hover:enabled > .unity-tag-field__input {
+    background-color: var(--ir-role-hover);
     border-left-color: var(--ir-bronze-soft);
     border-right-color: var(--ir-bronze-soft);
     border-top-color: var(--ir-bronze-soft);
     border-bottom-color: var(--ir-bronze-soft);
+    color: var(--ir-ink);
 }
 
-.ir-root .unity-base-text-field__input:focus {
+.ir-root .unity-base-text-field__input:focus,
+.ir-root .unity-base-text-field__input:focus:hover,
+.ir-root .unity-base-text-field:focus:enabled > .unity-base-text-field__input,
+.ir-root .unity-base-text-field:focus:hover:enabled > .unity-base-text-field__input,
+.ir-root .unity-object-field:focus:enabled > .unity-object-field__input,
+.ir-root .unity-base-popup-field:focus:enabled > .unity-base-popup-field__input,
+.ir-root .unity-enum-field:focus:enabled > .unity-enum-field__input,
+.ir-root .unity-mask-field:focus:enabled > .unity-mask-field__input {
     background-color: rgb(255, 255, 255);
     border-left-color: var(--ir-bronze);
     border-right-color: var(--ir-bronze);
     border-top-color: var(--ir-bronze);
     border-bottom-color: var(--ir-bronze);
+    color: var(--ir-ink);
+}
+
+.ir-root .unity-base-popup-field:active:enabled > .unity-base-popup-field__input,
+.ir-root .unity-enum-field:active:enabled > .unity-enum-field__input,
+.ir-root .unity-mask-field:active:enabled > .unity-mask-field__input {
+    background-color: var(--ir-bone-sunk);
+    border-left-color: var(--ir-bronze);
+    border-right-color: var(--ir-bronze);
+    border-top-color: var(--ir-bronze);
+    border-bottom-color: var(--ir-bronze);
+    color: var(--ir-ink);
 }
 
 /* Scoped to the inside of a field on purpose. A blanket rule on every text element also catches the
@@ -1300,7 +1349,9 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
     border-left-color: var(--ir-role-border);
 }
 
-.ir-root .unity-object-field__selector:hover {
+.ir-root .unity-object-field__selector:hover,
+.ir-root .unity-object-field__selector:hover:enabled,
+.ir-root .unity-object-field:hover:enabled .unity-object-field__selector {
     background-color: var(--ir-role-hover);
 }
 
@@ -1334,7 +1385,8 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
     color: var(--ir-ink-dim);
 }
 
-.ir-root .unity-list-view .unity-button:hover {
+.ir-root .unity-list-view .unity-button:hover,
+.ir-root .unity-list-view .unity-button:hover:enabled {
     background-color: var(--ir-role-hover);
     color: var(--ir-ink);
 }
@@ -1413,7 +1465,9 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
     transition-duration: 110ms;
 }
 
-.ir-root .unity-toggle:hover > .unity-toggle__input > .unity-toggle__checkmark {
+.ir-root .unity-toggle:hover > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-toggle:hover:enabled > .unity-toggle__input > .unity-toggle__checkmark {
+    background-image: none;
     background-color: var(--ir-role-hover);
     border-left-color: var(--ir-bronze-soft);
     border-right-color: var(--ir-bronze-soft);
@@ -1426,7 +1480,13 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
    toggle that is ON by default looking like nothing at all - neither says "this is a checkbox, and it
    is ticked". Unity's checkmark is ONE element and UI Toolkit has no ::before, so the tick cannot come
    from here: it is a real child added in BuildToggle, and this only reveals it. */
-.ir-root .unity-toggle:checked > .unity-toggle__input > .unity-toggle__checkmark {
+.ir-root .unity-toggle:focus > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-toggle:focus:enabled > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-toggle:checked > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-toggle:checked:enabled > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-toggle:checked:hover > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-toggle:checked:hover:enabled > .unity-toggle__input > .unity-toggle__checkmark {
+    background-image: none;
     border-left-color: var(--ir-bronze);
     border-right-color: var(--ir-bronze);
     border-top-color: var(--ir-bronze);
@@ -1481,17 +1541,40 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 /* An open fold is a CHECKED toggle, so the checked rule above reaches its arrow too and would recolour
    it to the accent while a closed one stayed faint - the arrows changed colour with their own state.
    This ties with that rule on specificity and is written after it, which is what makes it win. */
-.ir-root .unity-foldout__toggle:checked > .unity-toggle__input > .unity-toggle__checkmark {
+.ir-root .unity-foldout__toggle:checked > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-foldout__toggle:checked:enabled > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-foldout__toggle:checked:focus:enabled > .unity-toggle__input > .unity-toggle__checkmark {
+    background-image: none;
     background-color: rgba(0, 0, 0, 0);
+    border-left-width: 0;
+    border-top-width: 0;
     border-right-color: var(--ir-ink-faint);
     border-bottom-color: var(--ir-ink-faint);
     rotate: 45deg;
+}
+
+.ir-root .unity-foldout__toggle:hover > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-foldout__toggle:hover:enabled > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-foldout__toggle:focus:enabled > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-foldout__toggle:checked:hover > .unity-toggle__input > .unity-toggle__checkmark,
+.ir-root .unity-foldout__toggle:checked:hover:enabled > .unity-toggle__input > .unity-toggle__checkmark {
+    background-image: none;
+    background-color: rgba(0, 0, 0, 0);
+    border-left-width: 0;
+    border-top-width: 0;
+    border-right-color: var(--ir-bronze);
+    border-bottom-color: var(--ir-bronze);
 }
 
 .ir-root .unity-foldout__toggle > .unity-toggle__input > .unity-text-element {
     color: var(--ir-ink-dim);
     -unity-font-style: bold;
     font-size: 11px;
+}
+
+.ir-root .unity-foldout__toggle:hover > .unity-toggle__input > .unity-text-element,
+.ir-root .unity-foldout__toggle:hover:enabled > .unity-toggle__input > .unity-text-element {
+    color: var(--ir-ink);
 }
 
 /* The foldout block, taken from the reference sheet and recoloured rather than invented. Two fixes
@@ -1510,7 +1593,8 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
    fold heads have, so the editor's default showed through instead: picked for a dark skin, it lands
    as a white square behind the title on a light panel. This gives it the same wash .ir-fold__head
    uses, so every fold in the panel reacts alike whoever built it. */
-.ir-root .unity-foldout__toggle:hover {
+.ir-root .unity-foldout__toggle:hover,
+.ir-root .unity-foldout__toggle:hover:enabled {
     background-color: var(--ir-role-hover);
 }
 
@@ -1519,16 +1603,13 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
    rather than the hover behind it - and the label's box is exactly the size the square appeared. */
 .ir-root .unity-foldout__toggle > .unity-toggle__input,
 .ir-root .unity-foldout__toggle > .unity-toggle__input:hover,
+.ir-root .unity-foldout__toggle > .unity-toggle__input:hover:enabled,
+.ir-root .unity-foldout__toggle > .unity-toggle__input:focus:enabled,
+.ir-root .unity-foldout__toggle:hover:enabled > .unity-toggle__input,
 .ir-root .unity-foldout__toggle > .unity-toggle__input > .unity-text-element,
-.ir-root .unity-foldout__toggle > .unity-toggle__input > .unity-text-element:hover {
+.ir-root .unity-foldout__toggle > .unity-toggle__input > .unity-text-element:hover,
+.ir-root .unity-foldout__toggle:hover:enabled > .unity-toggle__input > .unity-text-element {
     background-color: rgba(0, 0, 0, 0);
-}
-
-/* The reference gives hover its own palette entry per skin. With none of our own the editor's stays,
-   and that colour was picked for a dark skin, so it lands as a bruise on leather. */
-.ir-root .unity-foldout__toggle:hover,
-.ir-root .unity-foldout__toggle > .unity-toggle__input:hover {
-    background-color: var(--ir-role-hover);
 }
 
 /* The reference's guide line down the open fold, so where a fold ends is never in doubt. The margin
@@ -1569,6 +1650,13 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
     border-bottom-right-radius: 5px;
 }
 
+.ir-root .unity-base-slider__dragger:hover,
+.ir-root .unity-base-slider__dragger:hover:enabled,
+.ir-root .unity-base-slider:hover:enabled .unity-base-slider__dragger,
+.ir-root .unity-base-slider:focus:enabled .unity-base-slider__dragger {
+    background-color: var(--ir-bronze-deep);
+}
+
 /* The halo behind the dragger is Unity's own selection blue at half alpha, the one colour left in the
    panel that belongs to no palette here. */
 .ir-root .unity-base-slider__dragger-border {
@@ -1585,12 +1673,14 @@ Licensed for unmodified redistribution only. See the ItsRenji licence header car
 /* Same reason as the foldout head: with no hover of our own the editor's dark one shows through. The
    selected rule is restated against hover and must stay BELOW it, because a class and a pseudo-class
    weigh the same and USS hands a tie to whichever is written last. */
-.ir-root .unity-collection-view__item:hover {
+.ir-root .unity-collection-view__item:hover,
+.ir-root .unity-collection-view__item:hover:enabled {
     background-color: var(--ir-role-hover);
 }
 
 .ir-root .unity-collection-view__item--selected,
-.ir-root .unity-collection-view__item--selected:hover {
+.ir-root .unity-collection-view__item--selected:hover,
+.ir-root .unity-collection-view__item--selected:hover:enabled {
     background-color: var(--ir-bronze-wash);
 }
 

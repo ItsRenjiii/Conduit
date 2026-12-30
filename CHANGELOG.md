@@ -2,6 +2,17 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.1.1 - 2026-12-30
+
+### Added
+
+- Bundled the current cursive `ItsRenjiLogo.png` inside `Samples~/Examples/Inspector/Resources/` (with alpha transparency enabled and mipmaps/NPOT disabled) and documented it in `Docs/conduit-inspector-examples.md` so both imported demos and copied product inspectors carry the right brand mark out of the box.
+
+### Fixed
+
+- Fixed Unity 2022 dark-skin hover leaks across `Samples~/Examples/Inspector/Editor/ItsRenjiInspector.uss`: added `:hover:enabled`, `:focus:enabled`, and `:active:enabled` rules covering labels, text/object/popup/enum/layer/mask/tag fields, object-field selectors, toggles, sliders, and list items so `.ir-root` overrides strictly outrank Unity's built-in `:hover:enabled` selectors.
+- Fixed the array/struct foldout chevron hover regression in `ItsRenjiInspector.uss` by overriding `.unity-foldout__toggle:hover > .unity-toggle__input > .unity-toggle__checkmark` (and `:checked:hover`) after `.unity-toggle:hover` and removing the duplicate `.unity-foldout__toggle > .unity-toggle__input:hover` background override.
+
 ## 1.1.0 - 2026-12-30
 
 ### Added

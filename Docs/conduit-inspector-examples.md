@@ -81,6 +81,7 @@ button copies them into `Assets/Samples/` for a project that wants to run the de
 | `Editor/ItsRenjiInspectorSources.cs` | The `$member` resolver that lets an attribute read a value off the behaviour |
 | `Editor/ItsRenjiInspectorStarfield.cs` | The generated starfield tile, drawn rather than shipped as art |
 | `Editor/ItsRenjiInspector.uss` | The whole visual language, role tokens first |
+| `Resources/ItsRenjiLogo.png` | The cursive brand mark loaded by `BuildHeader`; copy into the product's own `Resources/` folder alongside the framework |
 
 ## Which example to open
 
@@ -124,8 +125,11 @@ All under `Samples~/Examples/Inspector/Demo/`, one concern each, with their edit
   Unity types and stay UI Toolkit. The framework detects it and builds the `ObjectField` itself; the
   value written is the same proxy reference either way. See `IsProgramBehaviour` and
   `BuildBehaviourReference`.
-- **Give every interactive surface a hover of your own.** One without it keeps the editor's, which was
-  picked for a dark skin and lands as a bruise on a light panel.
+- **Give every interactive surface a hover of your own, and match Unity's `:hover:enabled` specificity.**
+  Unity's dark skin targets `.unity-*:hover:enabled > .unity-*__input` (specificity 4), which outranks a
+  bare `.ir-root .unity-*__input:hover` (specificity 3) and paints dark-skin hovers over light panels.
+  Restate `.unity-foldout__toggle:hover > .unity-toggle__input > .unity-toggle__checkmark` after
+  `.unity-toggle:hover` as well, or hovering an array foldout draws a checkbox box over its chevron.
 - **Load an asset a script depends on by GUID, never by a path constant.** A path breaks the moment
   anyone drags the folder, and it breaks SILENTLY - no compile error, no console log, just every inspector
   falling back to the editor's skin. See `STYLE_GUID` and `LoadStyleSheet`.
