@@ -702,4 +702,4 @@ Using Conduit as a Unity Editor tool does not affect the licence of Unity projec
 
 Files under `Samples~/Examples/` carry their own reuse licence in the header of each file.
 
-Conduit does not accept pull requests. To report a problem or suggest a feature, open an issue on this repository.
+Small, focused pull requests are welcome, and contributors keep the credit for their work. See [CONTRIBUTING.md](.github/CONTRIBUTING.md). To report a problem or suggest something larger, open an issue on this repository.
