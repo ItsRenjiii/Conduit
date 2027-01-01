@@ -44,6 +44,7 @@ It gives AI coding agents a typed, inspectable route through Unity, the VRChat S
 * [One request can cross the whole pipeline](#one-request-can-cross-the-whole-pipeline)
 * [Why Conduit exists](#why-conduit-exists)
 * [Built over a year, verified in the editor](#built-over-a-year-verified-in-the-editor)
+* [What it does for you day to day](#what-it-does-for-you-day-to-day)
 * [What makes Conduit different](#what-makes-conduit-different)
 * [One pixel, a screen full of white](#one-pixel-a-screen-full-of-white)
 * [VRChat is part of the architecture](#vrchat-is-part-of-the-architecture)
@@ -127,6 +128,26 @@ Every part of the bridge was verified where it runs: compilation and domain relo
 
 Unity 6 (6000.0.67f1) is confirmed working alongside Unity 2022.3 LTS.
 
+### A note from the author
+
+I'm one person, and this is a year of my blood, sweat and tears.
+
+It started on Node, moved to a command line tool, and now runs inside Unity itself, over HTTP. I built it alongside generation after generation of AI models, mostly Claude and GPT, and we went through billions of tokens getting it here. The models kept being replaced. The lessons stayed, because we wrote them down.
+
+Today that is roughly **88,000 lines of C#**, examples included, and **90,000 words of engineering notes** for agents to work from.
+
+Those notes are not copied out of a manual. A lot of them are there because something broke, and we worked out why:
+
+* A class named `PlayerSettings` with no namespace stopped every editor script that used Unity's own `PlayerSettings` from compiling, and the errors blamed the innocent files.
+* After a batch of edits, the Console fills with errors from half-finished states. Agents kept "fixing" code that was already correct, so now they are told to trust only the final compile.
+* Two players can both believe they own the same object. It works perfectly until somebody else joins.
+
+Each of those cost real time once. With Conduit, your agent can read the answer before it makes the same mistake.
+
+It's free and open source, because I would rather you spent your evenings making worlds than finding all of this out again.
+
+**ItsRenji**
+
 ## Built around the work, not the demo
 
 <table>
@@ -154,6 +175,38 @@ Compile once, read the current Console verdict, drive ClientSim, operate world-s
 </td>
 </tr>
 </table>
+
+## What it does for you day to day
+
+Building a whole world from one prompt makes a good demo. Most days, Conduit earns its place on the work around your ideas: finding out why something broke, and getting through the jobs nobody enjoys.
+
+### Debugging
+
+An agent that can only see your files has to guess. Through Conduit it can look at the thing that is actually broken:
+
+* read the Console itself, so you never have to paste an error
+* press Play and, in a world, walk the ClientSim player up to the problem and use it
+* read a component's real values while the scene is running
+* read the Udon program Unity compiled, not just the source you wrote
+* pause on a bad frame and step through how it was drawn with the Frame Debugger
+* switch an object off and on while the profiler runs, to measure what it really costs
+* check what a script looked like before the last edit, and put it back if the edit was wrong
+
+Then it makes the fix, waits for the compile, and tests it again. [One pixel, a screen full of white](#one-pixel-a-screen-full-of-white) is a real example from start to finish.
+
+### The repetitive jobs
+
+Ask for it once, in plain words:
+
+* "Put this script on every door and link each one to its own handle."
+* "Find everything in this scene using the old material and swap it for the new one."
+* "Bring these sounds in and give them all the right import settings."
+* "Make twenty of these and lay them out along the wall."
+* "Which files in this folder is nothing using any more?"
+
+The agent finds the objects, changes them, and reads the results back from Unity, so you can see what really changed instead of taking its word for it.
+
+That leaves you the part only you can do: the ideas, the modelling, and deciding when it feels right.
 
 ## What makes Conduit different
 
@@ -258,7 +311,15 @@ In an avatar project the agent works through the same typed tools:
 * edit shaders and get a compiled verdict for every variant the change reaches
 * set materials, importers, prefabs and the hierarchy, then check the result in a screenshot
 
-Avatars are still built and uploaded through the VRChat SDK panel.
+It can also take an avatar all the way to VRChat:
+
+* find the avatars in the scene, then read and set their name, description, visibility, thumbnail, tags, content warnings and platforms
+* use a different avatar object for Windows, Android or iOS
+* run the SDK's own validation and report every alert
+* build it, or send it to your local test avatars, without uploading anything
+* build and publish it, for one platform or several
+
+Conduit refuses to publish until VRChat's ownership agreement has been accepted for that avatar, and tells the agent to show you the text and get your yes first.
 
 ### UdonSharp lifecycle
 
@@ -592,7 +653,7 @@ VCC then offers each new release as an update. If the project has an older copy 
 2. Press **+** and choose **Add package from git URL...**
 3. Enter `https://github.com/ItsRenjiii/conduit-unity-mcp.git` and press **Add**.
 
-To pin a release, add its tag: `https://github.com/ItsRenjiii/conduit-unity-mcp.git#v1.1.0`.
+To pin a release, add its tag: `https://github.com/ItsRenjiii/conduit-unity-mcp.git#v1.2.0`.
 
 **From a local copy**
 
