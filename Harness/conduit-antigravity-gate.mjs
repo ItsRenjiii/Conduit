@@ -115,6 +115,11 @@ const CORE_EDITOR_DOCS = [
  * workspace Docs/ file in full satisfies all of its split references automatically.
  */
 const MONOLITHIC_DOC_REFERENCES = {
+    "conduit-instructions": [
+        "conduit-instructions/references/hard-stops",
+        "conduit-instructions/references/subjects-code-and-world",
+        "conduit-instructions/references/subjects-rendering-and-tooling",
+    ],
     "conduit-udonsharp": [
         "conduit-udonsharp/references/language-limits-core",
         "conduit-udonsharp/references/language-limits-events-compiler",
@@ -139,6 +144,9 @@ const MONOLITHIC_DOC_REFERENCES = {
     ],
     "conduit-bridge-authoring": [
         "conduit-bridge-authoring/references/async-values-and-deployment",
+    ],
+    "conduit-inspector-examples": [
+        "conduit-inspector-examples/references/attribute-reference",
     ],
     "conduit-compile-console": [
         "conduit-compile-console/references/busy-editor-and-verbs",
@@ -332,8 +340,28 @@ function parseConduitDocId(rawPath) {
     return null;
 }
 
+/**
+ * True when the path is an unsplit copy of a document: a package Docs/ file, the index copy beside the
+ * installed hook, or the index as the harness stores it from the MCP server.
+ */
 function isMonolithicDocsRead(rawPath) {
-    return /\/Docs\/conduit-[a-z0-9-]+\.md$/i.test(normalizePath(rawPath));
+    const norm = normalizePath(rawPath);
+    return /\/Docs\/conduit-[a-z0-9-]+\.md$/i.test(norm)
+        || /\/hooks\/conduit-instructions\.md$/i.test(norm)
+        || /\/mcp\/[^/]+\/instructions\.md$/i.test(norm);
+}
+
+/**
+ * Adds the hard stops when the index was read as its installed skill, whose SKILL.md does not carry them.
+ * The subject lists stay optional there because they only matter when the owning skill is unclear. An
+ * unsplit index read already covers everything, so nothing is added for it.
+ */
+function withIndexReferences(docs, state) {
+    const indexId = "conduit-instructions";
+    const entry = state.reads[indexId];
+    if (!docs.includes(indexId) || !entry) return docs;
+    if (!/\/skills\/conduit-instructions\/SKILL\.md$/i.test(normalizePath(entry.path))) return docs;
+    return [...docs, "conduit-instructions/references/hard-stops"];
 }
 
 function isReferenceDocId(docId) {
@@ -698,7 +726,7 @@ function handlePreToolUse(payload) {
     const lastCheckpoint = findLastCheckpointStep(payload.transcriptPath);
 
     const missing = [];
-    for (const docId of requirement.docs) {
+    for (const docId of withIndexReferences(requirement.docs, state)) {
         const entry = state.reads[docId];
         const docPath = resolveDocPath(docId, payload.workspacePaths);
 

@@ -82,7 +82,7 @@
   `gameobject-tree <target> [| maxDepth]` for one asset or subtree. Do not create throwaway editor scripts
   just to dump a hierarchy.
 - **Click by label, never by a coordinate worked out by eye** - hard stop 12 in the index carries that
-  rule and the three disagreeing coordinate frames behind it, and the index is always in context, so it is
+  rule and the three disagreeing coordinate frames behind it, and every agent reads those first, so it is
   not restated here.
 - **Select a docked editor window's tab before enumerating or clicking its controls.** An inactive dock tab
   may expose only tab labels or `rootVisualContainer`; that is NOT evidence that the window is unsupported

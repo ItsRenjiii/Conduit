@@ -231,6 +231,27 @@ namespace ItsRenji.Conduit.Tests
                 + " profiler-get-script-stats=" + ConduitMcpCatalog.IsAuthoringCommand("profiler-get-script-stats")
                 + " udon-batch-edit=" + ConduitMcpCatalog.IsAuthoringCommand("udon-batch-edit"));
 
+            // A Claude client cuts longer server instructions without telling anyone, so the opener is held to
+            // the limit here. Every other client, and a caller nobody identified, still gets the full text.
+            string opener = ConduitMcpCatalog.InstructionsFor("Claude Desktop");
+            ok &= Check(report, "the Claude opener fits whole and routes to the conventions",
+                opener.Length <= ConduitMcpCatalog.CLAUDE_INSTRUCTIONS_LIMIT
+                && opener == ConduitMcpCatalog.InstructionsFor("Claude Code")
+                && opener.Contains("`conduit-instructions`") && opener.Contains("references/hard-stops.md")
+                && opener.Contains(ConduitSkills.IndexDocumentPath()),
+                opener.Length + " of " + ConduitMcpCatalog.CLAUDE_INSTRUCTIONS_LIMIT + " chars");
+
+            var shortened = new List<string>();
+            foreach (string client in new[] { "Codex", "Cursor", "Antigravity", "OpenCode", null })
+            {
+                if (ConduitMcpCatalog.InstructionsFor(client) != ConduitMcpCatalog.Instructions) shortened.Add(client ?? "unknown");
+            }
+
+            ok &= Check(report, "every other client still gets the full conventions text",
+                shortened.Count == 0 && ConduitMcpCatalog.Instructions.Length > ConduitMcpCatalog.CLAUDE_INSTRUCTIONS_LIMIT,
+                ConduitMcpCatalog.Instructions.Length + " chars, shortened for: "
+                + (shortened.Count == 0 ? "none" : string.Join(", ", shortened)));
+
             // A tool name resolves to the bridge verb behind it, and the map carries the canonical spelling
             // alone: a snake_case twin per verb doubles the surface every client holds and reaches nothing
             // the canonical name does not already reach.

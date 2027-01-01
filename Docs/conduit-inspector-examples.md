@@ -1,11 +1,12 @@
 # The inspector framework and its worked examples
 
 > Conduit conventions - subject file. Index: `conduit-instructions.md`.
-> **Read this file in full before writing ANY custom inspector, and open the matching example BEFORE
-> writing the control - not after it misbehaves.**
+> **Conduit's inspector framework is optional. Read this only once the user wants an inspector built with it,
+> or the project already uses it** (`conduit-editors.md` says how that is decided). Then read it in full, and
+> open the matching example BEFORE writing the control - not after it misbehaves.
 >
 > **This file owns the EXAMPLES and the UI Toolkit traps they solved, and nothing else goes in it.** The
-> project's editor CONVENTIONS - namespaces, folders, the mandatory editor per behaviour, ShaderGUI - are
+> project's editor CONVENTIONS - whether to build one at all, namespaces, folders, ShaderGUI - are
 > `conduit-editors.md`; general code form is `conduit-code-style.md`; and what an example's code does is
 > in that code, which is the point of pointing you at it rather than describing it here.
 
@@ -55,6 +56,10 @@ button copies them into `Assets/Samples/` for a project that wants to run the de
   example, copy its approach, and keep its oddities. Priors about UI Toolkit are the single largest
   source of wasted time in this area: they produce code that compiles, looks right, and then behaves
   wrongly in ways that take hours to pin down.
+- **Look an attribute up in the attribute reference below, never in the framework's source.** It lists every
+  one with its arguments, and the section after it covers the editor class and copying the framework.
+  `ItsRenjiInspectorAttributes.cs` and `ItsRenjiInspector.cs` are 53 KB and 192 KB, so open them only to
+  change the framework itself or to trace a control that misbehaves, and read only the part in question.
 - **Never reach for IMGUI.** The framework is UI Toolkit throughout and contains no IMGUI islands.
   Defaulting to IMGUI because a control seems hard is the failure this whole reference exists to stop.
 - **Do not restyle from scratch.** `Editor/ItsRenjiInspector.uss` carries the entire visual language and
@@ -76,12 +81,11 @@ button copies them into `Assets/Samples/` for a project that wants to run the de
 | --- | --- |
 | `Runtime/ItsRenjiInspectorAttributes.cs` | Every attribute (53), each `[Conditional("UNITY_EDITOR")]` so none reaches a build |
 | `Runtime/ItsRenjiInspectorValidation.cs` | `ValidationResult` and `MessageSeverity`: a check's own severity, message and offered fix |
-| `Editor/ItsRenjiInspector.cs` | The layout engine and the base class every branded editor derives from |
+| `Editor/ItsRenjiInspector.cs` | The layout engine and the base class every editor built on it derives from |
 | `Editor/ItsRenjiInspectorPickers.cs` | Scene, asset, animator-parameter, material-property and component pickers, and button parameters |
 | `Editor/ItsRenjiInspectorSources.cs` | The `$member` resolver that lets an attribute read a value off the behaviour |
 | `Editor/ItsRenjiInspectorStarfield.cs` | The generated starfield tile, drawn rather than shipped as art |
 | `Editor/ItsRenjiInspector.uss` | The whole visual language, role tokens first |
-| `Resources/ItsRenjiLogo.png` | The cursive brand mark loaded by `BuildHeader`; copy into the product's own `Resources/` folder alongside the framework |
 
 ## Which example to open
 
@@ -99,6 +103,125 @@ All under `Samples~/Examples/Inspector/Demo/`, one concern each, with their edit
 | `ItsRenjiDemoPickers` | Layer and tag pickers, a list the behaviour supplies, enum choice strips, scene paths, asset dropdowns with a custom slot, fetched components, and lists built from another field |
 | `ItsRenjiDemoStates` | Play-mode visibility and locking, tints, list settings, inline arrays, and the multi-column table |
 | `ItsRenjiDemoProgress` | Work that takes time: an editor coroutine so nothing blocks, a `UnityEditor.Progress` task that outlives the panel, an in-card bar with cancel, a run with no known total, and progress held as DATA so a rebuilt panel rejoins a job already going |
+
+## Attribute reference
+
+Every attribute the framework draws, written as it is typed. An argument with a default is optional, and
+`Name = value` is set by name inside the brackets. All of them go on a serialized field or a property except
+`Button`, which goes on a method. **A name passed as a string is checked by nothing at compile time**, so use the
+member's exact spelling.
+
+**Grouping and order**
+
+| Attribute | What it does |
+| --- | --- |
+| `Tab(tabName)` | Puts the field on a named tab. A field with no tab sits above the strip |
+| `Card(cardName)` | Groups fields into a titled panel that is always open. `"Shape/Corners"` nests one card in another |
+| `Fold(foldName, openByDefault = true)` | A card that collapses, and remembers whether it was open |
+| `Row(rowName)` | Lays fields with the same row name side by side |
+| `Order(order)` | Sorts by this number first, then by declaration order |
+| `Title(text, line = true)` | Section heading inside a card, with a rule under it |
+| `Eyebrow(text)` | Small accent label above a field |
+| `Gap(height = 8f, after = 0f)` | Empty space above the field, and below it with `after` |
+| `Divider` | Hairline above the field |
+| `Indent(steps = 1)` | Steps the field in from the left |
+
+**Guidance and checks**
+
+| Attribute | What it does |
+| --- | --- |
+| `Note(text, severity = MessageSeverity.Info, visibleIf = null)` | Guidance above the field. `"$Member"` reads the text live from a member |
+| `Warn(text)` | Standing warning above the field |
+| `Required(consequence = null, fixAction = null, fixActionName = null)` | Reports an empty value in place. `consequence` finishes the sentence, as in `"the door cannot swing"`. `fixAction` names a method offered as a button |
+| `Validate(methodName)` | Runs a parameterless method that returns either a `ValidationResult` or a string, where null means valid |
+| `AssetOnly` | Reports a reference to a scene object |
+| `SceneOnly` | Reports a reference to a project asset |
+
+`ValidationResult` offers `Valid`, `Info(message)`, `Warning(message)` and `Error(message)`, and
+`.WithFix(action, name)` adds a button. Keep a validation method and anything else only the inspector calls
+inside `#if !COMPILER_UDONSHARP && UNITY_EDITOR`, because Udon cannot represent the result type.
+
+**Visibility and locking**
+
+| Attribute | What it does |
+| --- | --- |
+| `ShowIf(conditionField, expectedValue = null)` | Shows the field while another serialized field is true, or equals `expectedValue` |
+| `HideIf(conditionField, expectedValue = null)` | Hides it on the same test |
+| `EnableIf(conditionField, expectedValue = null)` | Greys it out unless the test passes |
+| `EditModeOnly` | Locked in Play Mode |
+| `PlayModeOnly` | Locked outside Play Mode |
+| `HideInPlayMode` | Hidden in Play Mode |
+| `ShowInPlayMode`, `HideInEditMode` | Two names for showing it only in Play Mode |
+| `ReadOnlyField` | Shown but never editable |
+
+**Values and labels**
+
+| Attribute | What it does |
+| --- | --- |
+| `Clamp(minimum, maximum)` or `Clamp(minimumMember, maximumMember)` | Slider between two numbers, or between two members named as strings |
+| `MinMaxClamp(minimum, maximum)` | One two-handled slider on a `Vector2`, x low and y high |
+| `Choices(options)` | Button strip on an int, as in `[Choices("Simple", "Balanced")]`, where the value is the index. An enum needs no options |
+| `Unit(suffix)` | Unit shown beside the number, or `"$Member"` |
+| `LabelText(text)` | Replaces the label |
+| `LabelWidth(width)` | Widens or narrows one label |
+| `HideLabel` | Gives the label's space to the value |
+| `Accent` | Marks the one setting in a card that matters most |
+| `Tint(red, green, blue, alpha = 1f)` or `Tint(colourMember)` | Colours the label and control |
+| `DisplayAsString` | Draws a serialized field as plain text with no control |
+| `ShowInInspector` | Draws a property or an unserialized field, writing back through a setter if there is one |
+| `OnValueChanged(methodName, Records = UndoScope.Component)` | Calls a method after an edit. `UndoScope.Hierarchy` when it changes children |
+
+**Pickers and references**
+
+| Attribute | What it does |
+| --- | --- |
+| `LayerField` | Layer picker on an int |
+| `TagField` | Tag picker on a string |
+| `SceneField` | Scene picker on a string holding an asset path |
+| `Dropdown(valuesMember)` | List of whatever values a member returns |
+| `AssetDropdown(filter, SearchInFolders = folders, AllowCustom = false)` | List of matching project assets, as in `"t:Material"` |
+| `AnimatorParameter(animatorMember)` or `AnimatorParameter(animatorMember, parameterType)` | An animator's parameters, on a string or int |
+| `MaterialProperty(materialMember)` or `MaterialProperty(materialMember, propertyType)` | A material's shader properties, on a string or int |
+| `RequiredGet(IncludeSelf = true, InChildren = false, InParents = false)` | Component reference that reports a miss and offers to fetch it from this object, as in `[RequiredGet(InChildren = true)]` to look below it too |
+| `Preview(height = 0f, drawField = true)` | Flat preview of a sprite or texture |
+| `InteractivePreview(height = 200f, width = -1f, rotation = PreviewRotation.Clamped)` | Turnable mesh preview. `PreviewRotation.Freeform` removes the limit |
+| `InlineEditor(mode = InlineEditorMode.Gui, previewHeight = 50f)` | The referenced asset's own inspector in place. Modes: `Gui`, `Header`, `Preview`, `GuiAndPreview`, `GuiAndHeader`, `FullEditor` |
+
+**Collections and buttons**
+
+| Attribute | What it does |
+| --- | --- |
+| `ListSettings(draggable = true, showAdd = true, showRemove = true, alwaysExpanded = false)` | Which list controls are offered |
+| `InlineProperty` | Draws a struct's fields straight into the card |
+| `Table(columns, Headings, SpineHeading, RowCards = false, TitleColumn = -1, ColourColumn = -1)` | The field is the first column and `columns` names one parallel array per extra column, as in `[Table("rowEnabled", "rowLocked", Headings = new[] { "On", "Locked" })]`. Udon cannot serialize an array of structs |
+| `Button(label = null, cardName = null, accent = false, height = 0f, Records = UndoScope.Component)` | On a parameterless method: a button that calls it |
+| `InlineButton(methodName, label = null, buttonWidth = 0f, isChecked = null)` | Small button on the field's own line. `isChecked` names a bool that makes it a toggle |
+
+## Starting a product's inspector from the framework
+
+- **The editor class is a name and a title; the attributes do the layout.** Nothing else is required:
+
+  ```csharp
+  [CustomEditor(typeof(MyBehaviour))]
+  public sealed class MyBehaviourEditor : ItsRenjiInspector
+  {
+      protected override string Title => "My behaviour";
+      protected override string Subtitle => "One line saying what it does.";
+  }
+  ```
+
+  The only other override is `BuildCustomSections(VisualElement root)`, for what attributes cannot express.
+- **Check whether the product already has its copy before making one.** One copy serves every behaviour in it.
+- **Copy all seven framework files without their `.meta` files**, so Unity gives the copies their own GUIDs.
+  The two under `Runtime/` go where the behaviour's assembly can see them, and the four scripts and the `.uss`
+  under an `Editor/` folder.
+- **Change two things in the copy, and nothing else:** the `ItsRenji.Inspector` namespace in every file, to
+  the product's own, and `STYLE_GUID` in `ItsRenjiInspector.cs`, to the GUID in the copied `.uss`'s new `.meta`.
+- **The header shows a logo only when the product supplies one:** an image under a `Resources/` folder, named
+  by `LOGO_RESOURCE` in the same file. With none it shows the title alone, which is the normal result. Never
+  take Conduit's own logo for it: that is the mark of Conduit's author, not part of the framework.
+- **Do it with a copy and a targeted replace, not by reading the files through.** None of those edits needs
+  the source in context.
 
 ## What these already solved - do not re-derive it
 

@@ -107,7 +107,7 @@
   `\u200b` so it stays visible in source, and comment why it is there. A token or url
   string is the only place such a character belongs in a code file.
 - Serialized-field order when a runtime script uses inspector headers: `[Header("…")]` first, then the
-  `/// <summary>`, then the field line. When a custom editor draws branded foldouts for those same groups,
+  `/// <summary>`, then the field line. When a custom editor draws its own foldouts for those same groups,
   remove the runtime `[Header("…")]` attributes so the inspector does not show duplicate section headers.
 
 ## 3. Naming
@@ -141,10 +141,10 @@
   Private State, Update Loop Handlers, network callbacks, etc.).
 - Member order: Unity lifecycle (`Start`/`Update`/`OnDestroy`) → public API → `public override` hooks
   → private helpers. Cache `GetComponent<>()` / child lookups into fields in `Start()`.
-- **Do not reach for `[Header("…")]`.** Every behaviour here ships a branded custom editor
-  (`conduit-editors.md`), and its `[Card]` and `[Fold]` attributes own the visible grouping, so a
-  `[Header]` alongside them renders a second time or fights the layout. It is correct only on a type that
-  genuinely has no custom editor. `[Tooltip("…")]` is unaffected and still reaches the label untouched.
+- **Group inspector fields once, with whatever draws that inspector.** On Unity's default inspector that is
+  `[Header("…")]`. On a behaviour using Conduit's inspector framework it is `[Card]` and `[Fold]`, and a
+  `[Header]` alongside them renders a second time or fights the layout. `[Tooltip("…")]` works on both.
+  Which of the two a behaviour gets is `conduit-editors.md`.
 - Use box-drawing section dividers to group related fields:
   `// ── Cached UI references ───────────────────────────`
 - Vertically align runs of similar assignments and trailing comments; annotate magic values inline:

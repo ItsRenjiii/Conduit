@@ -27,9 +27,10 @@ patterns, Udon VM performance and security constraints, SDK DLL inspections, and
 not in pretraining data. In isolated NVIDIA SkillEvaluator Tier 3 A/B benchmarks (`dataset-sufficiency-v1`),
 reading the skills lifted pass rates from **41.7% -> 100%** (`+58.3 pp`, `conduit-udonsharp`) and
 **33.3% -> 100%** (`+66.7 pp`, `conduit-networking`) with **0.99-1.00** quality and **1.00** security. Read
-the matching skill and its `references/*.md` first so your first pass is fast, safe, and production-grade.
+the matching skill first, with each `references/*.md` whose "Read when" entry applies, so your first pass is
+fast, safe, and production-grade.
 
-## ⛔ Hard stops
+## Hard stops
 
 These are here because they were ignored repeatedly, not because they are the most important rules. Each
 one has cost real time more than once. They live in the index so no context reset can lose them; the full
@@ -65,9 +66,12 @@ under it.
    running. **Conduit's own bookkeeping is the same:** the `History saved` lines a write prints and its
    compile verdict are the observation, and version history is established behaviour, so never spend a
    call re-querying `file-history` or the console to confirm them. (`conduit-compile-console.md`)
-4. **⛔ Custom editors are not optional.** Every new runtime behaviour ships with its branded custom editor
-   in the SAME change, and every shader with a `CustomEditor` ShaderGUI. A behaviour without one is
-   unfinished, not minimal. (`conduit-editors.md`)
+4. **⛔ Never build a custom inspector nobody asked for, and never put Conduit's branding in a project.** Match
+   the inspector style the project already has. Where it has none, Unity's default inspector with clear names,
+   `[Header]` and `[Tooltip]` is finished work, not a shortcut. Conduit ships an inspector framework as an
+   OPTION: when a behaviour would really gain from it, ask the user once, tell them it uses noticeably more
+   tokens, and build it only on a yes. A standing instruction of theirs that asks for custom inspectors is that
+   yes. (`conduit-editors.md`)
 5. **⛔ CODE FILES ARE ASCII ONLY. NEVER PUT AN EMOJI OR PICTOGRAPH IN SOURCE.** No stop signs, no ticks,
    no arrows, no em or en dashes - not in comments, not in summaries, not in log strings, not in inspector
    text. **AND NEVER SHOUT IN CODE EITHER - A MARKER THAT WOULD HAVE CARRIED EMPHASIS IS DROPPED, NOT
@@ -105,11 +109,12 @@ under it.
    acts on it, and these documents are read by agents who cannot tell it is out of date. After changing
    what something DOES, re-read every comment that names it. (`conduit-code-style.md`)
 
-8. **⛔ INVOKE THE SUBJECT SKILL BEFORE WRITING CODE, RUNTIME OR EDITOR - NOT AFTER.** `conduit-code-style.md`
-   governs EVERY C#, UdonSharp, shader and editor edit; `conduit-editors.md` governs EVERY custom inspector,
-   ShaderGUI and HelpBox. **Opening a `.cs` to change it IS the trigger** - however small the edit, however
-   confident you feel, and even mid-task when you have already loaded a different subject. Writing first
-   and consulting afterwards has already shipped a namespace that broke Conduit's own editor scripts, and
+8. **⛔ INVOKE THE SUBJECT SKILL BEFORE WRITING CODE ON THAT SUBJECT, RUNTIME OR EDITOR - NOT AFTER.** Load
+   each subject when you reach the part of the work it owns, not every subject the task might touch before
+   the first line. `conduit-code-style.md` governs EVERY C#, UdonSharp, shader and editor edit;
+   `conduit-editors.md` governs EVERY custom inspector, ShaderGUI and HelpBox. **Opening a `.cs` to change it
+   IS the trigger** - however small the edit, however confident you feel, and even mid-task when you have
+   already loaded a different subject. Writing first and consulting afterwards has already shipped a namespace that broke Conduit's own editor scripts, and
    written a HelpBox rule into these documents BACKWARDS while the file that owned the subject sat unread
    with the correct rule in it. The cost of loading it is never the cost of the correction.
    **Invoking the skill is what loads the subject; opening the file by hand is the fallback for a client
@@ -229,7 +234,7 @@ under it.
 Each entry below states what the file OWNS, when to use it, and what NOT to use it for. Match on all
 three. **These descriptions are here rather than in the skills on purpose:** a skill fires by matching
 its own description, so it can never route you to a subject you have not already identified, and this
-index is the only document guaranteed to be in context after a compaction.
+index is the one document every agent is sent back to after a compaction.
 
 **Match on the SUBJECT, not on a noun in your task.** The commonest way to pick the wrong file is to spot
 one familiar word and stop reading - a console message seen in play mode belongs to the console file, not
@@ -238,9 +243,11 @@ this decision for you, and every subject file states its own boundary at the top
 
 <!-- CONDUIT-SUBJECTS:BEGIN -->
 
+### Code, Udon and world-building subjects
+
 - **`conduit-code-style.md`** - House code style for this Unity project: correctness and hygiene, XML documentation requirements, naming, file layout and structure, and gated logging. Use when writing or editing ANY C#, UdonSharp, shader, or editor code here, however small the change. Do not use for questions that do not change code.
-- **`conduit-project-workflow.md`** - How to scope and carry out a change in this project: surgical edits, reuse before adding, prefab-ready hierarchy, behaviour placement, editor builders, and how to verify visually with the scene view. Use when starting any multi-step change to a scene, prefab, or asset system. Do not use for a single-file code edit.
-- **`conduit-compile-console.md`** - Compiling and reading the Unity console through Conduit: the end-of-change flow, why on-screen errors are usually stale, which verbs block and must not be polled, and what each compile trigger is for. Use when triggering a compile, reading the console, interpreting errors after an edit, or finishing a change. Do not use for authoring code.
+- **`conduit-project-workflow.md`** - How to scope and carry out a change in this project: surgical edits, reuse before adding, prefab-ready hierarchy, behaviour placement, why nothing that moves may be static, editor builders, and how to verify visually with the scene view. Use when planning a scene or asset system that spans several objects, writing an editor builder, or fixing a mesh that stays still while its object moves. Do not use for a single-file code edit.
+- **`conduit-compile-console.md`** - Compiling and reading the Unity console through Conduit: the end-of-change flow, why on-screen errors are usually stale, which verbs block and must not be polled, and what each compile trigger is for. Use when a compile fails, console errors look stale or unclear, the editor seems busy, or choosing a compile trigger. Do not use for authoring code, or after a verb whose reply already reports a clean compile.
 - **`conduit-udonsharp.md`** - UdonSharp behaviour rules: creating behaviours, adding U# components, proxy versus backing UdonBehaviour traps, language limits such as blocked static fields and compile-time field initializers, runtime textures, VRCUrl and string-download rate limits, persistence, and THE UDON SURFACE OF THE VRC_ WORLD COMPONENTS - what a behaviour can actually call on a pickup, an object sync or the player's camera. Use when writing or editing an UdonSharp behaviour, adding a U# component, debugging one, or asking what Udon can call on a world component. Do not use for sync, ownership or network events, which are conduit-networking, or for authoring those components in the scene, which is conduit-world-components.
 - **`conduit-networking.md`** - VRChat instance networking: choosing a sync mode and its byte budget, the syncable type list, ownership transfer and why SetOwner arbitrates nothing, OnOwnershipRequest running on both clients at once, what a late joiner actually receives and the side-effect replay that causes, network events and the underscore and NetworkCallable security model, and instantiation. Use when syncing a variable, transferring ownership, sending a network event, or fixing a world that misbehaves only with a second player. Do not use for UdonSharp language rules, which are conduit-udonsharp.
 - **`conduit-vrctween.md`** - VRCTween, Udon's native tweening: the complete creation API across Transform, UI, Renderer, audio and virtual values, VRCTweenHandle state and control, ease and loop types, callbacks and timescale, ChangeEndValue reuse, validation behaviour, the networking pattern, and why DOTween ships in the SDK but is not callable from Udon. Use when animating anything over time, or before hand-rolling a Lerp in Update. Do not use for AnimationClips and AnimatorControllers, which are conduit-animator.
@@ -255,6 +262,9 @@ this decision for you, and every subject file states its own boundary at the top
 - **`conduit-probuilder.md`** - Modelling world geometry with ProBuilder through Conduit's probuilder-* verbs: that what it authors ships as an ordinary mesh and works in a VRChat world with no export or conversion, that face indexes shift after every operation that adds or removes faces, and that a shape needs BOTH generated lightmap UVs and the static flags before it bakes while neither failure is visible. Use when building or editing world geometry in the editor, or when asked whether ProBuilder works in a world. Do not use for what a mesh costs to render, which is conduit-rendering-cost, or for sizing a collider against geometry, which is conduit-scene-geometry.
 - **`conduit-physics-navigation-and-navmesh.md`** - Which physics-query, navigation, AI and NavMesh APIs Udon actually exposes: every physics cast, overlap, volume-check and depenetration family in plain, All and NonAlloc forms (CapsuleCast, BoxCast, SphereCast, OverlapSphereNonAlloc, ComputePenetration, ClosestPoint), plus all 28 AI and NavMesh types including runtime navmesh data, query filters and triangulation, and how to re-derive the list after an SDK update. Use before writing anything that paths, steers, grounds itself or probes the world (NavMesh or NavMesh-free), or before concluding a Physics or NavMesh API is unavailable to Udon. Do not use for pickup and player input handling, which is conduit-vrc-input, or for collider sizing, which is conduit-scene-geometry.
 - **`conduit-performance.md`** - Udon's cost model and writing for it: why Udon runs orders of magnitude slower than plain C#, how every public method taxes that behaviour's event dispatch, partial classes splitting a large behaviour across files at zero runtime cost, why a disabled component beats an Update that returns early, slicing heavy work across frames with Stopwatch, and the string-keyed APIs that fail silently. Use before writing an Update, a cross-behaviour call, or anything that processes many items. Do not use for sync bandwidth, which is conduit-networking, or for what the SCENE costs to render, which is conduit-rendering-cost.
+
+### Rendering, media, testing, asset, editor and Conduit subjects
+
 - **`conduit-shaders.md`** - Shader authoring and what the Quest platform actually restricts: why lowering #pragma target for mobile is wrong, guarding GrabPass and screen-space effects with SHADER_API_MOBILE instead, and the bar for claiming a platform limitation at all. Use when writing or editing a .shader, .hlsl or .cginc, choosing a shader model or blend mode, or before warning that a shader feature will not work on Quest. Do not use for material asset wiring, which is conduit-assets-prefabs, or for ShaderGUI layout, which is conduit-editors.
 - **`conduit-lighting.md`** - Baking a world's lighting and the PC versus Android split: why baked ambient occlusion is the only AO a Quest world gets, the per-platform lightmap resolution, size, bounce and reflection-probe settings, why every dynamic object including the players is unlit without light probes and where those probes belong in three dimensions, and how to read a blurry bake, a seam or a dark avatar. Use when baking, placing probes, or judging what a world's lighting costs on Quest. Do not use for shader authoring, which is conduit-shaders, or for the Android size ceiling, which is conduit-build-validation.
 - **`conduit-rendering-cost.md`** - What a world costs to RENDER and how to cut it: measuring with Conduit's own profiler verbs and why Deep Profile answers which call rather than how expensive, why a VRChat world is Built-in pipeline so no URP or SRP Batcher advice applies at all, static batching and GPU instancing and why the material is the batch boundary, occlusion culling including the transparent-occluder trap and the OcclusionPortal Udon can open at runtime, LOD being authoring-only because LODGroup is not exposed to Udon, and the ASTC and triangle budgets for Android. Use when a world runs badly, or before changing batching, culling, LOD or texture settings. Do not use for Udon's own cost, which is conduit-performance, for the bake, which is conduit-lighting, or for shader cost, which is conduit-shaders.
@@ -263,14 +273,14 @@ this decision for you, and every subject file states its own boundary at the top
 - **`conduit-testing.md`** - Verifying a world actually works: why ClientSim cannot validate networking at all and where it actively lies, using Build and Test with several real clients, the Build and Reload fast loop that reuses the running client, the three-client late-joiner procedure that catches most sync bugs, and where the VRChat client writes its own log. Use when planning how to verify a networked behaviour or before claiming one works. Do not use for compiling and reading the console, which is conduit-compile-console.
 - **`conduit-vrc-input.md`** - Driving the player and handling pickups in play mode through the bridge: pickup auto-hold, measuring a hold offset and computing a placement, and which ClientSim reads cannot be trusted. Use when driving the player, grabbing or placing a pickup, or exercising a world gimmick in play mode. Do not use for editing scenes or code outside play mode.
 - **`conduit-assets-prefabs.md`** - Assets, prefabs and scenes: why asset moves must go through the editor, editing prefabs in Prefab Mode rather than through a scene instance, prefab linkage and unpack modes, standing up a new world scene, and hand-editing a unitypackage. Use when moving, renaming or deleting an asset, editing a prefab, or creating a scene. Do not use for code-only edits.
-- **`conduit-editors.md`** - Custom inspectors and editor tooling for this project: the mandatory branded custom editor per behaviour, editor namespaces and folders, HelpBox usage, and the ShaderGUI duplicate-header rule. Use when writing or editing a custom inspector, a ShaderGUI, or any editor script. Do not use for runtime behaviour code.
-- **`conduit-inspector-examples.md`** - The working UI Toolkit inspector framework shipped in Conduit's Examples folder and the ten demo behaviours that exercise every attribute in it, with an index saying which example draws which control, and the UI Toolkit traps they already solved: deferred repaint, USS tie-breaks, tinting an opaque sprite, IMGUI-backed controls, loading an asset by GUID, and progress that survives a panel rebuild. Use BEFORE writing any inspector control, grouping, validation, picker, preview or collection UI, and instead of writing one from memory. Do not use for the project's editor CONVENTIONS - namespaces, folders, the mandatory editor per behaviour, ShaderGUI - which are conduit-editors.
+- **`conduit-editors.md`** - Custom inspectors and editor tooling for this project: whether a behaviour gets a custom inspector at all and when to ask the user, editor namespaces and folders, keeping the editor responsive during long work, and the ShaderGUI duplicate-header rule. Use when the user wants a custom inspector, or when writing or editing one, a ShaderGUI, or any editor script. Do not use for runtime behaviour code, or for a behaviour that keeps Unity's default inspector.
+- **`conduit-inspector-examples.md`** - The OPTIONAL UI Toolkit inspector framework shipped in Conduit's Examples folder and the ten demo behaviours that exercise every attribute in it, with a reference listing each attribute and its arguments, how to start a product's own copy, an index saying which example draws which control, and the UI Toolkit traps they already solved: deferred repaint, USS tie-breaks, tinting an opaque sprite, IMGUI-backed controls, loading an asset by GUID, and progress that survives a panel rebuild. Use once the user wants an inspector built with it, or in a project that already uses it, BEFORE writing any control, grouping, validation, picker, preview or collection UI. Do not use for a behaviour that keeps Unity's default inspector, or for the project's editor CONVENTIONS - whether to build one, namespaces, folders, ShaderGUI - which are conduit-editors.
 - **`conduit-diagnostics.md`** - The mandatory diagnostic and design sequences for this project, each producing named checkpoints in your output. Use when diagnosing a bug whose cause you did not directly observe, when a first fix failed, or before building anything non-trivial. Do not use for a change whose mechanism you have already observed.
 - **`conduit-creator-economy.md`** - VRChat Creator Economy through Udon: which VRC.Economy members are actually exposed, ownership and purchase callbacks, supporter boards via ListProductOwners, authoring the UdonProduct asset, and the listing-id versus product-id trap. Use when touching products, listings, purchases, or ownership. Do not use for general UI or networking work.
 - **`conduit-animator.md`** - Authoring AnimatorControllers, AvatarMasks and AnimationClips through Conduit's native verbs instead of throwaway editor scripts, and the traps their signatures cannot tell you: the only full-graph read-back, why a parameter's type cannot be changed in place, float equality conditions that never fire, blend-tree thresholds silently recomputed on assignment, and layer and parameter arrays that come back as copies. Use when creating or editing an animator, mask, or animation clip. Do not use for runtime animation code, or to look up a verb's payload, which the catalogue publishes.
 - **`conduit-bridge-authoring.md`** - The RULES for writing Conduit's own code, and nothing describing what that code currently does: the contract every command must meet, how a blocking verb answers and survives a domain reload, how work outliving its own call reports back, the traps in writing values and references, and how a change reaches a connected client. Use when adding or changing a Conduit bridge command or the MCP server. Do not use to look up what an existing verb accepts, which the catalogue publishes from the verb's own signature, or how a class works, which is that class's summary.
 - **`conduit-todo.md`** - The Conduit backlog, and ONLY what is unfinished: open bridge bugs, undiagnosed conditions, unanswered questions, and wanted verbs. Use when picking up work on Conduit itself, or when one of the known open conditions appears while working. Do not use for ordinary project work.
-- **`conduit-doc-style.md`** - House rules for writing the Conduit convention documents themselves: what belongs in the injected index versus a subject file, bullet length, keeping the discriminator and cutting the narration, and deleting resolved entries. Use when adding to, editing, or reorganising any conduit-*.md file. Do not use when merely reading them.
+- **`conduit-doc-style.md`** - House rules for writing the Conduit convention documents themselves: what belongs in the index versus a subject file, bullet length, keeping the discriminator and cutting the narration, and deleting resolved entries. Use when adding to, editing, or reorganising any conduit-*.md file. Do not use when merely reading them.
 - **`conduit-guide.md`** - User and setup guide for the Conduit Unity window: opening ItsRenji/Conduit, connecting Claude Desktop, Cursor, Antigravity, Codex, and OpenCode, what each card button and status chip means, where skills and hooks live, how automatic skill/hook syncing works, configuring the File History storage budget, and troubleshooting connection or sync issues. Use when helping a user set up, operate, or troubleshoot Conduit. Do not use for authoring Conduit bridge code, which is conduit-bridge-authoring.
 <!-- CONDUIT-SUBJECTS:END -->
 
@@ -278,8 +288,10 @@ The block above is GENERATED from `ConduitSkills.Subjects`, which is the single 
 subject document and the same array that produces the skill descriptions. Editing it by hand is pointless -
 change the array, and it regenerates on the next skills sync. Nothing else needs updating.
 
-If a task spans two subjects, read both. If you are unsure which applies, read
-`conduit-project-workflow.md` first - it routes the rest.
+## Loading a subject file
+
+If a task spans several subjects, read each one before the part of the work it owns. If you are unsure which
+applies, read `conduit-project-workflow.md` first - it routes the rest.
 
 **The files above are the authority and are ALWAYS read first. A gap in them is a signal to keep looking -
 the SDK source, the API itself, or the user - never a licence to fill it from memory.**
@@ -313,8 +325,9 @@ authoritative: where there is no skill to invoke, you are still required to read
   component, prefab, play mode, console, screenshot and VRChat operation - and UdonSharp scripts, per hard
   stop 6.
 - **When the project path contains a space, never let it reach an unquoted shell variable.** `for f in
-  $files`, `$(basename $d)` and a bare `$path` all word-split on it, and the failure is quiet: the command
-  runs against the truncated path and reports success having done nothing, or edits the wrong file. Prefer
+  $files`, a `basename` substitution over `$d` and a bare `$path` all word-split on it, and the failure is
+  quiet: the command runs against the truncated path and reports success having done nothing, or edits the
+  wrong file. Prefer
   the dedicated Edit / Write / Grep / Glob tools, which take a path as one value and cannot split it. When
   shell genuinely is the right tool, quote every expansion (`"$f"`) and pair `grep -rlZ` with `xargs -0`.
 - **Paths and values containing spaces, pipes, backslashes, or quotes are safe through every MCP tool and

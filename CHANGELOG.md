@@ -2,6 +2,33 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.2.0 - 2027-01-01
+
+This release cuts how much Conduit puts into an agent's context, prompted by [@jojos38's feedback](https://github.com/ItsRenjiii/conduit-unity-mcp/pull/3). Building the same small synced door before and after, one run each in Claude Code, the agent read 43% less Conduit text and the job added 31% less context (260k down to 179k tokens). The later run also left out the custom inspector, which agents no longer build unasked.
+
+### Added
+
+- Added a short opener for Claude clients. Claude Code cuts MCP server instructions at 4,096 characters, so it only ever saw the start of `conduit-instructions.md` and then had to read the whole file. It now gets about 2,300 characters that fit whole and say which skills to load and when. Every other client still gets the full text.
+- Added the routing index as its own `conduit-instructions` skill, split word for word into the hard stops and two subject lists, so an agent can load the rules without the routing tables.
+- Added a compact reference for all 53 inspector attributes to `conduit-inspector-examples`, so using one no longer means opening the 53 KB source file. `verify_skills.py` fails if the two disagree.
+
+### Changed
+
+- Custom inspectors are now optional. Agents follow the project's own inspector style, or Unity's default one, and build one with Conduit's framework only when the user wants it, after saying that it uses more tokens.
+- Inspectors built from the framework use the project's own namespace, and show a logo only if the project supplies one.
+- Narrowed when agents load the network events, VRCTween callbacks, compile and console, and project workflow documents, and told them to load each subject when they reach that part of the work.
+- The reminder on authoring results now offers the index skill and its hard stops as well as the full file.
+
+### Fixed
+
+- Fixed skill auto-sync missing changes made only to a skill's description or "Read when" text. It compared file dates, so a client could keep the old text until a document also changed. It now compares the generated content.
+- Fixed a skills install copying the index before regenerating it, which could leave the installed copy one step behind.
+- Fixed the swapped summaries on `ShowInInspector` and `DisplayAsString`, and the `Validate` summary that left out `ValidationResult`.
+
+### Removed
+
+- Removed the ItsRenji logo from the inspector example. It is the author's mark and was never meant for other people's inspectors.
+
 ## 1.1.2 - 2027-01-01
 
 ### Changed

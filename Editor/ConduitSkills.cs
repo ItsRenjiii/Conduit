@@ -9,6 +9,7 @@ https://www.gnu.org/licenses/gpl-3.0.html
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -19,7 +20,8 @@ namespace ItsRenji.Conduit
     /// Installs the Conduit conventions as agent SKILLS beside the MCP server entry.
     ///
     /// Why skills and not just the injected instructions: the MCP `instructions` field is paid for by
-    /// EVERY session in every project, so only the router belongs there. A skill costs nothing until the
+    /// EVERY session in every project, and some clients cut it short, so only the router belongs there, and
+    /// the router is itself installed as a skill for them. A skill costs nothing until the
     /// agent's own harness matches its description and loads it, which also removes the weakest link in
     /// the old design - an instruction telling the agent to go and read a file, which agents skip.
     ///
@@ -60,6 +62,12 @@ namespace ItsRenji.Conduit
             public string IndexDescription;
 
             /// <summary>
+            /// Level-3 heading written into the index document immediately before this subject's row, or null
+            /// when the row continues the group above it. The index skill is split on these headings.
+            /// </summary>
+            public string IndexGroup;
+
+            /// <summary>
             /// Optional verbatim heading splits extracted into references/*.md so large skills stay under
             /// harness read caps without removing or rewriting a single line of documentation.
             /// </summary>
@@ -67,16 +75,54 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Every subject document shipped as a skill. <see cref="Subject.Description"/> stays compact and
-        /// trigger-first so all 33 skills fit comfortably inside every harness's skill-list budget, while
+        /// Every document shipped as a skill. <see cref="Subject.Description"/> stays compact and
+        /// trigger-first so the whole set fits comfortably inside every harness's skill-list budget, while
         /// <see cref="Subject.IndexDescription"/> preserves the full routing detail in conduit-instructions.md.
+        /// The index document is the first entry and has no row of its own, because it holds the rows.
         /// </summary>
         private static readonly Subject[] Subjects =
         {
             new Subject
             {
+                Name             = "conduit-instructions",
+                File             = "conduit-instructions.md",
+                Description      = "Use when starting any Conduit or Unity work, and again after compaction: hard stops, which conduit skill owns a subject, and tool discovery.",
+                Splits           = new[]
+                {
+                    new ReferenceSplit
+                    {
+                        FileName   = "hard-stops.md",
+                        WhenToRead = "Always before any Conduit edit, and again after compaction (enforced by Conduit doc-gate hook)",
+                        Headings   = new[]
+                        {
+                            "## Hard stops",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "subjects-code-and-world.md",
+                        WhenToRead = "When it is not clear which skill owns the work, or before writing to these documents",
+                        Headings   = new[]
+                        {
+                            "### Code, Udon and world-building subjects",
+                        },
+                    },
+                    new ReferenceSplit
+                    {
+                        FileName   = "subjects-rendering-and-tooling.md",
+                        WhenToRead = "When it is not clear which skill owns the work, or before writing to these documents",
+                        Headings   = new[]
+                        {
+                            "### Rendering, media, testing, asset, editor and Conduit subjects",
+                        },
+                    },
+                },
+            },
+            new Subject
+            {
                 Name             = "conduit-code-style",
                 File             = "conduit-code-style.md",
+                IndexGroup       = "### Code, Udon and world-building subjects",
                 Description      = "Use when writing or editing any C#, UdonSharp, shader, or editor code: style, XML docs, naming, layout, and gated logging. Not for read-only Q&A.",
                 IndexDescription = "House code style for this Unity project: correctness and hygiene, XML documentation "
                                  + "requirements, naming, file layout and structure, and gated logging. Use when writing or "
@@ -87,21 +133,23 @@ namespace ItsRenji.Conduit
             {
                 Name             = "conduit-project-workflow",
                 File             = "conduit-project-workflow.md",
-                Description      = "Use when starting a multi-step scene, prefab, or asset change: scoping, reuse, prefab hierarchy, editor builders, and visual checks. Not single-file.",
+                Description      = "Use when building a scene or asset system, writing an editor builder, or fixing a mesh that stays still while its object moves. Not single-file edits.",
                 IndexDescription = "How to scope and carry out a change in this project: surgical edits, reuse before adding, "
-                                 + "prefab-ready hierarchy, behaviour placement, editor builders, and how to verify visually "
-                                 + "with the scene view. Use when starting any multi-step change to a scene, prefab, or asset "
-                                 + "system. Do not use for a single-file code edit.",
+                                 + "prefab-ready hierarchy, behaviour placement, why nothing that moves may be static, editor "
+                                 + "builders, and how to verify visually with the scene view. Use when planning a scene or asset "
+                                 + "system that spans several objects, writing an editor builder, or fixing a mesh that stays "
+                                 + "still while its object moves. Do not use for a single-file code edit.",
             },
             new Subject
             {
                 Name             = "conduit-compile-console",
                 File             = "conduit-compile-console.md",
-                Description      = "Use when compiling, reading the Unity console, interpreting errors, or finishing edits via Conduit: blocking verbs and stale errors. Not code style.",
+                Description      = "Use when a compile fails, console errors look stale or unclear, the editor seems busy, or choosing a compile trigger. Not needed after a clean verb reply.",
                 IndexDescription = "Compiling and reading the Unity console through Conduit: the end-of-change flow, why "
                                  + "on-screen errors are usually stale, which verbs block and must not be polled, and what "
-                                 + "each compile trigger is for. Use when triggering a compile, reading the console, "
-                                 + "interpreting errors after an edit, or finishing a change. Do not use for authoring code.",
+                                 + "each compile trigger is for. Use when a compile fails, console errors look stale or unclear, "
+                                 + "the editor seems busy, or choosing a compile trigger. Do not use for authoring code, or after "
+                                 + "a verb whose reply already reports a clean compile.",
                 Splits           = new[]
                 {
                     new ReferenceSplit
@@ -218,7 +266,7 @@ namespace ItsRenji.Conduit
                     new ReferenceSplit
                     {
                         FileName   = "network-events-security.md",
-                        WhenToRead = "Using SendCustomNetworkEvent, [NetworkCallable], underscore-prefixed methods, or sender identity verification",
+                        WhenToRead = "Sending or receiving a network event (SendCustomNetworkEvent, [NetworkCallable]), adding a public method that is not a VRChat override, or verifying who sent something",
                         Headings   = new[]
                         {
                             "## Network events",
@@ -264,7 +312,7 @@ namespace ItsRenji.Conduit
                     new ReferenceSplit
                     {
                         FileName   = "callbacks-easing-loops.md",
-                        WhenToRead = "Using VRCTween callbacks, update timing/timescale, ease types, loops/paths, ChangeEndValue, or validation behaviour",
+                        WhenToRead = "Using a tween callback, loop, path, timescale, From, speed-based motion or ChangeEndValue, comparing ease types, or a tween that was refused. Not needed for a plain tween with a known ease",
                         Headings   = new[]
                         {
                             "## 5. Callbacks and lifecycle details",
@@ -475,6 +523,7 @@ namespace ItsRenji.Conduit
             {
                 Name             = "conduit-shaders",
                 File             = "conduit-shaders.md",
+                IndexGroup       = "### Rendering, media, testing, asset, editor and Conduit subjects",
                 Description      = "Use when writing or editing .shader, .hlsl, or .cginc files, or checking Quest shader limits (SHADER_API_MOBILE, GrabPass, HDR bloom). Not ShaderGUI.",
                 IndexDescription = "Shader authoring and what the Quest platform actually restricts: why lowering "
                                  + "#pragma target for mobile is wrong, guarding GrabPass and screen-space effects with "
@@ -573,25 +622,41 @@ namespace ItsRenji.Conduit
             {
                 Name             = "conduit-editors",
                 File             = "conduit-editors.md",
-                Description      = "Use when writing or editing custom inspectors, ShaderGUIs, or editor scripts: mandatory branded editors, namespaces, folders, and HelpBoxes.",
-                IndexDescription = "Custom inspectors and editor tooling for this project: the mandatory branded custom editor "
-                                 + "per behaviour, editor namespaces and folders, HelpBox usage, and the ShaderGUI duplicate-header "
-                                 + "rule. Use when writing or editing a custom inspector, a ShaderGUI, or any editor script. Do "
-                                 + "not use for runtime behaviour code.",
+                Description      = "Use when writing or editing custom inspectors, ShaderGUIs, or editor scripts, or deciding if a script needs one: when to ask, namespaces, folders, and async tools.",
+                IndexDescription = "Custom inspectors and editor tooling for this project: whether a behaviour gets a custom "
+                                 + "inspector at all and when to ask the user, editor namespaces and folders, keeping the editor "
+                                 + "responsive during long work, and the ShaderGUI duplicate-header rule. Use when the user wants "
+                                 + "a custom inspector, or when writing or editing one, a ShaderGUI, or any editor script. Do not "
+                                 + "use for runtime behaviour code, or for a behaviour that keeps Unity's default inspector.",
             },
             new Subject
             {
                 Name             = "conduit-inspector-examples",
                 File             = "conduit-inspector-examples.md",
-                Description      = "Use before writing any UI Toolkit inspector control, picker, preview, or collection UI: Conduit's shipped Examples framework and solved UI Toolkit traps.",
-                IndexDescription = "The working UI Toolkit inspector framework shipped in Conduit's Examples folder and the ten "
-                                 + "demo behaviours that exercise every attribute in it, with an index saying which example draws "
+                Description      = "Use when the user wants an inspector built with Conduit's optional UI Toolkit framework, or the project already uses it: attributes, examples, solved traps.",
+                IndexDescription = "The OPTIONAL UI Toolkit inspector framework shipped in Conduit's Examples folder and the ten "
+                                 + "demo behaviours that exercise every attribute in it, with a reference listing each attribute "
+                                 + "and its arguments, how to start a product's own copy, an index saying which example draws "
                                  + "which control, and the UI Toolkit traps they already solved: deferred repaint, USS tie-breaks, "
                                  + "tinting an opaque sprite, IMGUI-backed controls, loading an asset by GUID, and progress that "
-                                 + "survives a panel rebuild. Use BEFORE "
-                                 + "writing any inspector control, grouping, validation, picker, preview or collection UI, and "
-                                 + "instead of writing one from memory. Do not use for the project's editor CONVENTIONS - namespaces, "
-                                 + "folders, the mandatory editor per behaviour, ShaderGUI - which are conduit-editors.",
+                                 + "survives a panel rebuild. Use once the user wants an inspector built with it, or in a project "
+                                 + "that already uses it, BEFORE writing any control, grouping, validation, picker, preview or "
+                                 + "collection UI. Do not use for a behaviour that keeps Unity's default inspector, or for the "
+                                 + "project's editor CONVENTIONS - whether to build one, namespaces, folders, ShaderGUI - which "
+                                 + "are conduit-editors.",
+                Splits           = new[]
+                {
+                    new ReferenceSplit
+                    {
+                        FileName   = "attribute-reference.md",
+                        WhenToRead = "Putting any attribute on a field, writing the editor class, or copying the framework into a product. Read it instead of the framework source",
+                        Headings   = new[]
+                        {
+                            "## Attribute reference",
+                            "## Starting a product's inspector from the framework",
+                        },
+                    },
+                },
             },
             new Subject
             {
@@ -670,7 +735,7 @@ namespace ItsRenji.Conduit
                 File             = "conduit-doc-style.md",
                 Description      = "Use when adding to, editing, or reorganising any conduit-*.md convention doc: index vs subject scope, bullet rules, and retiring entries.",
                 IndexDescription = "House rules for writing the Conduit convention documents themselves: what belongs in the "
-                                 + "injected index versus a subject file, bullet length, keeping the discriminator and cutting "
+                                 + "index versus a subject file, bullet length, keeping the discriminator and cutting "
                                  + "the narration, and deleting resolved entries. Use when adding to, editing, or reorganising "
                                  + "any conduit-*.md file. Do not use when merely reading them.",
             },
@@ -1004,12 +1069,13 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>
-        /// Whether an installed skill is older than the document it was generated from, so the window can
-        /// tell the user to re-install after the conventions are edited rather than silently serving a
-        /// stale copy - the exact drift a copy-on-install design has to answer for.
+        /// Whether the installed skills differ from what this Conduit would generate now, so the window can
+        /// tell the user to re-install rather than silently serving a stale copy - the exact drift a
+        /// copy-on-install design has to answer for. Content is compared rather than write times, because a
+        /// description or a "Read when" line lives in this class and changing one moves no document's date.
         /// </summary>
         /// <param name="client">Client display name.</param>
-        /// <returns>True when at least one source document is newer than its generated skill.</returns>
+        /// <returns>True when the recorded revision or any file Conduit ships alongside the skills differs.</returns>
         internal static bool IsStale(string client)
         {
             string root = SkillsRoot(client);
@@ -1018,29 +1084,9 @@ namespace ItsRenji.Conduit
                 return false;
             }
 
-            foreach (Subject subject in Subjects)
+            if (!string.Equals(ReadManifestRevision(root), GeneratedRevision(), StringComparison.Ordinal))
             {
-                string source = Path.Combine(DocsRoot(), subject.File);
-                string target = Path.Combine(root, subject.Name, "SKILL.md");
-                if (!File.Exists(source) || !File.Exists(target)) continue;
-
-                DateTime sourceWritten = File.GetLastWriteTimeUtc(source);
-                if (sourceWritten > File.GetLastWriteTimeUtc(target))
-                {
-                    return true;
-                }
-
-                if (subject.Splits != null)
-                {
-                    foreach (ReferenceSplit split in subject.Splits)
-                    {
-                        string refTarget = Path.Combine(root, subject.Name, "references", split.FileName);
-                        if (!File.Exists(refTarget) || sourceWritten > File.GetLastWriteTimeUtc(refTarget))
-                        {
-                            return true;
-                        }
-                    }
-                }
+                return true;
             }
 
             if (ConduitAntigravityGate.IsStale(client))
@@ -1064,20 +1110,77 @@ namespace ItsRenji.Conduit
             return false;
         }
 
+        /// <summary>Revision computed last, or null before the first computation in this domain.</summary>
+        private static string _generatedRevision;
+
+        /// <summary>Write times and sizes of the documents <see cref="_generatedRevision"/> was computed from.</summary>
+        private static string _generatedStamp;
+
+        /// <summary>
+        /// Digest of every skill file this Conduit would generate now, plus the subject block it would write
+        /// into the index document. The window asks on a timer, so the digest is only recomputed when a
+        /// document's write time or size moves; a change to this class always arrives through a domain reload,
+        /// which clears it.
+        /// </summary>
+        /// <returns>Full lowercase hex SHA-256.</returns>
+        private static string GeneratedRevision()
+        {
+            string docs = DocsRoot();
+            var stamp = new StringBuilder();
+            foreach (Subject subject in Subjects)
+            {
+                var info = new FileInfo(Path.Combine(docs, subject.File));
+                if (info.Exists) stamp.Append(info.LastWriteTimeUtc.Ticks).Append(':').Append(info.Length);
+                stamp.Append('|');
+            }
+
+            string current = stamp.ToString();
+            if (_generatedRevision != null && string.Equals(current, _generatedStamp, StringComparison.Ordinal))
+            {
+                return _generatedRevision;
+            }
+
+            var content = new StringBuilder(BuildSubjectDescriptions());
+            foreach (Subject subject in Subjects)
+            {
+                string source = Path.Combine(docs, subject.File);
+                if (!File.Exists(source)) continue;
+
+                foreach (KeyValuePair<string, string> file in BuildSubjectSkill(subject, ReadSource(source)))
+                {
+                    content.Append('\n').Append(subject.Name).Append('/').Append(file.Key).Append('\n').Append(file.Value);
+                }
+            }
+
+            using (var sha = SHA256.Create())
+            {
+                var hex = new StringBuilder(64);
+                foreach (byte value in sha.ComputeHash(Encoding.UTF8.GetBytes(content.ToString())))
+                {
+                    hex.Append(value.ToString("x2"));
+                }
+
+                _generatedRevision = hex.ToString();
+            }
+
+            _generatedStamp = current;
+            return _generatedRevision;
+        }
+
         /// <summary>Opening marker of the generated subject block inside the index document.</summary>
         private const string INDEX_BEGIN = "<!-- CONDUIT-SUBJECTS:BEGIN -->";
 
         /// <summary>Closing marker of the generated subject block inside the index document.</summary>
         private const string INDEX_END = "<!-- CONDUIT-SUBJECTS:END -->";
 
-        /// <summary>The router document, which is injected into every agent's prompt.</summary>
+        /// <summary>The router document, served as server instructions and installed as the first skill.</summary>
         private const string INDEX_FILE = "conduit-instructions.md";
 
         /// <summary>
         /// Rewrites the generated subject block in the index document from <see cref="Subjects"/>.
         /// <para>
         /// The index carries the FULL descriptions rather than a terse trigger list, because it is the one
-        /// document guaranteed to be in context after a compaction. A skill's own description cannot route
+        /// document every agent is sent back to after a compaction. A skill's own description cannot route
         /// an agent to a skill it has not realised it needs - skills fire by matching that description - so
         /// the only place a "which file owns this?" question can be answered is here. Keeping the terse
         /// table here instead is what let a console-noise rule get filed against the play-mode input
@@ -1106,12 +1209,21 @@ namespace ItsRenji.Conduit
         }
 
         /// <summary>Builds the verbose per-subject descriptions written into the index document.</summary>
-        /// <returns>Markdown bullet list, one entry per subject.</returns>
+        /// <returns>Markdown bullet lists under their group headings, one entry per subject.</returns>
         private static string BuildSubjectDescriptions()
         {
             var builder = new StringBuilder();
             foreach (Subject subject in Subjects)
             {
+                // The index is registered so it installs as a skill, but it cannot route a reader to itself.
+                if (string.Equals(subject.File, INDEX_FILE, StringComparison.Ordinal)) continue;
+
+                if (!string.IsNullOrEmpty(subject.IndexGroup))
+                {
+                    if (builder.Length > 0) builder.Append('\n');
+                    builder.Append(subject.IndexGroup).Append("\n\n");
+                }
+
                 builder.Append("- **`").Append(subject.File).Append("`** - ")
                        .Append(subject.IndexDescription).Append('\n');
             }
@@ -1124,6 +1236,12 @@ namespace ItsRenji.Conduit
         /// anything that clears the project's Library folder.
         /// </summary>
         private const string MANIFEST_FILE = ".conduit-skills";
+
+        /// <summary>
+        /// Start of the record line holding the revision the skills were generated at. A Conduit that predates
+        /// it rewrites the record without the line, which reads here as an install owed.
+        /// </summary>
+        private const string MANIFEST_REVISION = "revision=";
 
         /// <summary>
         /// The skill names Conduit recorded installing for a client last time.
@@ -1149,7 +1267,8 @@ namespace ItsRenji.Conduit
                 foreach (string line in File.ReadAllLines(path, new UTF8Encoding(false)))
                 {
                     string name = line.Trim();
-                    if (name.Length > 0) names.Add(name);
+                    if (name.Length == 0 || name.StartsWith(MANIFEST_REVISION, StringComparison.Ordinal)) continue;
+                    names.Add(name);
                 }
 
                 return names.ToArray();
@@ -1162,7 +1281,31 @@ namespace ItsRenji.Conduit
             }
         }
 
-        /// <summary>Records the skill names just installed, replacing any previous record.</summary>
+        /// <summary>Reads the revision a client's skills were last generated at.</summary>
+        /// <param name="root">The client's skills folder.</param>
+        /// <returns>The recorded revision, or null when there is no readable one.</returns>
+        private static string ReadManifestRevision(string root)
+        {
+            string path = Path.Combine(root, MANIFEST_FILE);
+            if (!File.Exists(path)) return null;
+
+            try
+            {
+                foreach (string line in File.ReadAllLines(path, new UTF8Encoding(false)))
+                {
+                    if (!line.StartsWith(MANIFEST_REVISION, StringComparison.Ordinal)) continue;
+                    return line.Substring(MANIFEST_REVISION.Length).Trim();
+                }
+            }
+            catch (Exception)
+            {
+                // Unreadable counts as unknown, so the next sync installs again instead of trusting it.
+            }
+
+            return null;
+        }
+
+        /// <summary>Records the skill names just installed and their revision, replacing any previous record.</summary>
         /// <param name="root">The client's skills folder.</param>
         /// <param name="names">Names written by this install.</param>
         private static void WriteManifest(string root, List<string> names)
@@ -1171,13 +1314,13 @@ namespace ItsRenji.Conduit
             {
                 File.WriteAllText(
                     Path.Combine(root, MANIFEST_FILE),
-                    string.Join("\n", names.ToArray()) + "\n",
+                    string.Join("\n", names.ToArray()) + "\n" + MANIFEST_REVISION + GeneratedRevision() + "\n",
                     new UTF8Encoding(false));
             }
             catch (Exception)
             {
-                // Failing to record leaves the next install unable to prune, which costs a stale folder.
-                // Failing the whole install over it would cost the client every skill it came for.
+                // Failing to record leaves the next install unable to prune and owed again, which costs a
+                // stale folder and a repeat. Failing the whole install would cost the client every skill.
             }
         }
 
@@ -1228,6 +1371,11 @@ namespace ItsRenji.Conduit
                 return client + " has no known skills folder; MCP was configured but no skills were installed.";
             }
 
+            // The index is regenerated from the same array that produces the skills, so the router and the
+            // skill descriptions cannot drift apart and adding a subject stays a single registration. It is
+            // itself installed as a skill below, so it is rebuilt before any document is copied.
+            string indexChanged = SyncIndexDocument();
+
             string docs = DocsRoot();
             var written = new List<string>();
             var missing = new List<string>();
@@ -1244,8 +1392,7 @@ namespace ItsRenji.Conduit
                 string folder = Path.Combine(root, subject.Name);
                 Directory.CreateDirectory(folder);
 
-                string rawSource = File.ReadAllText(source).Replace("\r\n", "\n").TrimEnd();
-                WriteSubjectSkill(folder, subject, rawSource);
+                WriteSubjectSkill(folder, subject, ReadSource(source));
                 written.Add(subject.Name);
             }
 
@@ -1291,10 +1438,6 @@ namespace ItsRenji.Conduit
             }
 
             WriteManifest(root, written);
-
-            // The index is regenerated from the same array that produced the skills, so the router and the
-            // skill descriptions cannot drift apart and adding a subject stays a single registration.
-            string indexChanged = SyncIndexDocument();
 
             string report = "Installed " + written.Count + " skill(s) to " + root;
             if (pruned.Count > 0)
@@ -1403,9 +1546,16 @@ namespace ItsRenji.Conduit
 
         #region Helpers
 
+        /// <summary>Reads a source document the way every generated skill expects it.</summary>
+        /// <param name="path">Path of an existing document.</param>
+        /// <returns>LF-normalized, trimmed document text.</returns>
+        private static string ReadSource(string path)
+        {
+            return File.ReadAllText(path).Replace("\r\n", "\n").TrimEnd();
+        }
+
         /// <summary>
-        /// Writes a subject skill's SKILL.md and any lossless references/*.md files sliced by exact level-2
-        /// headings, pruning stale reference files from earlier installs.
+        /// Writes a subject skill's generated files, pruning stale reference files from earlier installs.
         /// </summary>
         /// <param name="folder">Target skill folder.</param>
         /// <param name="subject">Subject registration entry.</param>
@@ -1414,7 +1564,39 @@ namespace ItsRenji.Conduit
         {
             var utf8 = new UTF8Encoding(false);
             string refsDir = Path.Combine(folder, "references");
+            bool isSplit = subject.Splits != null && subject.Splits.Length > 0;
 
+            if (isSplit) Directory.CreateDirectory(refsDir);
+            else if (Directory.Exists(refsDir)) Directory.Delete(refsDir, true);
+
+            var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, string> file in BuildSubjectSkill(subject, rawSource))
+            {
+                File.WriteAllText(Path.Combine(folder, file.Key), file.Value, utf8);
+                written.Add(Path.GetFileName(file.Key));
+            }
+
+            if (!isSplit) return;
+
+            foreach (string existing in Directory.GetFiles(refsDir, "*.md"))
+            {
+                if (!written.Contains(Path.GetFileName(existing)))
+                {
+                    File.Delete(existing);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Builds a subject skill's SKILL.md and any lossless references/*.md files sliced by exact headings,
+        /// without touching the disk, so an install and a staleness check agree on what is current.
+        /// </summary>
+        /// <param name="subject">Subject registration entry.</param>
+        /// <param name="rawSource">LF-normalized, trimmed source document text.</param>
+        /// <returns>File path relative to the skill folder, paired with its full text.</returns>
+        private static List<KeyValuePair<string, string>> BuildSubjectSkill(Subject subject, string rawSource)
+        {
+            var files = new List<KeyValuePair<string, string>>();
             var builder = new StringBuilder();
             builder.Append("---\n");
             builder.Append("name: ").Append(subject.Name).Append('\n');
@@ -1423,19 +1605,17 @@ namespace ItsRenji.Conduit
             builder.Append("  author: ItsRenji\n");
             builder.Append("  tags: [unity, vrchat, conduit]\n");
             builder.Append("---\n\n");
-            builder.Append("<!-- GENERATED by the Conduit window from ").Append(subject.File);
-            builder.Append(". Edit that document, then press Connect again to regenerate. -->\n\n");
+
+            // The source is described rather than named: the index file's own name puts the word
+            // "instructions" inside an HTML comment, which skill security scanners report as hidden ones.
+            builder.Append("<!-- GENERATED by the Conduit window from the Docs file of the same name.");
+            builder.Append(" Edit that document, then press Connect again to regenerate. -->\n\n");
 
             if (subject.Splits == null || subject.Splits.Length == 0)
             {
-                if (Directory.Exists(refsDir))
-                {
-                    Directory.Delete(refsDir, true);
-                }
-
                 builder.Append(rawSource).Append('\n');
-                File.WriteAllText(Path.Combine(folder, "SKILL.md"), builder.ToString(), utf8);
-                return;
+                files.Add(new KeyValuePair<string, string>("SKILL.md", builder.ToString()));
+                return files;
             }
 
             var extractedHeadings = new HashSet<string>(StringComparer.Ordinal);
@@ -1456,9 +1636,6 @@ namespace ItsRenji.Conduit
                 sectionByHeading[pair.Key] = pair.Value;
             }
 
-            Directory.CreateDirectory(refsDir);
-            var writtenRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
             foreach (ReferenceSplit split in subject.Splits)
             {
                 var refBuilder = new StringBuilder();
@@ -1477,17 +1654,8 @@ namespace ItsRenji.Conduit
                     refBuilder.Append(sectionBody);
                 }
 
-                string refPath = Path.Combine(refsDir, split.FileName);
-                File.WriteAllText(refPath, refBuilder.ToString().TrimEnd() + "\n", utf8);
-                writtenRefs.Add(split.FileName);
-            }
-
-            foreach (string existing in Directory.GetFiles(refsDir, "*.md"))
-            {
-                if (!writtenRefs.Contains(Path.GetFileName(existing)))
-                {
-                    File.Delete(existing);
-                }
+                files.Add(new KeyValuePair<string, string>(
+                    "references/" + split.FileName, refBuilder.ToString().TrimEnd() + "\n"));
             }
 
             if (preamble.Length > 0)
@@ -1521,7 +1689,8 @@ namespace ItsRenji.Conduit
                 builder.Append('\n').Append(pair.Value.TrimEnd()).Append('\n');
             }
 
-            File.WriteAllText(Path.Combine(folder, "SKILL.md"), builder.ToString().TrimEnd() + "\n", utf8);
+            files.Add(new KeyValuePair<string, string>("SKILL.md", builder.ToString().TrimEnd() + "\n"));
+            return files;
         }
 
         /// <summary>

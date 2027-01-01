@@ -1,8 +1,9 @@
 name: Skill Evaluator (Tier 1)
 
 # Keyless static validation for Conduit's generated agent skills:
-#   1. Generates all 33 skills into an isolated temp directory from Editor/ConduitSkills.cs + Docs/.
-#   2. Verifies 100% lossless heading & byte-for-byte line parity against Docs/conduit-*.md.
+#   1. Generates every registered skill into an isolated temp directory from Editor/ConduitSkills.cs + Docs/.
+#   2. Verifies 100% lossless heading & byte-for-byte line parity against Docs/conduit-*.md, and the inspector
+#      attribute reference against the framework source.
 #   3. Runs deterministic hook enforcement tests against Harness/conduit-antigravity-gate.mjs.
 #   4. Runs NVIDIA SkillEvaluator Tier 1 (`validate --tiers 1`, with gitleaks) + `harness-check`.
 
@@ -19,6 +20,7 @@ on:
       - "Editor/ConduitOpenCode*.cs"
       - "Editor/ConduitAgentInbox.cs"
       - "Harness/**"
+      - "Samples~/Examples/Inspector/Runtime/**"
       - ".github/scripts/verify_skills.py"
       - ".github/workflows/skill-evaluator.yml"
   pull_request:
@@ -33,6 +35,7 @@ on:
       - "Editor/ConduitOpenCode*.cs"
       - "Editor/ConduitAgentInbox.cs"
       - "Harness/**"
+      - "Samples~/Examples/Inspector/Runtime/**"
       - ".github/scripts/verify_skills.py"
       - ".github/workflows/skill-evaluator.yml"
   workflow_dispatch:

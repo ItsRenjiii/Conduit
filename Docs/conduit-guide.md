@@ -85,7 +85,7 @@ projects appear side by side in the same AI client without overwriting each othe
 5. Verify the connection from the AI client: confirm `<project-name>` appears in its MCP server list and
    call `ping` (expected response: `pong`).
 6. Confirm skills landed by clicking **Open skills** on the client card (you should see `conduit-*/SKILL.md`,
-   plus `references/*.md` inside the 6 largest subjects).
+   plus `references/*.md` inside the larger subjects).
 
 ## Where skills and hooks are installed
 

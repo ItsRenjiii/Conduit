@@ -62,6 +62,19 @@ Unity no longer loads cleanly.
   `rename-object`, `gameobject-remove-missing-scripts`, `gameobject-set-parent`); add a verb only for a case
   none of them covers.
 
+### Wanted: `console-get-logs` without stack traces unless they are asked for
+
+**Return one line per entry by default, and the full text with its stack trace only on request.** The verb
+always sends every entry in full, and neither its signature nor its note says so, so an agent checking for
+errors after a change pays for every trace in the buffer.
+
+- Observed: `console-get-logs` with `{"count": 30}` after one short Play Mode check, holding almost only
+  ordinary logs, returned 30,395 characters and added about 22,000 tokens to the calling session.
+- Next: add an optional argument through `ConduitParam.Enum` that selects the full text, default to the
+  one-line shape `summary` already prints with its entry numbers, and have the reply and the note both name
+  `entry` as the way to read one in full. Keep errors from the current compile in full, since those are
+  what the caller came for. `tail` and `head` send full traces too, so decide all three together.
+
 ### Wanted: EasyRoads3D verbs, as a soft dependency like ProBuilder
 
 **Add `easyroads-*` verbs that lay roads and junctions through the EasyRoads3D v3 Pro scripting API

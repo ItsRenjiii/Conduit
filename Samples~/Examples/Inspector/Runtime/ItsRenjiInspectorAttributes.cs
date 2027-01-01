@@ -287,7 +287,8 @@ namespace ItsRenji.Inspector
 
     /// <summary>
     /// Checks a field with a method of the behaviour's own, for the rules that are more than "not empty".
-    /// The method takes nothing and returns the problem as a sentence, or null when the value is fine.
+    /// The method takes nothing and returns either a ValidationResult, or the problem as a sentence with
+    /// null meaning the value is fine.
     /// </summary>
     [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
     [System.Diagnostics.Conditional("UNITY_EDITOR")]
@@ -700,8 +701,13 @@ namespace ItsRenji.Inspector
     }
 
     /// <summary>
-    /// Draws a value as plain text with no editing control at all, for something the behaviour reports
-    /// rather than something an author sets.
+    /// Shows a value the inspector would otherwise never see: a property, or a field that is not
+    /// serialized. Read each time the panel refreshes, and written back when it can be written.
+    /// <para>
+    /// Nothing about it is stored, so it is a window onto the behaviour rather than a setting. On an
+    /// UdonSharp behaviour the member wants the editor-only guard, like any other member the program
+    /// itself has no use for.
+    /// </para>
     /// </summary>
     [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
     [System.Diagnostics.Conditional("UNITY_EDITOR")]
@@ -710,13 +716,8 @@ namespace ItsRenji.Inspector
     }
 
     /// <summary>
-    /// Shows a value the inspector would otherwise never see: a property, or a field that is not
-    /// serialized. Read each time the panel refreshes, and written back when it can be written.
-    /// <para>
-    /// Nothing about it is stored, so it is a window onto the behaviour rather than a setting. On an
-    /// UdonSharp behaviour the member wants the editor-only guard, like any other member the program
-    /// itself has no use for.
-    /// </para>
+    /// Draws a value as plain text with no editing control at all, for something the behaviour reports
+    /// rather than something an author sets.
     /// </summary>
     [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
     [System.Diagnostics.Conditional("UNITY_EDITOR")]

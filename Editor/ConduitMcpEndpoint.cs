@@ -402,10 +402,11 @@ namespace ItsRenji.Conduit
                     ["version"] = "1.0.0",
                     ["catalogueRevision"] = ConduitMcpCatalog.Revision,
                 },
-                // The full conventions text, snapshotted with the catalogue. A four-line summary here was a
+                // The full conventions text, except for a client that cuts it. A four-line summary here was a
                 // real regression: the hard stops live in that document, and an agent that never sees them
-                // edits prefabs through scene instances and polls status after blocking verbs.
-                ["instructions"] = ConduitMcpCatalog.Instructions,
+                // edits prefabs through scene instances and polls status after blocking verbs. So the short
+                // text a Claude client gets names the skill that carries them and repeats those two rules.
+                ["instructions"] = ConduitMcpCatalog.InstructionsFor(caller),
             });
         }
 
@@ -422,7 +423,7 @@ namespace ItsRenji.Conduit
             {
                 ["supportedVersions"] = new JArray(_supportedProtocols),
                 ["capabilities"] = ServerCapabilities(),
-                ["instructions"] = ConduitMcpCatalog.Instructions,
+                ["instructions"] = ConduitMcpCatalog.InstructionsFor(caller),
             });
         }
 

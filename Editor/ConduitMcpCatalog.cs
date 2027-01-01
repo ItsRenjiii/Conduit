@@ -55,19 +55,26 @@ namespace ItsRenji.Conduit
         private static string _conventionsStamp;
 
         /// <summary>
+        /// Characters of server instructions a Claude client keeps by default. Anything past it is cut before
+        /// the model sees it, so the text served to those clients has to fit whole.
+        /// </summary>
+        internal const int CLAUDE_INSTRUCTIONS_LIMIT = 4096;
+
+        /// <summary>
         /// Prepended to the result of an authoring command, so the mandate to read the conventions stays in
         /// the agent's live context after a compaction has wiped its memory of the system prompt. Read-only
-        /// queries and transient editor controls stay clean.
+        /// queries and transient editor controls stay clean. One wording serves every client, because a
+        /// durable result can be answered by a later domain that no longer knows who asked.
         /// </summary>
         internal static string CONVENTIONS_REMINDER
         {
             get
             {
                 string index = ConduitSkills.IndexDocumentPath();
-                return "[Conduit] Authoring command. If you have not read "
-                    + (index.Length == 0 ? "Conduit's conventions index" : index)
-                    + " in this context (including since the last compaction/summary), read it in full now "
-                    + "before continuing.";
+                return "[Conduit] Authoring command. If Conduit's conventions are not in this context (including "
+                    + "since the last compaction/summary), load the conduit-instructions skill and its hard stops"
+                    + (index.Length == 0 ? string.Empty : ", or read " + index + " in full,")
+                    + " before continuing.";
             }
         }
 
@@ -115,6 +122,25 @@ namespace ItsRenji.Conduit
                     return _instructions ?? "Unity editor bridge for this project.";
                 }
             }
+        }
+
+        /// <summary>
+        /// The instructions for one client: the short opener for a Claude client, which cuts a longer text and
+        /// can load the conventions as skills, and the full conventions text for every other.
+        /// </summary>
+        /// <param name="caller">Authenticated client name, or null when it is not known.</param>
+        /// <returns>The instructions to serve to that client.</returns>
+        internal static string InstructionsFor(string caller)
+        {
+            if (!ConduitClaudeSessionCacheReset.IsClaudeCaller(caller)) return Instructions;
+
+            string path;
+            lock (_gate)
+            {
+                path = _conventionsPath;
+            }
+
+            return BuildClaudeInstructions(path);
         }
 
         /// <summary>
@@ -414,6 +440,61 @@ namespace ItsRenji.Conduit
             }
 
             return string.Join("\n\n", parts.ToArray());
+        }
+
+        /// <summary>
+        /// Builds the opener served to Claude clients: what the bridge does, which conventions to load and
+        /// when, and the few rules that matter before any of them is loaded. It points at the documents
+        /// instead of carrying them, and must stay within <see cref="CLAUDE_INSTRUCTIONS_LIMIT"/>.
+        /// </summary>
+        /// <param name="conventionsPath">Where the conventions index lives.</param>
+        /// <returns>The opener.</returns>
+        private static string BuildClaudeInstructions(string conventionsPath)
+        {
+            var text = new StringBuilder();
+            text.Append("Conduit drives the Unity editor open on this project: scenes, prefabs, components, assets, UdonSharp ")
+                .Append("scripts, shaders, animators, ProBuilder, profiling, screenshots, Play Mode and VRChat builds. Search for ")
+                .Append("its tools when a task touches any of these.\n\n")
+                .Append("BEFORE THE FIRST CHANGE to code, scenes or assets, and again after a context compaction, load the ")
+                .Append("`conduit-instructions` skill and read its `references/hard-stops.md` in full. Work that only reads or ")
+                .Append("answers a question needs neither.");
+
+            if (!string.IsNullOrEmpty(conventionsPath))
+            {
+                text.Append(" If that skill is not installed, read ").Append(conventionsPath).Append(" in full instead.");
+            }
+
+            text.Append("\n\nThen load the skills the work needs, each one when you reach that part of it:\n")
+                .Append("- Any C#, UdonSharp or shader edit: `conduit-code-style`.\n")
+                .Append("- An UdonSharp behaviour: `conduit-udonsharp` and both of its language-limits references.\n")
+                .Append("- Synced state, ownership or network events: `conduit-networking`.\n")
+                .Append("- A custom inspector, only if the user or their standing instructions ask for one: `conduit-editors`, then ")
+                .Append("`conduit-inspector-examples` if it uses Conduit's optional framework. Its attribute reference replaces ")
+                .Append("reading the framework's source, which is very large. Otherwise Unity's default inspector is enough.\n")
+                .Append("- Anything else: the `conduit-*` skill whose description matches. When it is not clear which one owns ")
+                .Append("the work, read the subject lists in the `conduit-instructions` references.\n\n")
+                .Append("These documents are long and stay in context once loaded, so do not batch them at the start, even for a ")
+                .Append("task that will touch many subjects. Before the first edit, load only what owns that edit, and leave the ")
+                .Append("prefab, compile and Play Mode skills until you reach those steps. Read a skill's other references only ")
+                .Append("when their \"Read when\" entry applies, and never reload one that is still in context. Do load the skill ")
+                .Append("that owns what you are about to write: it holds measured behaviour that is not in training data.\n\n")
+                .Append("True from the first call:\n")
+                .Append("- Edit a `.cs` file under Assets/ or an embedded package with `udon-batch-edit`, and shader sources with ")
+                .Append("`shader-batch-edit`, never with native file tools. Put the whole change in one call.\n")
+                .Append("- Edit a prefab in Prefab Mode, never through a scene instance.\n")
+                .Append("- A verb that compiles returns when the work is finished, so never poll `status` after it. Errors seen ")
+                .Append("before its final report are stale.");
+
+            foreach (var name in new[] { "AGENTS.md", "CONDUIT.md" })
+            {
+                if (!File.Exists(name)) continue;
+
+                text.Append("\n\nThis project has conventions of its own in ").Append(name)
+                    .Append(" at the project root. Read them before the first change.");
+                break;
+            }
+
+            return text.ToString();
         }
 
         /// <summary>

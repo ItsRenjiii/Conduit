@@ -16,7 +16,7 @@ Without leaving the agent session.**
 
 [![Setup: one click](https://img.shields.io/badge/setup-one_click-brightgreen)](#connect-an-agent)
 [![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/conduit-unity-mcp/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/conduit-unity-mcp/actions/workflows/skill-evaluator.yml)
-[![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/NVIDIA_SkillEvaluator-34%2F34_Grade_A_%7C_Tier_3_100%25_PASS-76B900?logo=nvidia&logoColor=white)](#verified-with-nvidia-skillevaluator)
+[![NVIDIA SkillEvaluator: 35/35 Grade A](https://img.shields.io/badge/NVIDIA_SkillEvaluator-35%2F35_Grade_A_%7C_Tier_3_100%25_PASS-76B900?logo=nvidia&logoColor=white)](#verified-with-nvidia-skillevaluator)
 
 [![Claude](https://img.shields.io/badge/Claude-D97757?logo=claude&logoColor=white)](#supported-clients)
 [![Cursor](https://img.shields.io/badge/Cursor-black?logo=cursor&logoColor=white)](#supported-clients)
@@ -28,7 +28,7 @@ Conduit is an MCP-native Unity bridge for VRChat creators, built for avatars and
 
 It gives AI coding agents a typed, inspectable route through Unity, the VRChat SDK, animators, shaders, materials, assets, prefabs and profiling. In a world project it goes further, through UdonSharp, ClientSim, ProBuilder and the real build pipeline.
 
-**228 core bridge verbs. 74 additional ProBuilder verbs. 34 project-aware engineering skills.**
+**228 core bridge verbs. 74 additional ProBuilder verbs. 35 project-aware engineering skills.**
 
 <a href="https://itsrenjilabs.github.io/vpm/"><img src="https://img.shields.io/badge/add_to-VCC-1f6feb?logo=vrchat&logoColor=white" alt="Add to VCC" width="170"></a>
 
@@ -60,20 +60,20 @@ It gives AI coding agents a typed, inspectable route through Unity, the VRChat S
 ## Verified with NVIDIA SkillEvaluator
 
 [![NVIDIA SkillEvaluator CI](https://img.shields.io/github/actions/workflow/status/ItsRenjiii/conduit-unity-mcp/skill-evaluator.yml?branch=main&label=NVIDIA%20SkillEvaluator%20CI&logo=nvidia&logoColor=white)](https://github.com/ItsRenjiii/conduit-unity-mcp/actions/workflows/skill-evaluator.yml)
-[![NVIDIA SkillEvaluator: 34/34 Grade A](https://img.shields.io/badge/Tier_1-34%2F34_Grade_A_(90.8--95.0)-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
+[![NVIDIA SkillEvaluator: 35/35 Grade A](https://img.shields.io/badge/Tier_1-35%2F35_Grade_A_(90.8--95.0)-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
 [![Harness Compatibility: 7/7 Load](https://img.shields.io/badge/Harness_Check-7%2F7_Harnesses_Load-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
 [![Tier 2 Dedup: Passed](https://img.shields.io/badge/Tier_2_Dedup-Passed-76B900?logo=nvidia&logoColor=white)](https://github.com/NVIDIA/SkillEvaluator)
 [![Tier 3 Skill Lift: 100% PASS](https://img.shields.io/badge/Tier_3_Skill_Lift-100%25_PASS_(%2B58.3_%2F_%2B66.7_pp)-76B900?logo=nvidia&logoColor=white)](.github/evals)
 
-Conduit's 34 generated skills are continuously tested in GitHub Actions against [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) (default ruleset, zero config overrides) alongside lossless parity, hook enforcement, and live Tier 3 Harbor A/B evaluations:
+Conduit's 35 generated skills are continuously tested in GitHub Actions against [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) (default ruleset, zero config overrides) alongside lossless parity, hook enforcement, and live Tier 3 Harbor A/B evaluations:
 
 | Gate | Result | What it proves |
 | --- | --- | --- |
-| **Tier 1 Static, Security & Secrets** (`validate --tiers 1` + `gitleaks`) | **34 / 34 PASS (all Grade A: 90.8–95.0)** | Schema, SkillSpector security scan, PII, license, Unicode, dead-link integrity, and secret detection all pass cleanly on every push and PR. |
-| **Harness Compatibility** (`harness-check`) | **7 / 7 harnesses load** (`claude-code`, `codex`, `copilot-cli`, `hermes`, `openclaw`, `opencode`, `pi`) | All 34 trigger-first descriptions total **5,037 chars** (preventing context-budget eviction), and **0 / 34 skills** exceed the 5,000-token efficiency cap. |
-| **Lossless `references/` Splitting** (`verify_skills.py`) | **34 / 34 byte-for-byte parity** | The 6 largest subjects (`conduit-udonsharp`, `conduit-networking`, `conduit-vrctween`, `conduit-vrchat-ui`, `conduit-bridge-authoring`, `conduit-compile-console`) are sliced verbatim into `<20 KB` `references/*.md` files with zero summarised or dropped lines. |
-| **Mechanical Hook Enforcement** (`conduit-antigravity-gate.mjs`) | **9 / 9 automated tests pass** | Antigravity's `PreToolUse` / `PostToolUse` gate mechanically requires `language-limits-*` and payload-triggered contextual references (`[UdonSynced]`, `SetOwner`, `SendCustomNetworkEvent`, `PlayerData`, `VRCTween`, etc.) before Unity script writes (including `script-update-or-create-batch` and `conduit-run`), expiring reads on compaction. |
-| **Tier 2 Semantic Overlap & Context Dedup** | **PASS** | 0 high-overlap description pairs across all 34 skills; 0 redundant internal chunks across split `conduit-udonsharp` and `conduit-networking` files. |
+| **Tier 1 Static, Security & Secrets** (`validate --tiers 1` + `gitleaks`) | **35 / 35 PASS (all Grade A: 90.8–95.0)** | Schema, SkillSpector security scan, PII, license, Unicode, dead-link integrity, and secret detection all pass cleanly on every push and PR. |
+| **Harness Compatibility** (`harness-check`) | **7 / 7 harnesses load** (`claude-code`, `codex`, `copilot-cli`, `hermes`, `openclaw`, `opencode`, `pi`) | All 35 trigger-first descriptions total **5,213 chars** (preventing context-budget eviction), and **0 / 35 skills** exceed the 5,000-token efficiency cap. |
+| **Lossless `references/` Splitting** (`verify_skills.py`) | **35 / 35 byte-for-byte parity** | The routing index and 7 large subjects (`conduit-udonsharp`, `conduit-networking`, `conduit-vrctween`, `conduit-vrchat-ui`, `conduit-bridge-authoring`, `conduit-compile-console`, `conduit-inspector-examples`) are sliced verbatim into `<20 KB` `references/*.md` files with zero summarised or dropped lines. |
+| **Mechanical Hook Enforcement** (`conduit-antigravity-gate.mjs`) | **10 / 10 automated tests pass** | Antigravity's `PreToolUse` / `PostToolUse` gate mechanically requires `language-limits-*` and payload-triggered contextual references (`[UdonSynced]`, `SetOwner`, `SendCustomNetworkEvent`, `PlayerData`, `VRCTween`, etc.) before Unity script writes (including `script-update-or-create-batch` and `conduit-run`), expiring reads on compaction. |
+| **Tier 2 Semantic Overlap & Context Dedup** | **PASS** | 0 high-overlap description pairs across the 34 subject skills, measured at v1.1.2 (the routing index summarises every subject by design and is not scored); 0 redundant internal chunks across split `conduit-udonsharp` and `conduit-networking` files. |
 | **Tier 3 Live Agent Skill Lift** (`Harbor Docker / codex`) | **100% PASS (`+58.3 pp` / `+66.7 pp`)** | Verified A/B lift in isolated Docker sandboxes (`dataset-sufficiency-v1: sufficient`, 0 execution/judge failures). See full table below and reproducible datasets in [`.github/evals/`](.github/evals). |
 
 ### Tier 3 Live Agent Skill Lift (`Harbor Docker` · `codex` · `Qwen4-35B-A3B-Unbound`)
@@ -484,7 +484,7 @@ Server-owned infrastructure tools are published per authenticated client, so Con
 
 For clients with a project skill directory, pressing **Connect** installs more than an MCP endpoint.
 
-Conduit ships a set of project-specific engineering documents. One acts as the routing index and is injected as the MCP server's own instructions, so it is present in every session. The rest install as focused subject skills that load when the agent enters that kind of work, instead of forcing one enormous Unity manual into context.
+Conduit ships a set of project-specific engineering documents. One acts as the routing index and is served as the MCP server's own instructions. Claude cuts those short, so it gets a brief opener instead and loads the index as a skill. The rest install as focused subject skills that load when the agent reaches that kind of work, instead of forcing one enormous Unity manual into context.
 
 This is the kind of thing they contain:
 
@@ -502,7 +502,7 @@ None of that is in a general model's memory of Unity, and most of it is the diff
 
 Working code ships alongside the guidance:
 
-* a complete UI Toolkit inspector framework, with demos exercising every attribute in it
+* a complete, optional UI Toolkit inspector framework, with a reference and demos for every attribute in it. Agents use Unity's default inspector unless you ask for this one, and tell you first that it uses more tokens
 * named network-sync patterns including slot pools, packed sync, rate limiting, and clogged-retry
 * Udon security patterns covering allow-lists, owner guards, authorised state, and targeted messaging
 * interaction, movement, persistence, and contact examples

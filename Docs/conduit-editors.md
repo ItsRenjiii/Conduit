@@ -10,22 +10,43 @@
 > a player touches on a canvas belongs in this file. General code form is `conduit-code-style.md`. A rule
 > that is already a hard stop is never restated here.
 
-- **Open `conduit-inspector-examples.md` BEFORE writing any inspector control.** A complete working
-  framework and ten worked examples ship in Conduit's own `Samples~/Examples/Inspector/` folder, covering
-  grouping, validation, conditions, previews, pickers, collections, reactive values and actions. Writing
-  one of those from priors instead of opening the example is the most expensive habit in this subject.
-- **Custom editors are not optional** - hard stop 4 carries the rule, and it is not restated here. What
-  the stop cannot carry is why it is a stop at all: it was re-affirmed after four behaviours shipped
-  bare, in the owner's words, "never have been optional for years of us working together".
+## Which inspector a behaviour gets
+
+Hard stop 4 says not to build one unasked. This is how to choose, in order:
+
+1. **The project already has an inspector style or base class:** use it, whatever it is.
+2. **The user asked for a custom inspector, or their standing instructions do:** build it.
+3. **The behaviour would really gain from one** - live validation, previews, buttons that fill values in, or
+   more settings than a plain list can carry: ask once, in words like "I can build a custom inspector for this
+   with Conduit's framework. It uses noticeably more tokens than Unity's default one. Want it?" Keep the answer
+   for the rest of the project, and when nobody is there to answer, use the default and mention the option in
+   the report.
+4. **Anything else:** Unity's default inspector. Clear field names, `[Header]`, `[Tooltip]` and `[Range]` cover
+   it, and this file and `conduit-inspector-examples.md` are not needed.
+
+A small editor that only adds a button or two needs no framework either: on an UdonSharp behaviour start
+`OnInspectorGUI` with `if (UdonSharpGUI.DrawDefaultUdonSharpBehaviourHeader(target)) return;`, then
+`DrawDefaultInspector()`, then the buttons.
+
+## Rules for every editor script
+
 - Editor scripts use a `.Editors` namespace with `[CustomEditor(typeof(X))]`, and must live in an Editor
   folder. Same doc discipline as runtime code. A product may use a product-scoped editor namespace
-  (`ItsRenji.<Product>.Editors`) so its inspectors do not collide with another product's editor types.
+  (`<Studio>.<Product>.Editors`) so its inspectors do not collide with another product's editor types.
 - **An editor tool finds its own product folder - never write an asset path into it.** A buyer may move
   or rename the folders a product was dropped into, and a written-in `Assets/<vendor>/<product>/...` then
   sends the tool hunting prefabs that are gone and writing generated files into someone else's directory.
   Find the product from the tool's OWN script - `FindAssets("<ToolType> t:MonoScript")`, take the path
   ending in that file name, walk up out of `Editor/` - cache it, and hang every other path off that root.
-  (Re-affirmed by the user: "i've said it before".)
+
+## When the inspector uses Conduit's framework
+
+- **Open `conduit-inspector-examples.md` BEFORE writing any inspector control.** A complete working
+  framework and ten worked examples ship in Conduit's own `Samples~/Examples/Inspector/` folder, covering
+  grouping, validation, conditions, previews, pickers, collections, reactive values and actions. Writing
+  one of those from priors instead of opening the example is the most expensive habit in this subject.
+- **The result belongs to the user, so it carries their name and not Conduit's.** Their own namespace, and no
+  logo unless they supply one.
 - **Derive from `ItsRenjiInspector` and write no drawing code.** The layout comes from attributes on the
   behaviour, so an editor is a `[CustomEditor]`, a `Title` and a `Subtitle` - nothing else. Do NOT call
   `DrawDefaultInspector()` and do NOT add an `OnInspectorGUI`. The runtime script's `[Header]` attributes
@@ -35,7 +56,7 @@
   compounds, and an audit found windows with no background, no ticks and hand-rolled headers this way. An
   `EditorWindow` derives from the product's shared window base the way an inspector derives from
   `ItsRenjiInspector`, and a missing control is added to the base, not to one window.
-- **Never hand-roll a brand header, and never bake a colour into an editor.** No `EditorGUI.DrawRect`,
+- **Never hand-roll the header, and never bake a colour into an editor.** No `EditorGUI.DrawRect`,
   no `GUIStyle` carrying a `textColor`, no `Color32` literal. Colour lives in the role tokens at the top
   of the product's own copied `ItsRenjiInspector.uss` (never reference or edit `Samples~/Examples/`
   directly; see `conduit-inspector-examples.md`) and NOWHERE else, which is what makes a reskin an edit
@@ -53,6 +74,9 @@
   out general "wire this to that" setup guidance that no button depends on, is inspector hand-holding in a
   product the author finishes before release. Deleting it is the fix; only a notice tied to a real
   validation failure, a real consequence, or a real button earns its space.
+
+## Editor behaviour, whatever draws it
+
 - **A status display always says something: a blank state is not neutral, it is unreadable.** Silence
   reports nothing and cannot be told apart from a state nobody drew, so "cannot tell" is a label the reader
   gets to see, never an absence. Make the states COVER every combination of their inputs so blank is
@@ -87,7 +111,7 @@
   absolutely positioned `VisualElement` named `UdonSharpScriptBar` (width 3, `Color32(139,127,198,220)`)
   to the `EditorElement` above your `InspectorElement`, and widens THAT element's `paddingLeft` to 4 to
   make room; over Unity's `#383838` the bar composites to `#8075B2`, which reads as a purple strip beside
-  any light panel. Suspect it FIRST when an unexplained strip or gutter appears at a branded inspector's
+  any light panel. Suspect it FIRST when an unexplained strip or gutter appears at a custom inspector's
   edge, and identify such a strip by dumping the LIVE visual tree (name, class list, rect, resolved
   colour) rather than by sampling screen pixels and guessing an owner - the owner's name is written on
   the element. Kill it from your own attach hook: from the `unity-inspector-element` ancestor take ITS

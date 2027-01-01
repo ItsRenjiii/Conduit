@@ -16,8 +16,9 @@
 > durable about the bridge - a verb's behaviour or limits, a gotcha, a workflow rule, a bug and its fix - add
 > or update the rule in the relevant subject file instead of writing a memory.
 
-`conduit-instructions.md` is injected into every agent's system prompt, in every project, forever - so a
-line added there is paid for by every session whether or not it is ever relevant. A subject file costs
+`conduit-instructions.md` reaches every agent in every project. Most clients get it whole as server
+instructions; Claude cuts those at 4,096 characters, so it gets a short opener and loads the index as a
+skill. A line added there is paid for by every session that edits anything. A subject file costs
 nothing until an agent working on that subject opens it. That asymmetry is the whole design: keep the
 index a router, put the knowledge in subject files.
 
@@ -128,8 +129,8 @@ Write accordingly:
   of it were still being found long after both rules were written. The rule stands on its own; when the
   repair happened is not something a reader can act on.
 - **Never restate a rule that lives in another file.** Reference it: "see `conduit-compile-console.md`".
-- **And never restate a HARD STOP in a subject file - the index is in every session's system prompt
-  already.** A stop is the one thing guaranteed to be in front of a reader, so a second copy in the file
+- **And never restate a HARD STOP in a subject file - every agent is sent to the stops before its first
+  edit.** A stop is the one thing a reader should already have, so a second copy in the file
   it links to buys nothing and drifts: one was found where the index's version carried two details the
   subject file's had lost, so the file the stop points AT was the weaker copy of it. A subject file adds
   only what the stop omits, and says that is what it is doing.
@@ -206,5 +207,7 @@ Write accordingly:
   new critical or contextual `references/*.md` file into `Harness/conduit-antigravity-gate.mjs`.
 - **Keep `Subject.Description` compact and trigger-first (~120-160 chars)** so the full skill catalog
   stays under harness list budgets; put verbose routing detail in `Subject.IndexDescription` for
-  `conduit-instructions.md`. Avoid literal user-profile paths (use `%USERPROFILE%` or `~`), dead relative
-  markdown links to sibling docs, and anti-refusal-looking phrasing (prefer `silently` or `nothing logged`).
+  `conduit-instructions.md`. A "Read when" line names the exact work that needs the file and nothing wider,
+  because agents load every reference whose line they can match. Avoid vague words such as "something",
+  literal user-profile paths (use `%USERPROFILE%` or `~`), dead relative markdown links to sibling docs, and
+  anti-refusal-looking phrasing (prefer `silently` or `nothing logged`).
