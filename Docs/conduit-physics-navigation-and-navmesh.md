@@ -1,8 +1,9 @@
-# NavMesh, agents and physics queries in Udon
+# Physics queries, navigation and NavMesh in Udon
 
 > Conduit conventions - subject file. Index: `conduit-instructions.md`.
-> **Read this file in full before concluding that a NavMesh, agent or physics-query API is unavailable to
-> Udon, and before writing anything that has to path, ground itself or probe the world.**
+> **Read this file in full before writing anything that has to path, steer, ground itself or probe the
+> world (NavMesh or NavMesh-free), and before concluding that a Physics, AI or NavMesh API is unavailable
+> to Udon.**
 >
 > **This file owns one question - WHAT IS EXPOSED for pathing and probing - and nothing else goes in it.**
 > It is a list, kept so nobody re-derives it. The COST of running a query every frame is

@@ -2,6 +2,12 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.1.2 - 2027-01-01
+
+### Changed
+
+- Renamed `conduit-navmesh` (`Docs/conduit-navmesh.md`) to `conduit-physics-navigation-and-navmesh` (`Docs/conduit-physics-navigation-and-navmesh.md`) and updated its skill and index trigger descriptions so agents working on NavMesh-free physics steering, volumetric casts, grounding, or world probing discover all 15 exposed PhysX query families (`CapsuleCast`, `BoxCast`, `SphereCast`, `Overlap*NonAlloc`, `ComputePenetration`, `ClosestPoint`) alongside the 28 AI/NavMesh types.
+
 ## 1.1.1 - 2026-12-30
 
 ### Added

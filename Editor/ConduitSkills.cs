@@ -444,16 +444,18 @@ namespace ItsRenji.Conduit
             },
             new Subject
             {
-                Name             = "conduit-navmesh",
-                File             = "conduit-navmesh.md",
-                Description      = "Use before assuming a NavMesh, AI, or Physics cast API is missing in Udon: all 28 exposed AI/NavMesh types and cast families. Not collider sizing.",
-                IndexDescription = "Which NavMesh, AI and physics-query APIs Udon actually exposes: the 28 AI and NavMesh "
-                                 + "types including runtime navmesh data, query filters and triangulation, every physics "
-                                 + "cast family in plain, All and NonAlloc forms, and how to re-derive the list after an SDK "
-                                 + "update. Use before concluding a NavMesh, agent or physics-cast API is unavailable to "
-                                 + "Udon, or before hand-rolling a substitute for one. Do not use for pickup and player "
-                                 + "input handling, which is conduit-vrc-input, or for collider sizing, which is "
-                                 + "conduit-scene-geometry.",
+                Name             = "conduit-physics-navigation-and-navmesh",
+                File             = "conduit-physics-navigation-and-navmesh.md",
+                Description      = "Use before writing Udon pathing, steering, grounding, Physics casts/overlaps, or NavMesh code: all 15 Physics query families and 28 AI/NavMesh types.",
+                IndexDescription = "Which physics-query, navigation, AI and NavMesh APIs Udon actually exposes: every "
+                                 + "physics cast, overlap, volume-check and depenetration family in plain, All and "
+                                 + "NonAlloc forms (CapsuleCast, BoxCast, SphereCast, OverlapSphereNonAlloc, "
+                                 + "ComputePenetration, ClosestPoint), plus all 28 AI and NavMesh types including "
+                                 + "runtime navmesh data, query filters and triangulation, and how to re-derive the list "
+                                 + "after an SDK update. Use before writing anything that paths, steers, grounds itself "
+                                 + "or probes the world (NavMesh or NavMesh-free), or before concluding a Physics or "
+                                 + "NavMesh API is unavailable to Udon. Do not use for pickup and player input handling, "
+                                 + "which is conduit-vrc-input, or for collider sizing, which is conduit-scene-geometry.",
             },
             new Subject
             {
