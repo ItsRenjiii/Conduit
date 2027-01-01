@@ -299,10 +299,9 @@ namespace ItsRenji.Conduit
             {
                 ["name"] = "conduit-run",
                 ["description"] =
-                    "Invoke any registered Conduit bridge verb by canonical name with a structured JSON arguments " +
-                    "object (e.g. {\"verb\": \"ping\"}, {\"verb\": \"rename-object\", \"arguments\": {\"target\": \"Door\", \"newName\": \"Door | Outer\"}}). " +
-                    "Intended for verbs added after this session connected - a new verb is live in Unity the moment it compiles, " +
-                    "before the client reloads its typed tool wrappers - and validates arguments against the target verb's live schema.",
+                    "Invoke any registered Conduit bridge verb by canonical name with JSON arguments, e.g. " +
+                    "{\"verb\": \"rename-object\", \"arguments\": {\"target\": \"Door\", \"newName\": \"Door | Outer\"}}. For verbs " +
+                    "added after this session connected (live once compiled); arguments checked against the live schema.",
                 ["inputSchema"] = new JObject
                 {
                     ["type"] = "object",
@@ -312,12 +311,12 @@ namespace ItsRenji.Conduit
                         {
                             ["type"] = "string",
                             ["minLength"] = 1,
-                            ["description"] = "Canonical hyphenated Conduit bridge verb name (see unity-tool-list).",
+                            ["description"] = "Hyphenated verb name (see unity-tool-list).",
                         },
                         ["arguments"] = new JObject
                         {
                             ["type"] = "object",
-                            ["description"] = "(optional) Structured JSON arguments object matching the target verb's published inputSchema.",
+                            ["description"] = "(optional) Arguments object matching the verb's inputSchema.",
                         },
                     },
                     ["required"] = new JArray { "verb" },
@@ -340,9 +339,8 @@ namespace ItsRenji.Conduit
             {
                 ["name"] = "job_status",
                 ["description"] =
-                    "Read the durable record of a job created by a command that had to survive a domain reload. " +
-                    "MCP calls normally keep their response across that reload; this reads the job when the wait " +
-                    "budget expired, socket handoff was unavailable, or a raw /command caller received only its id.",
+                    "Read a job's durable record (commands surviving a domain reload): when the wait expired, socket " +
+                    "handoff was unavailable, or a raw /command caller got only the id.",
                 ["inputSchema"] = new JObject
                 {
                     ["type"] = "object",
@@ -352,7 +350,7 @@ namespace ItsRenji.Conduit
                         {
                             ["type"] = "string",
                             ["minLength"] = 1,
-                            ["description"] = "Job identifier returned when the command was admitted.",
+                            ["description"] = "Job id from admission.",
                         },
                     },
                     ["required"] = new JArray { "jobId" },
