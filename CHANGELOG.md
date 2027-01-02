@@ -2,7 +2,7 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.2.1 - 2027-01-02
 
 ### Fixed
 

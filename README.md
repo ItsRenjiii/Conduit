@@ -653,7 +653,7 @@ VCC then offers each new release as an update. If the project has an older copy 
 2. Press **+** and choose **Add package from git URL...**
 3. Enter `https://github.com/ItsRenjiii/conduit-unity-mcp.git` and press **Add**.
 
-To pin a release, add its tag: `https://github.com/ItsRenjiii/conduit-unity-mcp.git#v1.2.0`.
+To pin a release, add its tag: `https://github.com/ItsRenjiii/conduit-unity-mcp.git#v1.2.1`.
 
 **From a local copy**
 
