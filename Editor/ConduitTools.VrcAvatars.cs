@@ -687,7 +687,7 @@ namespace ItsRenji.Conduit
             Type descriptorType = FindLoadedType(VRC_AVATAR_DESCRIPTOR_TYPE);
             if (descriptorType == null) return results;
 
-            UnityEngine.Object[] found = UnityEngine.Object.FindObjectsOfType(descriptorType, false);
+            UnityEngine.Object[] found = UnityEngine.Object.FindObjectsByType(descriptorType, FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
             foreach (UnityEngine.Object obj in found)
             {
                 var comp = obj as Component;

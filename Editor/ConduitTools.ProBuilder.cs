@@ -307,10 +307,12 @@ namespace ItsRenji.Conduit
                 return "The options payload is not a JSON object: " + optionsError;
             }
 
+            // The corner pivot is FirstCorner in ProBuilder 5 and FirstVertex in 6, with the same value in both
+            const PivotLocation CORNER_PIVOT = (PivotLocation)1;
             var pivot = string.Equals(
                 Convert.ToString(options == null ? null : options["pivot"]), "corner",
                 StringComparison.OrdinalIgnoreCase)
-                ? PivotLocation.FirstCorner
+                ? CORNER_PIVOT
                 : PivotLocation.Center;
 
             ProBuilderMesh mesh;

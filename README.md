@@ -711,7 +711,7 @@ The current development baseline is verified against:
 | ----------------- | ---------------------------- | ---------------------------------------------------------------------------- |
 | Unity             | 2022.3.22f1 and 6000.0.67f1  | Both confirmed working                                                       |
 | VRChat Worlds SDK | 3.10.5                       | Enables Udon, world authoring, ClientSim, validation, and build tools        |
-| ProBuilder        | 5.2.4                        | Optional; adds 74 bridge verbs when present                                  |
+| ProBuilder        | 5.2.4 and 6.1.4              | Optional; adds 74 bridge verbs when present                                  |
 | Operating system  | Windows                      | Current supported development and harness-integration target                 |
 
 Unity 6 (6000.0.67f1) is confirmed working alongside the 2022.3 line.

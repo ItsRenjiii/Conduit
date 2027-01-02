@@ -335,7 +335,7 @@ namespace ItsRenji.Conduit
             var intersectRayMesh = typeof(HandleUtility).GetMethod("IntersectRayMesh", BindingFlags.NonPublic | BindingFlags.Static);
             if (intersectRayMesh != null)
             {
-                foreach (var filter in UnityEngine.Object.FindObjectsOfType<MeshFilter>())
+                foreach (var filter in UnityEngine.Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.InstanceID))
                 {
                     var renderer = filter.GetComponent<Renderer>();
                     if (filter.sharedMesh == null || renderer == null || !renderer.enabled)

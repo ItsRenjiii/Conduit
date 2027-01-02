@@ -2,6 +2,13 @@
 
 All notable changes to Conduit are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- Fixed Conduit failing to compile with ProBuilder 6 on Unity 6, which took the whole bridge down as soon as ProBuilder was installed. ProBuilder 6 renamed its corner pivot from `FirstCorner` to `FirstVertex`; Conduit now works with both, so Unity 2022 projects on ProBuilder 5 are unchanged.
+- Replaced the two object searches that Unity 6 marks as obsolete.
+
 ## 1.2.0 - 2027-01-01
 
 This release cuts how much Conduit puts into an agent's context, prompted by [@jojos38's feedback](https://github.com/ItsRenjiii/conduit-unity-mcp/pull/3). Building the same small synced door before and after, one run each in Claude Code, the agent read 43% less Conduit text and the job added 31% less context (260k down to 179k tokens). The later run also left out the custom inspector, which agents no longer build unasked.
